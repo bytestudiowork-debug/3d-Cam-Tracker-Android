@@ -507,12 +507,19 @@ class ViewerViewModel(
         _uiState.update { state ->
             state.copy(
                 motionPoints = state.motionPoints.map { point -> if (point.id == id) point.copy(x = x, y = y) else point },
-                motionObservationsByFrame = (state.motionObservationsByFrame.mapValues { (_, values) ->
-                    values.filterNot { it.pointId == id }
-                }.filterValues { it.isNotEmpty() } + (state.playback.currentFrame to (
-                    state.motionObservationsByFrame[state.playback.currentFrame].orEmpty().filterNot { it.pointId == id } +
-                        MotionTrackObservation(id, state.playback.currentFrame, x, y, 1f, MotionTrackStatus.TRACKED)
-                ))),
+                // Keep the complete path before the correction frame. Only discard
+                // this point's stale current/future samples so tracking can resume here.
+                motionObservationsByFrame = (
+                    state.motionObservationsByFrame.mapValues { (frame, values) ->
+                        if (frame >= state.playback.currentFrame) values.filterNot { it.pointId == id }
+                        else values
+                    }.filterValues { it.isNotEmpty() } +
+                    (state.playback.currentFrame to (
+                        state.motionObservationsByFrame[state.playback.currentFrame].orEmpty()
+                            .filterNot { it.pointId == id } +
+                            MotionTrackObservation(id, state.playback.currentFrame, x, y, 1f, MotionTrackStatus.TRACKED)
+                    ))
+                ).filterValues { it.isNotEmpty() },
                 motionStartFrame = state.playback.currentFrame,
                 motionTrackingProgress = 0f,
                 motionTrackingError = null
@@ -590,6 +597,10 @@ class ViewerViewModel(
             }
             val mergedStart = (state.motionObservationsByFrame[startFrame].orEmpty()
                 .filterNot { it.pointId in trackedIds } + seeded)
+            // A resumed pass replaces the future, never the recorded past. Clearing
+            // all later samples also prevents stale results surviving a shortened run.
+            val preservedHistory = state.motionObservationsByFrame
+                .filterKeys { it < startFrame }
             state.copy(
                 isMotionTracking = true,
                 motionTrackingProgress = 0f,
@@ -598,12 +609,13 @@ class ViewerViewModel(
                 motionPoints = state.motionPoints.map { original ->
                     points.firstOrNull { it.id == original.id } ?: original
                 },
-                motionObservationsByFrame = state.motionObservationsByFrame + (startFrame to mergedStart)
+                motionObservationsByFrame = preservedHistory + (startFrame to mergedStart)
             )
         }
         motionTrackingJob = viewModelScope.launch {
             var decoder: SequentialVideoFrameDecoder? = null
             var engine: MotionTrackingEngine? = null
+            var previousPreviewBitmap: Bitmap? = null
             try {
                 check(OpenCvRuntime.ensureLoaded()) { "OpenCV could not be initialized on this device." }
                 engine = OpenCvMotionTrackingEngine()
@@ -642,9 +654,10 @@ class ViewerViewModel(
                         }
                     } ?: error("Unable to decode frame ${frameIndex + 1}.")
                     val gray = bitmapToGrayMat(bitmap)
-                    bitmap.recycle()
                     try {
                         val result = engine.trackNext(gray, frameIndex)
+                        val oldPreview = previousPreviewBitmap
+                        previousPreviewBitmap = bitmap
                         _uiState.update { state ->
                             val carryForward = inactivePoints.map { inactive ->
                                 val previous = state.motionObservationsByFrame[frameIndex - 1]
@@ -659,12 +672,24 @@ class ViewerViewModel(
                                 )
                             }
                             state.copy(
+                                playback = state.playback.copy(currentFrame = frameIndex),
+                                currentBitmap = bitmap,
+                                isLoadingFrame = false,
                                 motionObservationsByFrame = state.motionObservationsByFrame +
                                     (frameIndex to (result.observations + carryForward)),
                                 motionTrackingProgress = (frameIndex - startFrame).toFloat() /
                                     (totalFrames - startFrame - 1).coerceAtLeast(1)
                             )
                         }
+                        // Give Compose a chance to draw the new preview before releasing
+                        // the previous decoded frame; retain only one preview bitmap.
+                        delay(24)
+                        if (oldPreview != null && oldPreview !== bitmap && !oldPreview.isRecycled) {
+                            oldPreview.recycle()
+                        }
+                    } catch (failure: Throwable) {
+                        if (previousPreviewBitmap !== bitmap && !bitmap.isRecycled) bitmap.recycle()
+                        throw failure
                     } finally { gray.release() }
                 }
                 _uiState.update { it.copy(isMotionTracking = false, motionTrackingProgress = 1f) }

@@ -404,35 +404,45 @@ fun ViewerCanvas(
                             MotionTrackStatus.TRACKED -> if (selected) Color(0xFF36E0B5) else Color(0xFFFFC857)
                             MotionTrackStatus.LOST -> Color(0xFFFF5B68)
                         }
-                        val searchHalf = if (selected) {
-                            selectedMotionSearchRadiusPx.coerceIn(12f, 240f) * coordinateScaleX * fitScale
-                        } else {
-                            36f * coordinateScaleX * fitScale
-                        }
-                        val featureHalf = if (selected) motionSelectedFeatureHalf else motionFeatureHalf
-                        // Dashed outer bounds are the search area; the inner square is the feature patch.
+                        val searchHalf = (if (selected) {
+                            selectedMotionSearchRadiusPx.coerceIn(12f, 240f)
+                        } else 36f) * coordinateScaleX * fitScale
+                        // AE/Nuke-style overlay: one light dashed search region and
+                        // a precise plus reticle instead of a bulky feature square.
                         drawRect(
-                            color = pointColor.copy(alpha = if (selected) 0.9f else 0.58f),
+                            color = pointColor.copy(alpha = if (selected) 0.82f else 0.34f),
                             topLeft = Offset(center.x - searchHalf, center.y - searchHalf),
                             size = Size(searchHalf * 2f, searchHalf * 2f),
-                            style = Stroke(width = if (selected) 1.6f else 1.1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f), 0f))
+                            style = Stroke(
+                                width = if (selected) 1.2f else 0.8f,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
+                            )
                         )
-                        drawRect(
+                        val arm = if (selected) 11.dp.toPx() else 8.dp.toPx()
+                        val thinStroke = if (selected) 1.15.dp.toPx() else 0.9.dp.toPx()
+                        drawLine(pointColor, Offset(center.x - arm, center.y), Offset(center.x + arm, center.y), strokeWidth = thinStroke)
+                        drawLine(pointColor, Offset(center.x, center.y - arm), Offset(center.x, center.y + arm), strokeWidth = thinStroke)
+                        // Small pin head and stem stay locked to the tracked coordinate,
+                        // making movement visible without hiding the feature itself.
+                        val pinRadius = if (selected) 3.8.dp.toPx() else 3.dp.toPx()
+                        drawLine(
+                            pointColor,
+                            Offset(center.x, center.y + pinRadius),
+                            Offset(center.x, center.y + pinRadius + 7.dp.toPx()),
+                            strokeWidth = thinStroke
+                        )
+                        drawCircle(
                             color = Color(0xFF101820),
-                            topLeft = Offset(center.x - featureHalf - 1.2f, center.y - featureHalf - 1.2f),
-                            size = Size((featureHalf + 1.2f) * 2f, (featureHalf + 1.2f) * 2f),
-                            style = Stroke(width = 3f)
+                            radius = pinRadius + 1.dp.toPx(),
+                            center = center
                         )
-                        drawRect(
+                        drawCircle(
                             color = pointColor,
-                            topLeft = Offset(center.x - featureHalf, center.y - featureHalf),
-                            size = Size(featureHalf * 2f, featureHalf * 2f),
-                            style = Stroke(width = motionPointOutline)
+                            radius = pinRadius,
+                            center = center,
+                            style = Stroke(width = thinStroke)
                         )
-                        val arm = if (selected) 13.dp.toPx() else 9.dp.toPx()
-                        drawLine(pointColor, Offset(center.x - arm, center.y), Offset(center.x + arm, center.y), strokeWidth = 1.1f)
-                        drawLine(pointColor, Offset(center.x, center.y - arm), Offset(center.x, center.y + arm), strokeWidth = 1.1f)
-                        drawCircle(Color.White, if (selected) 2.2.dp.toPx() else 1.7.dp.toPx(), center)
+                        drawCircle(Color.White, if (selected) 1.5.dp.toPx() else 1.1.dp.toPx(), center)
                     }
                     trackingPoints.forEach { point ->
                         val x = imageLeft + point.x.toFloat() * coordinateScaleX * fitScale
