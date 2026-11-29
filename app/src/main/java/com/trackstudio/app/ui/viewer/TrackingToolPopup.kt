@@ -60,6 +60,8 @@ internal fun TrackingToolPopup(
     trackPointCount: Int,
     anchorSegmentCount: Int,
     showAnchor: Boolean,
+    showAnchorPin: Boolean,
+    colmapRecoveryEnabled: Boolean,
     anchorX: Double,
     anchorY: Double,
     anchorZ: Double,
@@ -69,6 +71,8 @@ internal fun TrackingToolPopup(
     anchorAxisLength: Double,
     anchorLineWidthDp: Float,
     onAnchorChanged: (Boolean) -> Unit,
+    onAnchorPinChanged: (Boolean) -> Unit,
+    onColmapRecoveryChanged: (Boolean) -> Unit,
     onAnchorPositionChanged: (Double, Double, Double) -> Unit,
     onAnchorAxisLengthChanged: (Double) -> Unit,
     onAnchorLineWidthChanged: (Float) -> Unit,
@@ -199,6 +203,20 @@ internal fun TrackingToolPopup(
                     )
                 } else {
                     PopupSwitch("Show feature tracks", showTracks, onTracksChanged)
+                    PopupSwitch("Show anchor pin", showAnchorPin, onAnchorPinChanged)
+                    Text("MOTION TRACKING TEST MODE", color = TextSecondary, fontSize = 11.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = { onColmapRecoveryChanged(false) }, modifier = Modifier.weight(1f)) {
+                            Text(if (colmapRecoveryEnabled) "OpenCV only" else "✓ OpenCV only",
+                                color = if (!colmapRecoveryEnabled) AccentPrimary else TextSecondary)
+                        }
+                        TextButton(onClick = { onColmapRecoveryChanged(true) }, modifier = Modifier.weight(1f)) {
+                            Text(if (colmapRecoveryEnabled) "✓ OpenCV + COLMAP" else "OpenCV + COLMAP",
+                                color = if (colmapRecoveryEnabled) AccentPrimary else TextSecondary)
+                        }
+                    }
+                    Text("OpenCV optical flow always runs first. COLMAP SIFT recovery runs only after OpenCV loses a point.",
+                        color = TextSecondary, fontSize = 11.sp)
                     Text("Marker colour", color = TextPrimary, fontSize = 13.sp)
                     MarkerColourSelector(markerColorArgb, onMarkerColorChanged)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

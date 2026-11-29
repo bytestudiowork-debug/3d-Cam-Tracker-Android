@@ -558,7 +558,7 @@ class ViewerViewModel(
             motionStartFrame = it.playback.currentFrame, motionTrackingProgress = 0f, motionTrackingError = null) }
     }
 
-    fun startMotionAutoTrack() {
+    fun startMotionAutoTrack(useColmapRecovery: Boolean = true) {
         val initial = _uiState.value
         if (initial.isMotionTracking) return
         if (initial.motionPoints.isEmpty()) {
@@ -618,7 +618,7 @@ class ViewerViewModel(
             var previousPreviewBitmap: Bitmap? = null
             try {
                 check(OpenCvRuntime.ensureLoaded()) { "OpenCV could not be initialized on this device." }
-                engine = OpenCvMotionTrackingEngine()
+                engine = OpenCvMotionTrackingEngine(useColmapRecovery = useColmapRecovery)
                 val firstBitmap = if (videoUri != null) {
                     decoder = withContext(Dispatchers.IO) {
                         SequentialVideoFrameDecoder(appContext, videoUri, sourceVideoRotation, sourceVideoTrackingScale)

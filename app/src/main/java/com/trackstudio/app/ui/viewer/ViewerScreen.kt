@@ -127,10 +127,12 @@ fun ViewerScreen(
     var showTrackPointsOverlay by remember { mutableStateOf(true) }
     var markerColorArgb by remember { mutableIntStateOf(0xFF00E5FF.toInt()) }
     var markerSizeDp by remember { mutableFloatStateOf(3f) }
-    var markerOutline by remember { mutableStateOf(true) }
+    var markerOutline by remember { mutableStateOf(false) }
     var markerOpacity by remember { mutableFloatStateOf(0.78f) }
     var popupTransparency by remember { mutableFloatStateOf(0f) }
     var showAnchorOverlay by remember { mutableStateOf(true) }
+    var showAnchorPin by remember { mutableStateOf(false) }
+    var colmapRecoveryEnabled by remember { mutableStateOf(true) }
     var anchorLineWidthDp by remember { mutableFloatStateOf(2.2f) }
     var activeToolPopup by remember { mutableStateOf<String?>(null) }
     var showReconstructionViewport by remember { mutableStateOf(false) }
@@ -203,7 +205,8 @@ fun ViewerScreen(
                             bitmap = state.currentBitmap,
                             trackingPoints = state.trackingPointsByFrame[state.playback.currentFrame].orEmpty(),
                             anchorSegments = if (showAnchorOverlay) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
-                            motionObservations = currentMotionObservations,
+                            showAnchorPin = showAnchorPin,
+                            motionObservations = if (selectedTrackingMode == "Motion Tracking") currentMotionObservations else emptyList(),
                             selectedMotionPointId = if (selectedTrackingMode == "Motion Tracking") selectedMotionPointId else null,
                             selectedMotionSearchRadiusPx = state.motionPoints.firstOrNull { it.id == selectedMotionPointId }?.searchRadiusPx ?: 36f,
                             onMotionSearchRadiusChanged = { radius ->
@@ -280,7 +283,7 @@ fun ViewerScreen(
                             trackingExportMessage = state.trackingExportMessage,
                             onExportCameraSolve = exportCameraSolve,
                             onAutoTrack = { when (selectedTrackingMode) {
-                                "Motion Tracking" -> viewModel.startMotionAutoTrack()
+                                "Motion Tracking" -> viewModel.startMotionAutoTrack(useColmapRecovery = colmapRecoveryEnabled)
                                 "3D Cam Track" -> viewModel.startAutoTrack()
                             } },
                             selectedTrackingMode = selectedTrackingMode,
@@ -322,7 +325,7 @@ fun ViewerScreen(
                         trackingExportMessage = state.trackingExportMessage,
                         onExportCameraSolve = exportCameraSolve,
                         onAutoTrack = { when (selectedTrackingMode) {
-                            "Motion Tracking" -> viewModel.startMotionAutoTrack()
+                            "Motion Tracking" -> viewModel.startMotionAutoTrack(useColmapRecovery = colmapRecoveryEnabled)
                             "3D Cam Track" -> viewModel.startAutoTrack()
                         } },
                         selectedTrackingMode = selectedTrackingMode,
@@ -379,6 +382,8 @@ fun ViewerScreen(
                 trackPointCount = state.trackingPointsByFrame[state.playback.currentFrame].orEmpty().size,
                 anchorSegmentCount = state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty().size,
                 showAnchor = showAnchorOverlay,
+                showAnchorPin = showAnchorPin,
+                colmapRecoveryEnabled = colmapRecoveryEnabled,
                 anchorX = state.anchorPositionX,
                 anchorY = state.anchorPositionY,
                 anchorZ = state.anchorPositionZ,
@@ -388,6 +393,8 @@ fun ViewerScreen(
                 anchorAxisLength = state.anchorAxisLength,
                 anchorLineWidthDp = anchorLineWidthDp,
                 onAnchorChanged = { showAnchorOverlay = it },
+                onAnchorPinChanged = { showAnchorPin = it },
+                onColmapRecoveryChanged = { colmapRecoveryEnabled = it },
                 onAnchorPositionChanged = viewModel::setAnchorPosition,
                 onAnchorAxisLengthChanged = viewModel::setAnchorAxisLength,
                 onAnchorLineWidthChanged = { anchorLineWidthDp = it },
@@ -415,6 +422,7 @@ private fun ViewerPanel(
     bitmap: Bitmap?,
     trackingPoints: List<com.trackstudio.app.tracking.CameraFeatureObservation>,
     anchorSegments: List<TrackingAnchorSegment>,
+    showAnchorPin: Boolean,
     motionObservations: List<com.trackstudio.app.motion.model.MotionTrackObservation>,
     selectedMotionPointId: String?,
     selectedMotionSearchRadiusPx: Float,
@@ -463,6 +471,7 @@ private fun ViewerPanel(
             trackingPointOutline = markerOutline,
             trackingPointOpacity = markerOpacity,
             anchorSegments = anchorSegments,
+            showAnchorPin = showAnchorPin,
             motionObservations = motionObservations,
             selectedMotionPointId = selectedMotionPointId,
             selectedMotionSearchRadiusPx = selectedMotionSearchRadiusPx,

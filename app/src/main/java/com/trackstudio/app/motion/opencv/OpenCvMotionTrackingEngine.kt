@@ -30,7 +30,8 @@ import kotlin.math.roundToInt
 class OpenCvMotionTrackingEngine(
     private val windowSize: Int = DEFAULT_WINDOW_SIZE,
     private val pyramidLevels: Int = DEFAULT_PYRAMID_LEVELS,
-    private val maximumPatchError: Float = DEFAULT_MAXIMUM_PATCH_ERROR
+    private val maximumPatchError: Float = DEFAULT_MAXIMUM_PATCH_ERROR,
+    private val useColmapRecovery: Boolean = true
 ) : MotionTrackingEngine {
     private data class PointState(
         val id: String,
@@ -83,14 +84,10 @@ class OpenCvMotionTrackingEngine(
         require(templateWidth >= 5 && templateHeight >= 5) {
             "The tracking frame is too small to initialize feature patches."
         }
-        val initialFeatures = runCatching { extractSiftFeatures(firstFrame) }.getOrNull()
         points = selectedPoints.map { point ->
             val left = (point.x.roundToInt() - templateWidth / 2).coerceIn(0, firstFrame.cols() - templateWidth)
             val top = (point.y.roundToInt() - templateHeight / 2).coerceIn(0, firstFrame.rows() - templateHeight)
             val patch = firstFrame.submat(Rect(left, top, templateWidth, templateHeight)).clone()
-            val nearest = initialFeatures?.let {
-                nearestFeature(it, point.x, point.y, point.searchRadiusPx)
-            }
             PointState(
                 id = point.id,
                 x = point.x,
@@ -100,10 +97,7 @@ class OpenCvMotionTrackingEngine(
                 template = patch,
                 templateOffsetX = (point.x - left).coerceIn(0f, templateWidth - 1f),
                 templateOffsetY = (point.y - top).coerceIn(0f, templateHeight - 1f),
-                searchRadiusPx = point.searchRadiusPx,
-                descriptor = nearest?.descriptor,
-                featureOffsetX = nearest?.let { point.x - it.keypoint.pt.x.toFloat() } ?: 0f,
-                featureOffsetY = nearest?.let { point.y - it.keypoint.pt.y.toFloat() } ?: 0f
+                searchRadiusPx = point.searchRadiusPx
             )
         }
         previousFrame = firstFrame.clone()
@@ -177,20 +171,38 @@ class OpenCvMotionTrackingEngine(
             }
         }
 
-        // SIFT is a recovery path, not a per-frame tracker. Run it only for lost
-        // points that have a descriptor, and throttle retries while they remain lost.
-        val siftRecoveryPoints = points.filter { state ->
-            state.status == MotionTrackStatus.LOST &&
-                state.descriptor != null &&
-                (state.lastSiftAttemptFrame < 0 ||
-                    frameIndex - state.lastSiftAttemptFrame >= SIFT_RETRY_INTERVAL_FRAMES)
-        }
-        if (siftRecoveryPoints.isNotEmpty()) {
-            siftRecoveryPoints.forEach { it.lastSiftAttemptFrame = frameIndex }
-            val currentFeatures = runCatching { extractSiftFeatures(frame) }.getOrNull()
-            if (currentFeatures != null) {
-                siftRecoveryPoints.forEach { state ->
-                    if (matchSiftFeature(state, currentFeatures)) {
+        // COLMAP SIFT is strictly a recovery path: optical flow runs first on every
+        // frame. Seed a descriptor lazily from the last valid frame only after LK
+        // loses a point, then extract candidates from a small local search ROI.
+        // This avoids a full-frame SIFT pass at startup and on normal tracking frames.
+        if (useColmapRecovery) {
+            val siftRecoveryPoints = points.filter { state ->
+                state.status == MotionTrackStatus.LOST &&
+                    (state.lastSiftAttemptFrame < 0 ||
+                        frameIndex - state.lastSiftAttemptFrame >= SIFT_RETRY_INTERVAL_FRAMES)
+            }
+            siftRecoveryPoints.forEach { state ->
+                state.lastSiftAttemptFrame = frameIndex
+                val radius = (state.searchRadiusPx + state.lostFrames * REACQUIRE_RADIUS_STEP)
+                    .coerceAtMost(MAX_REACQUIRE_RADIUS.toFloat())
+                if (state.descriptor == null) {
+                    val previousFeatures = runCatching {
+                        extractSiftFeatures(previous, state.x, state.y, radius)
+                    }.getOrNull()
+                    val seed = previousFeatures?.let {
+                        nearestFeature(it, state.x, state.y, state.searchRadiusPx)
+                    }
+                    if (seed != null) {
+                        state.descriptor = seed.descriptor.copyOf()
+                        state.featureOffsetX = state.x - seed.x
+                        state.featureOffsetY = state.y - seed.y
+                    }
+                }
+                if (state.descriptor != null) {
+                    val currentFeatures = runCatching {
+                        extractSiftFeatures(frame, state.x, state.y, radius)
+                    }.getOrNull()
+                    if (currentFeatures != null && matchSiftFeature(state, currentFeatures)) {
                         state.status = MotionTrackStatus.TRACKED
                     }
                 }
@@ -228,28 +240,43 @@ class OpenCvMotionTrackingEngine(
 
     private data class SiftFrameFeatures(
         val keypoints: Array<KeyPoint>,
-        val descriptors: Array<ByteArray>
+        val descriptors: Array<ByteArray>,
+        val originX: Int,
+        val originY: Int
     )
 
     private data class FeatureCandidate(
-        val keypoint: KeyPoint,
+        val x: Float,
+        val y: Float,
         val descriptor: ByteArray
     )
 
-    private fun extractSiftFeatures(frame: Mat): SiftFrameFeatures {
+    private fun extractSiftFeatures(
+        frame: Mat,
+        centerX: Float,
+        centerY: Float,
+        radius: Float
+    ): SiftFrameFeatures {
+        val padding = SIFT_ROI_PADDING
+        val left = (centerX.roundToInt() - radius.roundToInt() - padding).coerceIn(0, frame.cols() - 1)
+        val top = (centerY.roundToInt() - radius.roundToInt() - padding).coerceIn(0, frame.rows() - 1)
+        val right = (centerX.roundToInt() + radius.roundToInt() + padding + 1).coerceIn(left + 1, frame.cols())
+        val bottom = (centerY.roundToInt() + radius.roundToInt() + padding + 1).coerceIn(top + 1, frame.rows())
+        val region = frame.submat(Rect(left, top, right - left, bottom - top))
         val keypoints = MatOfKeyPoint()
         val descriptors = Mat()
         val mask = Mat()
         try {
-            featureExtractor.detectAndCompute(frame, mask, keypoints, descriptors)
+            featureExtractor.detectAndCompute(region, mask, keypoints, descriptors)
             val detected = keypoints.toArray()
             val rows = Array(descriptors.rows()) { row ->
                 ByteArray(DESCRIPTOR_LENGTH).also { data ->
                     check(descriptors.get(row, 0, data) == DESCRIPTOR_LENGTH)
                 }
             }
-            return SiftFrameFeatures(detected, rows)
+            return SiftFrameFeatures(detected, rows, left, top)
         } finally {
+            region.release()
             keypoints.release()
             descriptors.release()
             mask.release()
@@ -265,12 +292,14 @@ class OpenCvMotionTrackingEngine(
         var best: FeatureCandidate? = null
         var bestDistance = radius * radius
         features.keypoints.forEachIndexed { index, keypoint ->
-            val dx = keypoint.pt.x.toFloat() - x
-            val dy = keypoint.pt.y.toFloat() - y
+            val featureX = keypoint.pt.x.toFloat() + features.originX
+            val featureY = keypoint.pt.y.toFloat() + features.originY
+            val dx = featureX - x
+            val dy = featureY - y
             val distance = dx * dx + dy * dy
             if (distance <= bestDistance) {
                 bestDistance = distance
-                best = FeatureCandidate(keypoint, features.descriptors[index])
+                best = FeatureCandidate(featureX, featureY, features.descriptors[index])
             }
         }
         return best
@@ -282,24 +311,23 @@ class OpenCvMotionTrackingEngine(
             .coerceAtMost(MAX_REACQUIRE_RADIUS.toFloat())
         val candidates = ArrayList<FeatureCandidate>()
         features.keypoints.forEachIndexed { index, keypoint ->
-            val dx = keypoint.pt.x.toFloat() - state.x
-            val dy = keypoint.pt.y.toFloat() - state.y
+            val featureX = keypoint.pt.x.toFloat() + features.originX
+            val featureY = keypoint.pt.y.toFloat() + features.originY
+            val dx = featureX - state.x
+            val dy = featureY - state.y
             if (dx * dx + dy * dy <= radius * radius) {
-                candidates += FeatureCandidate(keypoint, features.descriptors[index])
+                candidates += FeatureCandidate(featureX, featureY, features.descriptors[index])
             }
         }
         if (candidates.size < 2) return false
         val candidateDescriptors = ByteArray(candidates.size * DESCRIPTOR_LENGTH)
         candidates.forEachIndexed { index, candidate ->
-            System.arraycopy(candidate.descriptor, 0, candidateDescriptors,
-                index * DESCRIPTOR_LENGTH, DESCRIPTOR_LENGTH)
+            System.arraycopy(candidate.descriptor, 0, candidateDescriptors, index * DESCRIPTOR_LENGTH, DESCRIPTOR_LENGTH)
         }
-        val matchedIndex = ColmapSiftMatcher.match(
-            anchor, candidateDescriptors, candidates.size
-        ) ?: return false
+        val matchedIndex = ColmapSiftMatcher.match(anchor, candidateDescriptors, candidates.size) ?: return false
         val matched = candidates.getOrNull(matchedIndex) ?: return false
-        state.x = matched.keypoint.pt.x.toFloat() + state.featureOffsetX
-        state.y = matched.keypoint.pt.y.toFloat() + state.featureOffsetY
+        state.x = matched.x + state.featureOffsetX
+        state.y = matched.y + state.featureOffsetY
         state.descriptor = matched.descriptor.copyOf()
         state.confidence = 0.9f
         state.lostFrames = 0
@@ -362,6 +390,7 @@ class OpenCvMotionTrackingEngine(
         const val MIN_REACQUIRE_SCORE = 0.82
         const val MAXIMUM_SIFT_FEATURES = 1800
         const val SIFT_RETRY_INTERVAL_FRAMES = 3
+        const val SIFT_ROI_PADDING = 24
         const val DESCRIPTOR_LENGTH = 128
     }
 }

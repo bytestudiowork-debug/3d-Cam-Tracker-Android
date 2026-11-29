@@ -71,6 +71,7 @@ fun ViewerCanvas(
     trackingPointOutline: Boolean = true,
     trackingPointOpacity: Float = 0.78f,
     anchorSegments: List<TrackingAnchorSegment> = emptyList(),
+    showAnchorPin: Boolean = false,
     motionObservations: List<MotionTrackObservation> = emptyList(),
     selectedMotionPointId: String? = null,
     selectedMotionSearchRadiusPx: Float = 36f,
@@ -310,16 +311,13 @@ fun ViewerCanvas(
                 // clear center gap and a tiny center target. Keep dimensions in
                 // screen-independent dp so markers stay unobtrusive on phones.
                 val markerHalfSize = with(LocalDensity.current) { trackingPointSizeDp.coerceIn(2f, 5.5f).dp.toPx() }
-                val markerStroke = with(LocalDensity.current) { (trackingPointSizeDp * 0.34f).coerceIn(0.9f, 1.5f).dp.toPx() }
-                val markerOutline = markerStroke + with(LocalDensity.current) { 1.1.dp.toPx() }
+                val markerStroke = with(LocalDensity.current) { 0.7.dp.toPx() }
+                val markerOutline = markerStroke + with(LocalDensity.current) { 0.65.dp.toPx() }
                 val anchorStroke = with(LocalDensity.current) { anchorStrokeDp.coerceIn(1f, 5f).dp.toPx() }
                 val anchorPinWidth = with(LocalDensity.current) { 9.dp.toPx() }
                 val anchorPinHeight = with(LocalDensity.current) { 12.dp.toPx() }
                 val anchorPinOutline = with(LocalDensity.current) { 1.dp.toPx() }
                 val markerOpacity = trackingPointOpacity.coerceIn(0f, 1f)
-                val motionFeatureHalf = with(LocalDensity.current) { 7.dp.toPx() }
-                val motionSelectedFeatureHalf = with(LocalDensity.current) { 9.dp.toPx() }
-                val motionPointOutline = with(LocalDensity.current) { 1.2.dp.toPx() }
                 val visibleMarkerColor = trackingPointColor.copy(alpha = trackingPointColor.alpha * markerOpacity)
                 Canvas(
                     modifier = Modifier.fillMaxSize().graphicsLayer {
@@ -351,49 +349,6 @@ fun ViewerCanvas(
                             cap = androidx.compose.ui.graphics.StrokeCap.Round
                         )
                     }
-                    // The anchor origin is the exact tip of a map-pin marker.
-                    // Draw it above the axes so it remains easy to identify while scrubbing.
-                    anchorSegments.firstOrNull()?.let { segment ->
-                        val pinTip = Offset(
-                            imageLeft + segment.startX * coordinateScaleX * fitScale,
-                            imageTop + segment.startY * coordinateScaleY * fitScale
-                        )
-                        val pinWidth = anchorPinWidth
-                        val pinHeight = anchorPinHeight
-                        val pinPath = Path().apply {
-                            moveTo(pinTip.x, pinTip.y)
-                            cubicTo(
-                                pinTip.x - pinWidth * 0.12f, pinTip.y - pinHeight * 0.28f,
-                                pinTip.x - pinWidth * 0.5f, pinTip.y - pinHeight * 0.48f,
-                                pinTip.x - pinWidth * 0.5f, pinTip.y - pinHeight * 0.72f
-                            )
-                            cubicTo(
-                                pinTip.x - pinWidth * 0.5f, pinTip.y - pinHeight * 1.02f,
-                                pinTip.x + pinWidth * 0.5f, pinTip.y - pinHeight * 1.02f,
-                                pinTip.x + pinWidth * 0.5f, pinTip.y - pinHeight * 0.72f
-                            )
-                            cubicTo(
-                                pinTip.x + pinWidth * 0.5f, pinTip.y - pinHeight * 0.48f,
-                                pinTip.x + pinWidth * 0.12f, pinTip.y - pinHeight * 0.28f,
-                                pinTip.x, pinTip.y
-                            )
-                            close()
-                        }
-                        drawPath(
-                            path = pinPath,
-                            color = Color(0xFFFFC857).copy(alpha = markerOpacity)
-                        )
-                        drawPath(
-                            path = pinPath,
-                            color = Color(0xFF101820).copy(alpha = 0.9f * markerOpacity),
-                            style = Stroke(width = anchorPinOutline)
-                        )
-                        drawCircle(
-                            color = Color(0xFF17212B).copy(alpha = markerOpacity),
-                            radius = pinWidth * 0.16f,
-                            center = Offset(pinTip.x, pinTip.y - pinHeight * 0.72f)
-                        )
-                    }
                     motionObservations.forEach { observation ->
                         val center = Offset(
                             imageLeft + observation.x * coordinateScaleX * fitScale,
@@ -418,31 +373,13 @@ fun ViewerCanvas(
                                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
                             )
                         )
-                        val arm = if (selected) 11.dp.toPx() else 8.dp.toPx()
-                        val thinStroke = if (selected) 1.15.dp.toPx() else 0.9.dp.toPx()
-                        drawLine(pointColor, Offset(center.x - arm, center.y), Offset(center.x + arm, center.y), strokeWidth = thinStroke)
-                        drawLine(pointColor, Offset(center.x, center.y - arm), Offset(center.x, center.y + arm), strokeWidth = thinStroke)
-                        // Small pin head and stem stay locked to the tracked coordinate,
-                        // making movement visible without hiding the feature itself.
-                        val pinRadius = if (selected) 3.8.dp.toPx() else 3.dp.toPx()
-                        drawLine(
-                            pointColor,
-                            Offset(center.x, center.y + pinRadius),
-                            Offset(center.x, center.y + pinRadius + 7.dp.toPx()),
-                            strokeWidth = thinStroke
-                        )
-                        drawCircle(
-                            color = Color(0xFF101820),
-                            radius = pinRadius + 1.dp.toPx(),
-                            center = center
-                        )
-                        drawCircle(
-                            color = pointColor,
-                            radius = pinRadius,
-                            center = center,
-                            style = Stroke(width = thinStroke)
-                        )
-                        drawCircle(Color.White, if (selected) 1.5.dp.toPx() else 1.1.dp.toPx(), center)
+                        val arm = if (selected) 9.dp.toPx() else 7.dp.toPx()
+                        val centerGap = 2.dp.toPx()
+                        val thinStroke = if (selected) 0.75.dp.toPx() else 0.65.dp.toPx()
+                        drawLine(pointColor, Offset(center.x - arm, center.y), Offset(center.x - centerGap, center.y), strokeWidth = thinStroke)
+                        drawLine(pointColor, Offset(center.x + centerGap, center.y), Offset(center.x + arm, center.y), strokeWidth = thinStroke)
+                        drawLine(pointColor, Offset(center.x, center.y - arm), Offset(center.x, center.y - centerGap), strokeWidth = thinStroke)
+                        drawLine(pointColor, Offset(center.x, center.y + centerGap), Offset(center.x, center.y + arm), strokeWidth = thinStroke)
                     }
                     trackingPoints.forEach { point ->
                         val x = imageLeft + point.x.toFloat() * coordinateScaleX * fitScale
@@ -451,11 +388,12 @@ fun ViewerCanvas(
                             y >= imageTop && y <= imageTop + bitmap.height * fitScale
                         ) {
                             val center = Offset(x, y)
-                            // Four separated arms keep the exact feature center visible,
-                            // similar to a compact match-point reticle used in 3D trackers.
+                            val gap = 1.8.dp.toPx()
                             val arms = listOf(
-                                Offset(center.x - markerHalfSize, center.y) to Offset(center.x + markerHalfSize, center.y),
-                                Offset(center.x, center.y - markerHalfSize) to Offset(center.x, center.y + markerHalfSize)
+                                Offset(center.x - markerHalfSize, center.y) to Offset(center.x - gap, center.y),
+                                Offset(center.x + gap, center.y) to Offset(center.x + markerHalfSize, center.y),
+                                Offset(center.x, center.y - markerHalfSize) to Offset(center.x, center.y - gap),
+                                Offset(center.x, center.y + gap) to Offset(center.x, center.y + markerHalfSize)
                             )
                             arms.forEach { (start, end) ->
                                 if (trackingPointOutline) drawLine(
@@ -463,12 +401,48 @@ fun ViewerCanvas(
                                     start = start, end = end, strokeWidth = markerOutline,
                                     cap = androidx.compose.ui.graphics.StrokeCap.Square
                                 )
-                                drawLine(
-                                    color = visibleMarkerColor,
-                                    start = start, end = end, strokeWidth = markerStroke,
-                                    cap = androidx.compose.ui.graphics.StrokeCap.Square
-                                )
+                                drawLine(color = visibleMarkerColor, start = start, end = end,
+                                    strokeWidth = markerStroke, cap = androidx.compose.ui.graphics.StrokeCap.Square)
                             }
+                        }
+                    }
+                    if (showAnchorPin) {
+                        val pinTip = anchorSegments.firstOrNull()?.let { segment ->
+                            Offset(imageLeft + segment.startX * coordinateScaleX * fitScale,
+                                imageTop + segment.startY * coordinateScaleY * fitScale)
+                        } ?: selectedMotionPointId?.let { selectedId ->
+                            motionObservations.firstOrNull { it.pointId == selectedId }?.let { o ->
+                                Offset(imageLeft + o.x * coordinateScaleX * fitScale,
+                                    imageTop + o.y * coordinateScaleY * fitScale)
+                            }
+                        } ?: motionObservations.firstOrNull { it.status == MotionTrackStatus.TRACKED }?.let { o ->
+                            Offset(imageLeft + o.x * coordinateScaleX * fitScale,
+                                imageTop + o.y * coordinateScaleY * fitScale)
+                        } ?: trackingPoints.firstOrNull()?.let { point ->
+                            Offset(imageLeft + point.x.toFloat() * coordinateScaleX * fitScale,
+                                imageTop + point.y.toFloat() * coordinateScaleY * fitScale)
+                        }
+                        if (pinTip != null) {
+                            val w = anchorPinWidth
+                            val h = anchorPinHeight
+                            val pinPath = Path().apply {
+                                moveTo(pinTip.x, pinTip.y)
+                                cubicTo(pinTip.x - w * 0.12f, pinTip.y - h * 0.28f,
+                                    pinTip.x - w * 0.5f, pinTip.y - h * 0.48f,
+                                    pinTip.x - w * 0.5f, pinTip.y - h * 0.72f)
+                                cubicTo(pinTip.x - w * 0.5f, pinTip.y - h * 1.02f,
+                                    pinTip.x + w * 0.5f, pinTip.y - h * 1.02f,
+                                    pinTip.x + w * 0.5f, pinTip.y - h * 0.72f)
+                                cubicTo(pinTip.x + w * 0.5f, pinTip.y - h * 0.48f,
+                                    pinTip.x + w * 0.12f, pinTip.y - h * 0.28f,
+                                    pinTip.x, pinTip.y)
+                                close()
+                            }
+                            drawPath(pinPath, Color(0xFFFFC857).copy(alpha = markerOpacity))
+                            drawPath(pinPath, Color(0xFF101820).copy(alpha = 0.9f * markerOpacity),
+                                style = Stroke(width = anchorPinOutline))
+                            drawCircle(Color(0xFF17212B).copy(alpha = markerOpacity),
+                                radius = w * 0.16f, center = Offset(pinTip.x, pinTip.y - h * 0.72f))
                         }
                     }
                 }
