@@ -5,6 +5,9 @@ import android.view.MotionEvent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
@@ -16,15 +19,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.awaitPointerEvent
+import androidx.compose.ui.input.pointer.consume
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.ContentScale
@@ -42,6 +50,7 @@ import com.trackstudio.app.ui.theme.TextSecondary
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 data class ViewerTransform(
     val zoom: Float = 1f,
@@ -65,6 +74,9 @@ fun ViewerCanvas(
     trackingPointOpacity: Float = 0.78f,
     anchorSegments: List<TrackingAnchorSegment> = emptyList(),
     motionObservations: List<MotionTrackObservation> = emptyList(),
+    selectedMotionPointId: String? = null,
+    onMotionPointSelected: ((String?) -> Unit)? = null,
+    onMotionPointMoved: ((String, Float, Float) -> Unit)? = null,
     trackingCoordinateWidth: Int = 0,
     trackingCoordinateHeight: Int = 0,
     anchorStrokeDp: Float = 2.2f,
@@ -78,6 +90,10 @@ fun ViewerCanvas(
 ) {
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var transform by remember { mutableStateOf(ViewerTransform()) }
+    val currentMotionObservations by rememberUpdatedState(motionObservations)
+    val currentOnMotionPointMoved by rememberUpdatedState(onMotionPointMoved)
+    val currentOnMotionPointSelected by rememberUpdatedState(onMotionPointSelected)
+    val motionHitRadiusPx = with(LocalDensity.current) { 28.dp.toPx() }
 
     LaunchedEffect(requestedZoom, bitmap) {
         if (bitmap != null && requestedZoom != null) {
@@ -183,7 +199,43 @@ fun ViewerCanvas(
                     }
                 }
             }
-            .pointerInput(bitmap, containerSize, transform, onImageCoordinateTap) {
+            .pointerInput(bitmap, containerSize, transform, trackingCoordinateWidth, trackingCoordinateHeight) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val pointId = bitmap?.let { image ->
+                        findMotionPointAt(
+                            down.position, image, containerSize, transform,
+                            currentMotionObservations, trackingCoordinateWidth,
+                            trackingCoordinateHeight, motionHitRadiusPx
+                        )
+                    }
+                    if (pointId != null) {
+                        currentOnMotionPointSelected?.invoke(pointId)
+                        down.consume()
+                        val drag = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                        if (drag != null && bitmap != null) {
+                            fun movePointAt(position: Offset) {
+                                screenToImageCoordinates(position, bitmap, containerSize, transform)?.let { imagePosition ->
+                                    val x = if (trackingCoordinateWidth > 0) imagePosition.x * trackingCoordinateWidth / bitmap.width.toFloat() else imagePosition.x
+                                    val y = if (trackingCoordinateHeight > 0) imagePosition.y * trackingCoordinateHeight / bitmap.height.toFloat() else imagePosition.y
+                                    currentOnMotionPointMoved?.invoke(pointId, x, y)
+                                }
+                            }
+                            movePointAt(drag.position)
+                            var pointer = drag
+                            while (pointer.pressed) {
+                                val event = awaitPointerEvent()
+                                pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (pointer.pressed) {
+                                    movePointAt(pointer.position)
+                                    pointer.consume()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .pointerInput(bitmap, containerSize, transform, onImageCoordinateTap, motionObservations) {
                 detectTapGestures(
                     onDoubleTap = { position ->
                         if (bitmap == null) return@detectTapGestures
@@ -219,14 +271,21 @@ fun ViewerCanvas(
                         onZoomChanged?.invoke(transform.zoom)
                     },
                     onTap = { position ->
-                        if (bitmap != null && onImageCoordinateTap != null) {
-                            screenToImageCoordinates(
-                                position,
-                                bitmap,
-                                containerSize,
-                                transform
-                            )?.let { imagePosition ->
-                                onImageCoordinateTap(imagePosition.x, imagePosition.y)
+                        if (bitmap != null) {
+                            val pointId = findMotionPointAt(
+                                position, bitmap, containerSize, transform,
+                                motionObservations, trackingCoordinateWidth,
+                                trackingCoordinateHeight, motionHitRadiusPx
+                            )
+                            if (pointId != null) {
+                                onMotionPointSelected?.invoke(pointId)
+                            } else {
+                                onMotionPointSelected?.invoke(null)
+                                if (onImageCoordinateTap != null) {
+                                    screenToImageCoordinates(position, bitmap, containerSize, transform)?.let { imagePosition ->
+                                        onImageCoordinateTap(imagePosition.x, imagePosition.y)
+                                    }
+                                }
                             }
                         }
                     }
@@ -261,7 +320,10 @@ fun ViewerCanvas(
                 val anchorPinHeight = with(LocalDensity.current) { 12.dp.toPx() }
                 val anchorPinOutline = with(LocalDensity.current) { 1.dp.toPx() }
                 val markerOpacity = trackingPointOpacity.coerceIn(0f, 1f)
-                val motionPointRadius = with(LocalDensity.current) { 5.dp.toPx() }
+                val motionSearchHalf = with(LocalDensity.current) { 22.dp.toPx() }
+                val motionSelectedSearchHalf = with(LocalDensity.current) { 29.dp.toPx() }
+                val motionFeatureHalf = with(LocalDensity.current) { 7.dp.toPx() }
+                val motionSelectedFeatureHalf = with(LocalDensity.current) { 9.dp.toPx() }
                 val motionPointOutline = with(LocalDensity.current) { 1.2.dp.toPx() }
                 val visibleMarkerColor = trackingPointColor.copy(alpha = trackingPointColor.alpha * markerOpacity)
                 Canvas(
@@ -342,11 +404,36 @@ fun ViewerCanvas(
                             imageLeft + observation.x * coordinateScaleX * fitScale,
                             imageTop + observation.y * coordinateScaleY * fitScale
                         )
-                        val pointColor = if (observation.status == MotionTrackStatus.TRACKED) Color(0xFFFFC857) else Color(0xFFFF5B68)
-                        drawCircle(pointColor.copy(alpha = 0.95f), motionPointRadius, center)
-                        drawCircle(Color(0xFF101820), motionPointRadius, center, style = Stroke(width = motionPointOutline))
-                        drawLine(Color(0xFF101820), Offset(center.x - motionPointRadius * 1.7f, center.y), Offset(center.x + motionPointRadius * 1.7f, center.y), strokeWidth = 1f)
-                        drawLine(Color(0xFF101820), Offset(center.x, center.y - motionPointRadius * 1.7f), Offset(center.x, center.y + motionPointRadius * 1.7f), strokeWidth = 1f)
+                        val selected = observation.pointId == selectedMotionPointId
+                        val pointColor = when (observation.status) {
+                            MotionTrackStatus.TRACKED -> if (selected) Color(0xFF36E0B5) else Color(0xFFFFC857)
+                            MotionTrackStatus.LOST -> Color(0xFFFF5B68)
+                        }
+                        val searchHalf = if (selected) motionSelectedSearchHalf else motionSearchHalf
+                        val featureHalf = if (selected) motionSelectedFeatureHalf else motionFeatureHalf
+                        // Dashed outer bounds are the search area; the inner square is the feature patch.
+                        drawRect(
+                            color = pointColor.copy(alpha = if (selected) 0.9f else 0.58f),
+                            topLeft = Offset(center.x - searchHalf, center.y - searchHalf),
+                            size = Size(searchHalf * 2f, searchHalf * 2f),
+                            style = Stroke(width = if (selected) 1.6f else 1.1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f), 0f))
+                        )
+                        drawRect(
+                            color = Color(0xFF101820),
+                            topLeft = Offset(center.x - featureHalf - 1.2f, center.y - featureHalf - 1.2f),
+                            size = Size((featureHalf + 1.2f) * 2f, (featureHalf + 1.2f) * 2f),
+                            style = Stroke(width = 3f)
+                        )
+                        drawRect(
+                            color = pointColor,
+                            topLeft = Offset(center.x - featureHalf, center.y - featureHalf),
+                            size = Size(featureHalf * 2f, featureHalf * 2f),
+                            style = Stroke(width = motionPointOutline)
+                        )
+                        val arm = if (selected) 13.dp.toPx() else 9.dp.toPx()
+                        drawLine(pointColor, Offset(center.x - arm, center.y), Offset(center.x + arm, center.y), strokeWidth = 1.1f)
+                        drawLine(pointColor, Offset(center.x, center.y - arm), Offset(center.x, center.y + arm), strokeWidth = 1.1f)
+                        drawCircle(Color.White, if (selected) 2.2.dp.toPx() else 1.7.dp.toPx(), center)
                     }
                     trackingPoints.forEach { point ->
                         val x = imageLeft + point.x.toFloat() * coordinateScaleX * fitScale
@@ -394,6 +481,35 @@ fun ViewerCanvas(
             )
         }
     }
+}
+
+private fun findMotionPointAt(
+    position: Offset,
+    bitmap: Bitmap,
+    containerSize: IntSize,
+    transform: ViewerTransform,
+    observations: List<MotionTrackObservation>,
+    trackingCoordinateWidth: Int,
+    trackingCoordinateHeight: Int,
+    hitRadiusPx: Float
+): String? {
+    if (observations.isEmpty()) return null
+    val imagePosition = screenToImageCoordinates(position, bitmap, containerSize, transform) ?: return null
+    val coordinateScaleX = if (trackingCoordinateWidth > 0) bitmap.width.toFloat() / trackingCoordinateWidth else 1f
+    val coordinateScaleY = if (trackingCoordinateHeight > 0) bitmap.height.toFloat() / trackingCoordinateHeight else 1f
+    val fitScale = min(
+        containerSize.width.toFloat() / bitmap.width,
+        containerSize.height.toFloat() / bitmap.height
+    ) * transform.zoom
+    if (fitScale <= 0f) return null
+    val nearest = observations.minByOrNull { observation ->
+        val dx = observation.x * coordinateScaleX - imagePosition.x
+        val dy = observation.y * coordinateScaleY - imagePosition.y
+        dx * dx + dy * dy
+    } ?: return null
+    val dx = (nearest.x * coordinateScaleX - imagePosition.x) * fitScale
+    val dy = (nearest.y * coordinateScaleY - imagePosition.y) * fitScale
+    return nearest.pointId.takeIf { sqrt(dx * dx + dy * dy) <= hitRadiusPx }
 }
 
 private fun clampTransform(

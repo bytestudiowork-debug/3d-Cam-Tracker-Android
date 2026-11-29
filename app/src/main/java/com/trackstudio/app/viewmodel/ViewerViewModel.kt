@@ -480,6 +480,40 @@ class ViewerViewModel(
         }
     }
 
+    fun moveMotionPoint(id: String, x: Float, y: Float) {
+        val current = _uiState.value
+        val bitmap = current.currentBitmap ?: return
+        if (current.isMotionTracking || !x.isFinite() || !y.isFinite()) return
+        val trackingWidth = if (sourceVideoUri != null) (sourceVideoWidth * sourceVideoTrackingScale).toInt().coerceAtLeast(1) else bitmap.width
+        val trackingHeight = if (sourceVideoUri != null) (sourceVideoHeight * sourceVideoTrackingScale).toInt().coerceAtLeast(1) else bitmap.height
+        if (x < 0f || y < 0f || x >= trackingWidth || y >= trackingHeight) return
+        if (current.motionPoints.none { it.id == id }) return
+        _uiState.update { state ->
+            state.copy(
+                motionPoints = state.motionPoints.map { point -> if (point.id == id) point.copy(x = x, y = y) else point },
+                motionObservationsByFrame = emptyMap(),
+                motionStartFrame = state.playback.currentFrame,
+                motionTrackingProgress = 0f,
+                motionTrackingError = null
+            )
+        }
+    }
+
+    fun removeMotionPoint(id: String) {
+        if (_uiState.value.isMotionTracking) return
+        _uiState.update { state ->
+            val remaining = state.motionPoints.filterNot { it.id == id }
+            val observations = state.motionObservationsByFrame.mapValues { (_, values) -> values.filterNot { it.pointId == id } }
+                .filterValues { it.isNotEmpty() }
+            state.copy(
+                motionPoints = remaining,
+                motionObservationsByFrame = observations,
+                motionTrackingProgress = if (remaining.isEmpty()) 0f else state.motionTrackingProgress,
+                motionTrackingError = null
+            )
+        }
+    }
+
     fun clearMotionPoints() {
         if (_uiState.value.isMotionTracking) return
         _uiState.update { it.copy(motionPoints = emptyList(), motionObservationsByFrame = emptyMap(),

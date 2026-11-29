@@ -135,6 +135,12 @@ fun ViewerScreen(
     var activeToolPopup by remember { mutableStateOf<String?>(null) }
     var showReconstructionViewport by remember { mutableStateOf(false) }
     var selectedTrackingMode by remember { mutableStateOf("3D Cam Track") }
+    var selectedMotionPointId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.motionPoints, selectedMotionPointId) {
+        if (selectedMotionPointId != null && state.motionPoints.none { it.id == selectedMotionPointId }) {
+            selectedMotionPointId = null
+        }
+    }
     val currentMotionObservations = state.motionObservationsByFrame[state.playback.currentFrame].orEmpty().ifEmpty {
         if (state.motionStartFrame == state.playback.currentFrame) state.motionPoints.map { point ->
             com.trackstudio.app.motion.model.MotionTrackObservation(
@@ -198,14 +204,25 @@ fun ViewerScreen(
                             trackingPoints = state.trackingPointsByFrame[state.playback.currentFrame].orEmpty(),
                             anchorSegments = if (showAnchorOverlay) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             motionObservations = currentMotionObservations,
+                            selectedMotionPointId = if (selectedTrackingMode == "Motion Tracking") selectedMotionPointId else null,
+                            onMotionPointSelected = { selectedMotionPointId = it },
+                            onMotionPointMoved = viewModel::moveMotionPoint,
+                            onDeleteSelectedMotionPoint = {
+                                selectedMotionPointId?.let(viewModel::removeMotionPoint)
+                                selectedMotionPointId = null
+                            },
                             onImageCoordinateTap = if (selectedTrackingMode == "Motion Tracking") viewModel::addMotionPoint else null,
                             // Video observations are measured in the smaller tracking
                             // proxy and projected onto the clearer viewer proxy.
-                            trackingCoordinateWidth = if (state.reconstructionMode == ReconstructionMode.GLOBAL) {
+                            trackingCoordinateWidth = if (selectedTrackingMode == "Motion Tracking" && videoUri != null) {
+                                (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1)
+                            } else if (state.reconstructionMode == ReconstructionMode.GLOBAL) {
                                 if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1)
                                 else (state.currentBitmap?.width ?: sourceWidth)
                             } else 0,
-                            trackingCoordinateHeight = if (state.reconstructionMode == ReconstructionMode.GLOBAL) {
+                            trackingCoordinateHeight = if (selectedTrackingMode == "Motion Tracking" && videoUri != null) {
+                                (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1)
+                            } else if (state.reconstructionMode == ReconstructionMode.GLOBAL) {
                                 if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1)
                                 else (state.currentBitmap?.height ?: sourceHeight)
                             } else 0,
@@ -395,6 +412,10 @@ private fun ViewerPanel(
     trackingPoints: List<com.trackstudio.app.tracking.CameraFeatureObservation>,
     anchorSegments: List<TrackingAnchorSegment>,
     motionObservations: List<com.trackstudio.app.motion.model.MotionTrackObservation>,
+    selectedMotionPointId: String?,
+    onMotionPointSelected: (String?) -> Unit,
+    onMotionPointMoved: (String, Float, Float) -> Unit,
+    onDeleteSelectedMotionPoint: () -> Unit,
     onImageCoordinateTap: ((Float, Float) -> Unit)?,
     trackingCoordinateWidth: Int,
     trackingCoordinateHeight: Int,
@@ -437,6 +458,9 @@ private fun ViewerPanel(
             trackingPointOpacity = markerOpacity,
             anchorSegments = anchorSegments,
             motionObservations = motionObservations,
+            selectedMotionPointId = selectedMotionPointId,
+            onMotionPointSelected = onMotionPointSelected,
+            onMotionPointMoved = onMotionPointMoved,
             onImageCoordinateTap = onImageCoordinateTap,
             trackingCoordinateWidth = trackingCoordinateWidth,
             trackingCoordinateHeight = trackingCoordinateHeight,
@@ -450,6 +474,26 @@ private fun ViewerPanel(
         )
 
 
+
+        if (selectedMotionPointId != null && motionObservations.any { it.pointId == selectedMotionPointId }) {
+            val pointNumber = motionObservations.indexOfFirst { it.pointId == selectedMotionPointId } + 1
+            Row(
+                modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(Color(0xE6101820))
+                    .border(BorderStroke(1.dp, Color(0xFF36E0B5)), RoundedCornerShape(9.dp))
+                    .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("POINT $pointNumber · DRAG TO MOVE", color = Color(0xFFB8F8E7), fontSize = 10.sp)
+                Text(
+                    "DELETE", color = Color(0xFFFF7A83), fontSize = 10.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onDeleteSelectedMotionPoint)
+                        .padding(horizontal = 7.dp, vertical = 5.dp)
+                )
+            }
+        }
 
         if (showTrackPointsOverlay && trackingPoints.isNotEmpty()) {
             Text(
