@@ -31,8 +31,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.awaitPointerEvent
-import androidx.compose.ui.input.pointer.consume
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.ContentScale
@@ -222,14 +220,12 @@ fun ViewerCanvas(
                                 }
                             }
                             movePointAt(drag.position)
-                            var pointer = drag
-                            while (pointer.pressed) {
+                            while (true) {
                                 val event = awaitPointerEvent()
-                                pointer = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (pointer.pressed) {
-                                    movePointAt(pointer.position)
-                                    pointer.consume()
-                                }
+                                val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!pointer.pressed) break
+                                movePointAt(pointer.position)
+                                pointer.consume()
                             }
                         }
                     }
