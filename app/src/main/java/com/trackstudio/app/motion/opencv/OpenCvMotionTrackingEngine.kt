@@ -43,6 +43,7 @@ class OpenCvMotionTrackingEngine(
         val templateOffsetY: Float,
         val searchRadiusPx: Float,
         var lostFrames: Int = 0,
+        var lastSiftAttemptFrame: Int = -1,
         var descriptor: ByteArray? = null,
         var featureOffsetX: Float = 0f,
         var featureOffsetY: Float = 0f
@@ -176,12 +177,22 @@ class OpenCvMotionTrackingEngine(
             }
         }
 
-        // Match selected-point descriptors with the copied native feature matcher.
-        val currentFeatures = runCatching { extractSiftFeatures(frame) }.getOrNull()
-        if (currentFeatures != null) {
-            points.forEach { state ->
-                if (matchSiftFeature(state, currentFeatures)) {
-                    state.status = MotionTrackStatus.TRACKED
+        // SIFT is a recovery path, not a per-frame tracker. Run it only for lost
+        // points that have a descriptor, and throttle retries while they remain lost.
+        val siftRecoveryPoints = points.filter { state ->
+            state.status == MotionTrackStatus.LOST &&
+                state.descriptor != null &&
+                (state.lastSiftAttemptFrame < 0 ||
+                    frameIndex - state.lastSiftAttemptFrame >= SIFT_RETRY_INTERVAL_FRAMES)
+        }
+        if (siftRecoveryPoints.isNotEmpty()) {
+            siftRecoveryPoints.forEach { it.lastSiftAttemptFrame = frameIndex }
+            val currentFeatures = runCatching { extractSiftFeatures(frame) }.getOrNull()
+            if (currentFeatures != null) {
+                siftRecoveryPoints.forEach { state ->
+                    if (matchSiftFeature(state, currentFeatures)) {
+                        state.status = MotionTrackStatus.TRACKED
+                    }
                 }
             }
         }
@@ -350,6 +361,7 @@ class OpenCvMotionTrackingEngine(
         const val MAX_REACQUIRE_RADIUS = 240
         const val MIN_REACQUIRE_SCORE = 0.82
         const val MAXIMUM_SIFT_FEATURES = 1800
+        const val SIFT_RETRY_INTERVAL_FRAMES = 3
         const val DESCRIPTOR_LENGTH = 128
     }
 }
