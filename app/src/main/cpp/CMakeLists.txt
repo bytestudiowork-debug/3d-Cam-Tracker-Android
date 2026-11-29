@@ -121,6 +121,7 @@ add_library(trackstudio_camera SHARED
         least_absolute_deviations_core.cpp
         native_l1_solver_jni.cpp
         native_sift_extractor_jni.cpp
+        colmap_sift_matcher_jni.cpp
         sift_feature_core.cpp
         sift_core/sift.c
         sift_core/imopv.c

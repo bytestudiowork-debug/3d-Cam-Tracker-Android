@@ -5,6 +5,9 @@ import com.trackstudio.app.motion.model.MotionPoint
 import com.trackstudio.app.motion.model.MotionTrackObservation
 import com.trackstudio.app.motion.model.MotionTrackStatus
 import com.trackstudio.app.motion.model.MotionTrackingResult
+import com.trackstudio.app.tracking.AndroidSiftFeatureExtractor
+import org.opencv.core.KeyPoint
+import org.opencv.core.MatOfKeyPoint
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
@@ -39,12 +42,16 @@ class OpenCvMotionTrackingEngine(
         val templateOffsetX: Float,
         val templateOffsetY: Float,
         val searchRadiusPx: Float,
-        var lostFrames: Int = 0
+        var lostFrames: Int = 0,
+        var descriptor: ByteArray? = null,
+        var featureOffsetX: Float = 0f,
+        var featureOffsetY: Float = 0f
     )
 
     private var previousFrame: Mat? = null
     private var points: List<PointState> = emptyList()
     private var previousFrameIndex = -1
+    private val featureExtractor = AndroidSiftFeatureExtractor(MAXIMUM_SIFT_FEATURES)
 
     init {
         require(windowSize >= 5 && windowSize % 2 == 1)
@@ -75,10 +82,14 @@ class OpenCvMotionTrackingEngine(
         require(templateWidth >= 5 && templateHeight >= 5) {
             "The tracking frame is too small to initialize feature patches."
         }
+        val initialFeatures = runCatching { extractSiftFeatures(firstFrame) }.getOrNull()
         points = selectedPoints.map { point ->
             val left = (point.x.roundToInt() - templateWidth / 2).coerceIn(0, firstFrame.cols() - templateWidth)
             val top = (point.y.roundToInt() - templateHeight / 2).coerceIn(0, firstFrame.rows() - templateHeight)
             val patch = firstFrame.submat(Rect(left, top, templateWidth, templateHeight)).clone()
+            val nearest = initialFeatures?.let {
+                nearestFeature(it, point.x, point.y, point.searchRadiusPx)
+            }
             PointState(
                 id = point.id,
                 x = point.x,
@@ -88,7 +99,10 @@ class OpenCvMotionTrackingEngine(
                 template = patch,
                 templateOffsetX = (point.x - left).coerceIn(0f, templateWidth - 1f),
                 templateOffsetY = (point.y - top).coerceIn(0f, templateHeight - 1f),
-                searchRadiusPx = point.searchRadiusPx
+                searchRadiusPx = point.searchRadiusPx,
+                descriptor = nearest?.descriptor,
+                featureOffsetX = nearest?.let { point.x - it.keypoint.pt.x.toFloat() } ?: 0f,
+                featureOffsetY = nearest?.let { point.y - it.keypoint.pt.y.toFloat() } ?: 0f
             )
         }
         previousFrame = firstFrame.clone()
@@ -162,6 +176,16 @@ class OpenCvMotionTrackingEngine(
             }
         }
 
+        // Match selected-point descriptors with the copied native feature matcher.
+        val currentFeatures = runCatching { extractSiftFeatures(frame) }.getOrNull()
+        if (currentFeatures != null) {
+            points.forEach { state ->
+                if (matchSiftFeature(state, currentFeatures)) {
+                    state.status = MotionTrackStatus.TRACKED
+                }
+            }
+        }
+
         // Keep attempting conservative template reacquisition while a point is occluded.
         points.filter { it.status == MotionTrackStatus.LOST }.forEach { state ->
             if (tryReacquire(state, frame)) {
@@ -189,6 +213,86 @@ class OpenCvMotionTrackingEngine(
                 )
             }
         )
+    }
+
+    private data class SiftFrameFeatures(
+        val keypoints: Array<KeyPoint>,
+        val descriptors: Array<ByteArray>
+    )
+
+    private data class FeatureCandidate(
+        val keypoint: KeyPoint,
+        val descriptor: ByteArray
+    )
+
+    private fun extractSiftFeatures(frame: Mat): SiftFrameFeatures {
+        val keypoints = MatOfKeyPoint()
+        val descriptors = Mat()
+        val mask = Mat()
+        try {
+            featureExtractor.detectAndCompute(frame, mask, keypoints, descriptors)
+            val detected = keypoints.toArray()
+            val rows = Array(descriptors.rows()) { row ->
+                ByteArray(DESCRIPTOR_LENGTH).also { data ->
+                    check(descriptors.get(row, 0, data) == DESCRIPTOR_LENGTH)
+                }
+            }
+            return SiftFrameFeatures(detected, rows)
+        } finally {
+            keypoints.release()
+            descriptors.release()
+            mask.release()
+        }
+    }
+
+    private fun nearestFeature(
+        features: SiftFrameFeatures,
+        x: Float,
+        y: Float,
+        radius: Float
+    ): FeatureCandidate? {
+        var best: FeatureCandidate? = null
+        var bestDistance = radius * radius
+        features.keypoints.forEachIndexed { index, keypoint ->
+            val dx = keypoint.pt.x.toFloat() - x
+            val dy = keypoint.pt.y.toFloat() - y
+            val distance = dx * dx + dy * dy
+            if (distance <= bestDistance) {
+                bestDistance = distance
+                best = FeatureCandidate(keypoint, features.descriptors[index])
+            }
+        }
+        return best
+    }
+
+    private fun matchSiftFeature(state: PointState, features: SiftFrameFeatures): Boolean {
+        val anchor = state.descriptor ?: return false
+        val radius = (state.searchRadiusPx + state.lostFrames * REACQUIRE_RADIUS_STEP)
+            .coerceAtMost(MAX_REACQUIRE_RADIUS.toFloat())
+        val candidates = ArrayList<FeatureCandidate>()
+        features.keypoints.forEachIndexed { index, keypoint ->
+            val dx = keypoint.pt.x.toFloat() - state.x
+            val dy = keypoint.pt.y.toFloat() - state.y
+            if (dx * dx + dy * dy <= radius * radius) {
+                candidates += FeatureCandidate(keypoint, features.descriptors[index])
+            }
+        }
+        if (candidates.size < 2) return false
+        val candidateDescriptors = ByteArray(candidates.size * DESCRIPTOR_LENGTH)
+        candidates.forEachIndexed { index, candidate ->
+            System.arraycopy(candidate.descriptor, 0, candidateDescriptors,
+                index * DESCRIPTOR_LENGTH, DESCRIPTOR_LENGTH)
+        }
+        val matchedIndex = ColmapSiftMatcher.match(
+            anchor, candidateDescriptors, candidates.size
+        ) ?: return false
+        val matched = candidates.getOrNull(matchedIndex) ?: return false
+        state.x = matched.keypoint.pt.x.toFloat() + state.featureOffsetX
+        state.y = matched.keypoint.pt.y.toFloat() + state.featureOffsetY
+        state.descriptor = matched.descriptor.copyOf()
+        state.confidence = 0.9f
+        state.lostFrames = 0
+        return true
     }
 
     private fun tryReacquire(state: PointState, frame: Mat): Boolean {
@@ -245,5 +349,7 @@ class OpenCvMotionTrackingEngine(
         const val REACQUIRE_RADIUS_STEP = 12
         const val MAX_REACQUIRE_RADIUS = 240
         const val MIN_REACQUIRE_SCORE = 0.82
+        const val MAXIMUM_SIFT_FEATURES = 1800
+        const val DESCRIPTOR_LENGTH = 128
     }
 }
