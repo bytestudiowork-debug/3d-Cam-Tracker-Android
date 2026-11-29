@@ -38,6 +38,7 @@ class OpenCvMotionTrackingEngine(
         val template: Mat,
         val templateOffsetX: Float,
         val templateOffsetY: Float,
+        val searchRadiusPx: Float,
         var lostFrames: Int = 0
     )
 
@@ -86,7 +87,8 @@ class OpenCvMotionTrackingEngine(
                 status = MotionTrackStatus.TRACKED,
                 template = patch,
                 templateOffsetX = (point.x - left).coerceIn(0f, templateWidth - 1f),
-                templateOffsetY = (point.y - top).coerceIn(0f, templateHeight - 1f)
+                templateOffsetY = (point.y - top).coerceIn(0f, templateHeight - 1f),
+                searchRadiusPx = point.searchRadiusPx
             )
         }
         previousFrame = firstFrame.clone()
@@ -193,7 +195,7 @@ class OpenCvMotionTrackingEngine(
         if (state.template.empty() || state.template.cols() > frame.cols() || state.template.rows() > frame.rows()) {
             return false
         }
-        val radius = (BASE_REACQUIRE_RADIUS + state.lostFrames * REACQUIRE_RADIUS_STEP)
+        val radius = (state.searchRadiusPx.roundToInt() + state.lostFrames * REACQUIRE_RADIUS_STEP)
             .coerceAtMost(MAX_REACQUIRE_RADIUS)
         val maxLeft = frame.cols() - state.template.cols()
         val maxTop = frame.rows() - state.template.rows()
@@ -240,9 +242,8 @@ class OpenCvMotionTrackingEngine(
         const val DEFAULT_PYRAMID_LEVELS = 3
         const val DEFAULT_MAXIMUM_PATCH_ERROR = 45f
         const val TEMPLATE_SIZE = 15
-        const val BASE_REACQUIRE_RADIUS = 36
         const val REACQUIRE_RADIUS_STEP = 12
-        const val MAX_REACQUIRE_RADIUS = 144
+        const val MAX_REACQUIRE_RADIUS = 240
         const val MIN_REACQUIRE_SCORE = 0.82
     }
 }

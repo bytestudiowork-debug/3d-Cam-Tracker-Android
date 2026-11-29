@@ -475,8 +475,24 @@ class ViewerViewModel(
             y * trackingHeight / bitmap.height.toFloat()
         )
         _uiState.update { state ->
-            state.copy(motionPoints = state.motionPoints + point, motionObservationsByFrame = emptyMap(),
-                motionStartFrame = state.playback.currentFrame, motionTrackingProgress = 0f, motionTrackingError = null)
+            val frameIndex = state.playback.currentFrame
+            val currentObservations = state.motionObservationsByFrame[frameIndex].orEmpty()
+            val existingPoints = state.motionPoints.map { existing ->
+                currentObservations.firstOrNull {
+                    it.pointId == existing.id && it.status == MotionTrackStatus.TRACKED
+                }?.let { existing.copy(x = it.x, y = it.y) } ?: existing
+            }
+            val updatedFrame = (currentObservations + MotionTrackObservation(
+                pointId = point.id, frameIndex = frameIndex, x = point.x, y = point.y,
+                confidence = 1f, status = MotionTrackStatus.TRACKED
+            )).distinctBy { it.pointId }
+            state.copy(
+                motionPoints = existingPoints + point,
+                motionObservationsByFrame = state.motionObservationsByFrame + (frameIndex to updatedFrame),
+                motionStartFrame = frameIndex,
+                motionTrackingProgress = 0f,
+                motionTrackingError = null
+            )
         }
     }
 
@@ -491,11 +507,26 @@ class ViewerViewModel(
         _uiState.update { state ->
             state.copy(
                 motionPoints = state.motionPoints.map { point -> if (point.id == id) point.copy(x = x, y = y) else point },
-                motionObservationsByFrame = emptyMap(),
+                motionObservationsByFrame = (state.motionObservationsByFrame.mapValues { (_, values) ->
+                    values.filterNot { it.pointId == id }
+                }.filterValues { it.isNotEmpty() } + (state.playback.currentFrame to (
+                    state.motionObservationsByFrame[state.playback.currentFrame].orEmpty().filterNot { it.pointId == id } +
+                        MotionTrackObservation(id, state.playback.currentFrame, x, y, 1f, MotionTrackStatus.TRACKED)
+                ))),
                 motionStartFrame = state.playback.currentFrame,
                 motionTrackingProgress = 0f,
                 motionTrackingError = null
             )
+        }
+    }
+
+    fun setMotionPointSearchRadius(id: String, radiusPx: Float) {
+        if (!radiusPx.isFinite() || _uiState.value.isMotionTracking) return
+        val radius = radiusPx.coerceIn(12f, 240f)
+        _uiState.update { state ->
+            state.copy(motionPoints = state.motionPoints.map { point ->
+                if (point.id == id) point.copy(searchRadiusPx = radius) else point
+            })
         }
     }
 
@@ -539,15 +570,36 @@ class ViewerViewModel(
         }
         playbackController.pause()
         motionTrackingJob?.cancel()
-        val points = initial.motionPoints.toList()
+        val startObservations = initial.motionObservationsByFrame[startFrame].orEmpty()
+        val points = initial.motionPoints.mapNotNull { point ->
+            val observation = startObservations.firstOrNull { it.pointId == point.id }
+            if (observation?.status == MotionTrackStatus.LOST) null
+            else observation?.let { point.copy(x = it.x, y = it.y) } ?: point
+        }
+        if (points.isEmpty()) {
+            _uiState.update { it.copy(motionTrackingError = "All existing points are lost on this frame. Move to a frame where a point is visible, or add a new point.") }
+            return
+        }
+        val trackedIds = points.mapTo(mutableSetOf()) { it.id }
+        val inactivePoints = initial.motionPoints.filterNot { it.id in trackedIds }
         val videoUri = sourceVideoUri
         val generation = sequenceGeneration
         _uiState.update { state ->
-            state.copy(isMotionTracking = true, motionTrackingProgress = 0f, motionTrackingError = null,
+            val seeded = points.map {
+                MotionTrackObservation(it.id, startFrame, it.x, it.y, 1f, MotionTrackStatus.TRACKED)
+            }
+            val mergedStart = (state.motionObservationsByFrame[startFrame].orEmpty()
+                .filterNot { it.pointId in trackedIds } + seeded)
+            state.copy(
+                isMotionTracking = true,
+                motionTrackingProgress = 0f,
+                motionTrackingError = null,
                 motionStartFrame = startFrame,
-                motionObservationsByFrame = mapOf(startFrame to points.map {
-                    MotionTrackObservation(it.id, startFrame, it.x, it.y, 1f, MotionTrackStatus.TRACKED)
-                }))
+                motionPoints = state.motionPoints.map { original ->
+                    points.firstOrNull { it.id == original.id } ?: original
+                },
+                motionObservationsByFrame = state.motionObservationsByFrame + (startFrame to mergedStart)
+            )
         }
         motionTrackingJob = viewModelScope.launch {
             var decoder: SequentialVideoFrameDecoder? = null
@@ -594,8 +646,24 @@ class ViewerViewModel(
                     try {
                         val result = engine.trackNext(gray, frameIndex)
                         _uiState.update { state ->
-                            state.copy(motionObservationsByFrame = state.motionObservationsByFrame + (frameIndex to result.observations),
-                                motionTrackingProgress = (frameIndex - startFrame).toFloat() / (totalFrames - startFrame - 1).coerceAtLeast(1))
+                            val carryForward = inactivePoints.map { inactive ->
+                                val previous = state.motionObservationsByFrame[frameIndex - 1]
+                                    ?.firstOrNull { it.pointId == inactive.id }
+                                MotionTrackObservation(
+                                    pointId = inactive.id,
+                                    frameIndex = frameIndex,
+                                    x = previous?.x ?: inactive.x,
+                                    y = previous?.y ?: inactive.y,
+                                    confidence = 0f,
+                                    status = MotionTrackStatus.LOST
+                                )
+                            }
+                            state.copy(
+                                motionObservationsByFrame = state.motionObservationsByFrame +
+                                    (frameIndex to (result.observations + carryForward)),
+                                motionTrackingProgress = (frameIndex - startFrame).toFloat() /
+                                    (totalFrames - startFrame - 1).coerceAtLeast(1)
+                            )
                         }
                     } finally { gray.release() }
                 }

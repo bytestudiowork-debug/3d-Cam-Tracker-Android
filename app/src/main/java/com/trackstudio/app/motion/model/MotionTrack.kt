@@ -6,12 +6,16 @@ package com.trackstudio.app.motion.model
 data class MotionPoint(
     val id: String,
     val x: Float,
-    val y: Float
+    val y: Float,
+    val searchRadiusPx: Float = 36f
 ) {
     init {
         require(id.isNotBlank()) { "A motion point must have an identifier." }
         require(x.isFinite() && y.isFinite() && x >= 0f && y >= 0f) {
             "Motion point coordinates must be finite and non-negative."
+        }
+        require(searchRadiusPx.isFinite() && searchRadiusPx in 12f..240f) {
+            "Motion point search radius must be between 12 and 240 pixels."
         }
     }
 }

@@ -205,6 +205,10 @@ fun ViewerScreen(
                             anchorSegments = if (showAnchorOverlay) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             motionObservations = currentMotionObservations,
                             selectedMotionPointId = if (selectedTrackingMode == "Motion Tracking") selectedMotionPointId else null,
+                            selectedMotionSearchRadiusPx = state.motionPoints.firstOrNull { it.id == selectedMotionPointId }?.searchRadiusPx ?: 36f,
+                            onMotionSearchRadiusChanged = { radius ->
+                                selectedMotionPointId?.let { viewModel.setMotionPointSearchRadius(it, radius) }
+                            },
                             onMotionPointSelected = { selectedMotionPointId = it },
                             onMotionPointMoved = viewModel::moveMotionPoint,
                             onDeleteSelectedMotionPoint = {
@@ -413,6 +417,8 @@ private fun ViewerPanel(
     anchorSegments: List<TrackingAnchorSegment>,
     motionObservations: List<com.trackstudio.app.motion.model.MotionTrackObservation>,
     selectedMotionPointId: String?,
+    selectedMotionSearchRadiusPx: Float,
+    onMotionSearchRadiusChanged: (Float) -> Unit,
     onMotionPointSelected: (String?) -> Unit,
     onMotionPointMoved: (String, Float, Float) -> Unit,
     onDeleteSelectedMotionPoint: () -> Unit,
@@ -459,6 +465,7 @@ private fun ViewerPanel(
             anchorSegments = anchorSegments,
             motionObservations = motionObservations,
             selectedMotionPointId = selectedMotionPointId,
+            selectedMotionSearchRadiusPx = selectedMotionSearchRadiusPx,
             onMotionPointSelected = onMotionPointSelected,
             onMotionPointMoved = onMotionPointMoved,
             onImageCoordinateTap = onImageCoordinateTap,
@@ -487,6 +494,19 @@ private fun ViewerPanel(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("POINT $pointNumber · DRAG TO MOVE", color = Color(0xFFB8F8E7), fontSize = 10.sp)
+                Text(
+                    "−", color = Color.White, fontSize = 16.sp,
+                    modifier = Modifier.clickable {
+                        onMotionSearchRadiusChanged((selectedMotionSearchRadiusPx - 8f).coerceAtLeast(12f))
+                    }.padding(horizontal = 3.dp)
+                )
+                Text("SEARCH ${selectedMotionSearchRadiusPx.toInt()} px", color = Color(0xFFB8F8E7), fontSize = 9.sp)
+                Text(
+                    "+", color = Color.White, fontSize = 16.sp,
+                    modifier = Modifier.clickable {
+                        onMotionSearchRadiusChanged((selectedMotionSearchRadiusPx + 8f).coerceAtMost(240f))
+                    }.padding(horizontal = 3.dp)
+                )
                 Text(
                     "DELETE", color = Color(0xFFFF7A83), fontSize = 10.sp,
                     modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onDeleteSelectedMotionPoint)

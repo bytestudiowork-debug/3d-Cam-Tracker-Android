@@ -73,6 +73,7 @@ fun ViewerCanvas(
     anchorSegments: List<TrackingAnchorSegment> = emptyList(),
     motionObservations: List<MotionTrackObservation> = emptyList(),
     selectedMotionPointId: String? = null,
+    selectedMotionSearchRadiusPx: Float = 36f,
     onMotionPointSelected: ((String?) -> Unit)? = null,
     onMotionPointMoved: ((String, Float, Float) -> Unit)? = null,
     trackingCoordinateWidth: Int = 0,
@@ -316,8 +317,8 @@ fun ViewerCanvas(
                 val anchorPinHeight = with(LocalDensity.current) { 12.dp.toPx() }
                 val anchorPinOutline = with(LocalDensity.current) { 1.dp.toPx() }
                 val markerOpacity = trackingPointOpacity.coerceIn(0f, 1f)
-                val motionSearchHalf = with(LocalDensity.current) { 22.dp.toPx() }
-                val motionSelectedSearchHalf = with(LocalDensity.current) { 29.dp.toPx() }
+                val motionSearchHalf = 36f * coordinateScaleX * fitScale
+                val motionSelectedSearchHalf = selectedMotionSearchRadiusPx.coerceIn(12f, 240f) * coordinateScaleX * fitScale
                 val motionFeatureHalf = with(LocalDensity.current) { 7.dp.toPx() }
                 val motionSelectedFeatureHalf = with(LocalDensity.current) { 9.dp.toPx() }
                 val motionPointOutline = with(LocalDensity.current) { 1.2.dp.toPx() }
