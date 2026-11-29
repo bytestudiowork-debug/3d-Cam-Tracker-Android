@@ -197,7 +197,7 @@ fun ViewerScreen(
                             bitmap = state.currentBitmap,
                             trackingPoints = state.trackingPointsByFrame[state.playback.currentFrame].orEmpty(),
                             anchorSegments = if (showAnchorOverlay) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
-                            motionObservations = currentMotionObservations
+                            motionObservations = currentMotionObservations,
                             onImageCoordinateTap = if (selectedTrackingMode == "Motion Tracking") viewModel::addMotionPoint else null,
                             // Video observations are measured in the smaller tracking
                             // proxy and projected onto the clearer viewer proxy.
@@ -292,16 +292,23 @@ fun ViewerScreen(
                         projectName = projectName,
                         fps = state.playback.fps,
                         frameCount = state.playback.frameCount,
-                        isAutoTracking = state.isAutoTracking,
+                        isAutoTracking = state.isAutoTracking || state.isMotionTracking,
                         isTrackingPaused = state.isTrackingPaused,
-                        trackingProgress = state.trackingProgress,
-                        trackingError = state.trackingError,
+                        trackingProgress = activeTrackingProgress,
+                        trackingError = if (selectedTrackingMode == "Motion Tracking") state.motionTrackingError else state.trackingError,
                         trackingSummary = state.trackingSummary,
                         hasCameraSolve = state.cameraSolveAvailable,
                         trackingExportMessage = state.trackingExportMessage,
                         onExportCameraSolve = exportCameraSolve,
-                        onAutoTrack = viewModel::startAutoTrack,
-                        onCancelAutoTrack = viewModel::cancelAutoTrack,
+                        onAutoTrack = { when (selectedTrackingMode) {
+                            "Motion Tracking" -> viewModel.startMotionAutoTrack()
+                            "3D Cam Track" -> viewModel.startAutoTrack()
+                        } },
+                        selectedTrackingMode = selectedTrackingMode,
+                        onTrackingModeSelected = { selectedTrackingMode = it },
+                        motionPointCount = state.motionPoints.size,
+                        onClearMotionPoints = viewModel::clearMotionPoints,
+                        onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack() },
                         onToggleTrackingPause = { if (state.isTrackingPaused) viewModel.resumeAutoTrack() else viewModel.pauseAutoTrack() },
                         onOpen3DTest = { activeToolPopup = "Anchor" },
                         onOpenTrackerTools = { activeToolPopup = "Tracker Tools" },
