@@ -59,6 +59,7 @@ import com.trackstudio.app.ui.theme.TextPrimary
 import com.trackstudio.app.ui.theme.TextSecondary
 import com.trackstudio.app.ui.theme.ViewerBackground
 import com.trackstudio.app.tracking.TrackingAnchorSegment
+import com.trackstudio.app.tracking.CameraTrackingProgress
 import com.trackstudio.app.tracking.ReconstructionMode
 import com.trackstudio.app.viewmodel.ViewerViewModel
 
@@ -133,6 +134,20 @@ fun ViewerScreen(
     var anchorLineWidthDp by remember { mutableFloatStateOf(2.2f) }
     var activeToolPopup by remember { mutableStateOf<String?>(null) }
     var showReconstructionViewport by remember { mutableStateOf(false) }
+    var selectedTrackingMode by remember { mutableStateOf("3D Cam Track") }
+    val currentMotionObservations = state.motionObservationsByFrame[state.playback.currentFrame].orEmpty().ifEmpty {
+        if (state.motionStartFrame == state.playback.currentFrame) state.motionPoints.map { point ->
+            com.trackstudio.app.motion.model.MotionTrackObservation(
+                point.id, state.playback.currentFrame, point.x, point.y, 1f,
+                com.trackstudio.app.motion.model.MotionTrackStatus.TRACKED
+            )
+        } else emptyList()
+    }
+    val motionProgressFrames = (state.motionTrackingProgress * state.playback.frameCount).toInt().coerceIn(0, state.playback.frameCount)
+    val activeTrackingProgress = if (state.isMotionTracking) CameraTrackingProgress(
+        motionProgressFrames, state.playback.frameCount, "Motion tracking",
+        state.motionTrackingProgress, motionProgressFrames, state.playback.frameCount
+    ) else state.trackingProgress
 
     BoxWithConstraints(
         modifier = Modifier
@@ -182,6 +197,8 @@ fun ViewerScreen(
                             bitmap = state.currentBitmap,
                             trackingPoints = state.trackingPointsByFrame[state.playback.currentFrame].orEmpty(),
                             anchorSegments = if (showAnchorOverlay) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
+                            motionObservations = currentMotionObservations
+                            onImageCoordinateTap = if (selectedTrackingMode == "Motion Tracking") viewModel::addMotionPoint else null,
                             // Video observations are measured in the smaller tracking
                             // proxy and projected onto the clearer viewer proxy.
                             trackingCoordinateWidth = if (state.reconstructionMode == ReconstructionMode.GLOBAL) {
@@ -233,16 +250,23 @@ fun ViewerScreen(
                             projectName = projectName,
                             fps = state.playback.fps,
                             frameCount = state.playback.frameCount,
-                            isAutoTracking = state.isAutoTracking,
+                            isAutoTracking = state.isAutoTracking || state.isMotionTracking,
                             isTrackingPaused = state.isTrackingPaused,
-                            trackingProgress = state.trackingProgress,
-                            trackingError = state.trackingError,
+                            trackingProgress = activeTrackingProgress,
+                            trackingError = if (selectedTrackingMode == "Motion Tracking") state.motionTrackingError else state.trackingError,
                             trackingSummary = state.trackingSummary,
                             hasCameraSolve = state.cameraSolveAvailable,
                             trackingExportMessage = state.trackingExportMessage,
                             onExportCameraSolve = exportCameraSolve,
-                            onAutoTrack = viewModel::startAutoTrack,
-                            onCancelAutoTrack = viewModel::cancelAutoTrack,
+                            onAutoTrack = { when (selectedTrackingMode) {
+                                "Motion Tracking" -> viewModel.startMotionAutoTrack()
+                                "3D Cam Track" -> viewModel.startAutoTrack()
+                            } },
+                            selectedTrackingMode = selectedTrackingMode,
+                            onTrackingModeSelected = { selectedTrackingMode = it },
+                            motionPointCount = state.motionPoints.size,
+                            onClearMotionPoints = viewModel::clearMotionPoints,
+                            onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack() },
                             onToggleTrackingPause = { if (state.isTrackingPaused) viewModel.resumeAutoTrack() else viewModel.pauseAutoTrack() },
                             onOpen3DTest = { activeToolPopup = "Anchor" },
                             onOpenTrackerTools = { activeToolPopup = "Tracker Tools" },
@@ -363,6 +387,8 @@ private fun ViewerPanel(
     bitmap: Bitmap?,
     trackingPoints: List<com.trackstudio.app.tracking.CameraFeatureObservation>,
     anchorSegments: List<TrackingAnchorSegment>,
+    motionObservations: List<com.trackstudio.app.motion.model.MotionTrackObservation>,
+    onImageCoordinateTap: ((Float, Float) -> Unit)?,
     trackingCoordinateWidth: Int,
     trackingCoordinateHeight: Int,
     showTrackPointsOverlay: Boolean,
@@ -403,6 +429,8 @@ private fun ViewerPanel(
             trackingPointOutline = markerOutline,
             trackingPointOpacity = markerOpacity,
             anchorSegments = anchorSegments,
+            motionObservations = motionObservations,
+            onImageCoordinateTap = onImageCoordinateTap,
             trackingCoordinateWidth = trackingCoordinateWidth,
             trackingCoordinateHeight = trackingCoordinateHeight,
             anchorStrokeDp = anchorLineWidthDp,

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -85,6 +86,10 @@ fun WorkspaceRightPanel(
     onOpen3DTest: () -> Unit,
     onOpenTrackerTools: () -> Unit,
     onOpenReconstruction: () -> Unit,
+    selectedTrackingMode: String,
+    onTrackingModeSelected: (String) -> Unit,
+    motionPointCount: Int,
+    onClearMotionPoints: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember(projectName) { mutableStateOf("Tracking") }
@@ -93,6 +98,30 @@ fun WorkspaceRightPanel(
         modifier = modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        PanelCard(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("TRACKING MODE", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("3D Cam Track", "Motion Tracking", "Planar Tracker").forEach { mode ->
+                        val selected = selectedTrackingMode == mode
+                        Box(
+                            Modifier.clip(RoundedCornerShape(7.dp))
+                                .background(if (selected) AccentPrimary.copy(alpha = 0.18f) else PanelSurfaceRaised)
+                                .clickable { onTrackingModeSelected(mode) }
+                                .padding(horizontal = 9.dp, vertical = 7.dp)
+                        ) {
+                            Text(mode, color = if (selected) AccentPrimary else TextSecondary, fontSize = 10.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+                        }
+                    }
+                }
+                if (selectedTrackingMode == "Motion Tracking") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("$motionPointCount points selected · tap footage to add", color = TextSecondary, fontSize = 9.sp, modifier = Modifier.weight(1f))
+                        Text("Clear", color = AccentPrimary, fontSize = 9.sp, modifier = Modifier.clickable(onClick = onClearMotionPoints).padding(4.dp))
+                    }
+                }
+            }
+        }
         PanelCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
@@ -126,7 +155,7 @@ fun WorkspaceRightPanel(
         }
 
         when (selectedTab) {
-            "Tracking" -> TrackingToolsCard(isAutoTracking, isTrackingPaused, trackingProgress, trackingError, trackingSummary, hasCameraSolve, trackingExportMessage, onExportCameraSolve, onAutoTrack, onCancelAutoTrack, onToggleTrackingPause)
+            "Tracking" -> TrackingToolsCard(isAutoTracking, isTrackingPaused, trackingProgress, trackingError, trackingSummary, hasCameraSolve, trackingExportMessage, onExportCameraSolve, onAutoTrack, onCancelAutoTrack, onToggleTrackingPause, selectedTrackingMode)
             "Tools" -> QuickActionsCard(onOpen3DTest, onOpenTrackerTools, onOpenReconstruction)
             else -> ProjectSummaryCard(projectName, fps, frameCount)
         }
@@ -229,7 +258,8 @@ private fun TrackingToolsCard(
     onExportCameraSolve: () -> Unit,
     onAutoTrack: () -> Unit,
     onCancelAutoTrack: () -> Unit,
-    onToggleTrackingPause: () -> Unit
+    onToggleTrackingPause: () -> Unit,
+    selectedTrackingMode: String
 ) {
     var detailsExpanded by remember { mutableStateOf(false) }
     PanelCard(modifier = Modifier.fillMaxWidth()) {
@@ -237,13 +267,17 @@ private fun TrackingToolsCard(
             Box(
                 modifier = Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(8.dp))
                     .background(if (isAutoTracking) PanelSurfaceRaised else AccentPrimary)
-                    .clickable(enabled = !isAutoTracking, onClick = onAutoTrack)
+                    .clickable(enabled = !isAutoTracking && selectedTrackingMode != "Planar Tracker", onClick = onAutoTrack)
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Text(
-                        if (isAutoTracking) "Tracking · ${progress?.frameLabel ?: "Preparing"}" else "Auto Track",
+                        when {
+                            isAutoTracking -> "Tracking · ${progress?.frameLabel ?: "Processing"}"
+                            selectedTrackingMode == "Planar Tracker" -> "Planar Tracker · Coming Next"
+                            else -> "Auto Track"
+                        },
                         color = if (isAutoTracking) TextPrimary else Color.White,
                         fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1
                     )
@@ -259,6 +293,7 @@ private fun TrackingToolsCard(
                 }
             }
             if (isAutoTracking) {
+                if (selectedTrackingMode == "3D Cam Track") {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChromeButton(
                         text = "Pause",
@@ -276,6 +311,7 @@ private fun TrackingToolsCard(
                         height = 40.dp,
                         enabled = isTrackingPaused
                     )
+                }
                 }
                 ChromeButton(text = "Cancel Tracking", icon = Icons.Filled.Stop, onClick = onCancelAutoTrack, modifier = Modifier.fillMaxWidth(), height = 40.dp)
                 if (isTrackingPaused) {

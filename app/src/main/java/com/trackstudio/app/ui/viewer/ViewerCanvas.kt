@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import com.trackstudio.app.tracking.CameraFeatureObservation
 import com.trackstudio.app.tracking.TrackingAnchorSegment
+import com.trackstudio.app.motion.model.MotionTrackObservation
+import com.trackstudio.app.motion.model.MotionTrackStatus
 import androidx.compose.ui.ExperimentalComposeUiApi
 import com.trackstudio.app.ui.theme.PanelSurface
 import com.trackstudio.app.ui.theme.TextSecondary
@@ -62,6 +64,7 @@ fun ViewerCanvas(
     trackingPointOutline: Boolean = true,
     trackingPointOpacity: Float = 0.78f,
     anchorSegments: List<TrackingAnchorSegment> = emptyList(),
+    motionObservations: List<MotionTrackObservation> = emptyList(),
     trackingCoordinateWidth: Int = 0,
     trackingCoordinateHeight: Int = 0,
     anchorStrokeDp: Float = 2.2f,
@@ -180,7 +183,7 @@ fun ViewerCanvas(
                     }
                 }
             }
-            .pointerInput(bitmap, containerSize, transform) {
+            .pointerInput(bitmap, containerSize, transform, onImageCoordinateTap) {
                 detectTapGestures(
                     onDoubleTap = { position ->
                         if (bitmap == null) return@detectTapGestures
@@ -246,7 +249,7 @@ fun ViewerCanvas(
                     }
             )
 
-            if (trackingPoints.isNotEmpty() || anchorSegments.isNotEmpty()) {
+            if (trackingPoints.isNotEmpty() || anchorSegments.isNotEmpty() || motionObservations.isNotEmpty()) {
                 // Compact 3DEqualizer-inspired track reticle: fine arms, a
                 // clear center gap and a tiny center target. Keep dimensions in
                 // screen-independent dp so markers stay unobtrusive on phones.
@@ -258,6 +261,8 @@ fun ViewerCanvas(
                 val anchorPinHeight = with(LocalDensity.current) { 12.dp.toPx() }
                 val anchorPinOutline = with(LocalDensity.current) { 1.dp.toPx() }
                 val markerOpacity = trackingPointOpacity.coerceIn(0f, 1f)
+                val motionPointRadius = with(LocalDensity.current) { 5.dp.toPx() }
+                val motionPointOutline = with(LocalDensity.current) { 1.2.dp.toPx() }
                 val visibleMarkerColor = trackingPointColor.copy(alpha = trackingPointColor.alpha * markerOpacity)
                 Canvas(
                     modifier = Modifier.fillMaxSize().graphicsLayer {
@@ -331,6 +336,17 @@ fun ViewerCanvas(
                             radius = pinWidth * 0.16f,
                             center = Offset(pinTip.x, pinTip.y - pinHeight * 0.72f)
                         )
+                    }
+                    motionObservations.forEach { observation ->
+                        val center = Offset(
+                            imageLeft + observation.x * coordinateScaleX * fitScale,
+                            imageTop + observation.y * coordinateScaleY * fitScale
+                        )
+                        val pointColor = if (observation.status == MotionTrackStatus.TRACKED) Color(0xFFFFC857) else Color(0xFFFF5B68)
+                        drawCircle(pointColor.copy(alpha = 0.95f), motionPointRadius, center)
+                        drawCircle(Color(0xFF101820), motionPointRadius, center, style = Stroke(width = motionPointOutline))
+                        drawLine(Color(0xFF101820), Offset(center.x - motionPointRadius * 1.7f, center.y), Offset(center.x + motionPointRadius * 1.7f, center.y), strokeWidth = 1f)
+                        drawLine(Color(0xFF101820), Offset(center.x, center.y - motionPointRadius * 1.7f), Offset(center.x, center.y + motionPointRadius * 1.7f), strokeWidth = 1f)
                     }
                     trackingPoints.forEach { point ->
                         val x = imageLeft + point.x.toFloat() * coordinateScaleX * fitScale
