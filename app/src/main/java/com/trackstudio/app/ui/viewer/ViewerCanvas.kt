@@ -317,8 +317,6 @@ fun ViewerCanvas(
                 val anchorPinHeight = with(LocalDensity.current) { 12.dp.toPx() }
                 val anchorPinOutline = with(LocalDensity.current) { 1.dp.toPx() }
                 val markerOpacity = trackingPointOpacity.coerceIn(0f, 1f)
-                val motionSearchHalf = 36f * coordinateScaleX * fitScale
-                val motionSelectedSearchHalf = selectedMotionSearchRadiusPx.coerceIn(12f, 240f) * coordinateScaleX * fitScale
                 val motionFeatureHalf = with(LocalDensity.current) { 7.dp.toPx() }
                 val motionSelectedFeatureHalf = with(LocalDensity.current) { 9.dp.toPx() }
                 val motionPointOutline = with(LocalDensity.current) { 1.2.dp.toPx() }
@@ -406,7 +404,11 @@ fun ViewerCanvas(
                             MotionTrackStatus.TRACKED -> if (selected) Color(0xFF36E0B5) else Color(0xFFFFC857)
                             MotionTrackStatus.LOST -> Color(0xFFFF5B68)
                         }
-                        val searchHalf = if (selected) motionSelectedSearchHalf else motionSearchHalf
+                        val searchHalf = if (selected) {
+                            selectedMotionSearchRadiusPx.coerceIn(12f, 240f) * coordinateScaleX * fitScale
+                        } else {
+                            36f * coordinateScaleX * fitScale
+                        }
                         val featureHalf = if (selected) motionSelectedFeatureHalf else motionFeatureHalf
                         // Dashed outer bounds are the search area; the inner square is the feature patch.
                         drawRect(
