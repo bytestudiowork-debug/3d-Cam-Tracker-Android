@@ -29,11 +29,17 @@ import com.trackstudio.app.data.io.VideoProxyGenerator
 import com.trackstudio.app.data.io.VideoProxyPolicy
 import com.trackstudio.app.data.io.ProxyProgress
 import com.trackstudio.app.util.FileUtils
+import com.trackstudio.app.motion.api.MotionTrackingEngine
+import com.trackstudio.app.motion.model.MotionPoint
+import com.trackstudio.app.motion.model.MotionTrackObservation
+import com.trackstudio.app.motion.model.MotionTrackStatus
+import com.trackstudio.app.motion.opencv.OpenCvMotionTrackingEngine
 import java.io.File
 import kotlinx.coroutines.withContext
 import org.opencv.android.Utils
 import org.opencv.core.CvType
 import org.opencv.core.Mat
+import org.opencv.imgproc.Imgproc
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -97,7 +103,13 @@ data class ViewerUiState(
     val defaultAnchorZ: Double = 0.0,
     val anchorAxisLength: Double = 0.1,
     val proxyGenerationProgress: Pair<Int, Int>? = null,
-    val proxyGenerationError: String? = null
+    val proxyGenerationError: String? = null,
+    val motionPoints: List<MotionPoint> = emptyList(),
+    val motionObservationsByFrame: Map<Int, List<MotionTrackObservation>> = emptyMap(),
+    val motionStartFrame: Int = 0,
+    val motionTrackingProgress: Float = 0f,
+    val isMotionTracking: Boolean = false,
+    val motionTrackingError: String? = null
 )
 
 class ViewerViewModel(
@@ -161,6 +173,7 @@ class ViewerViewModel(
     private var requestJob: Job? = null
     private var thumbnailJob: Job? = null
     private var trackingJob: Job? = null
+    private var motionTrackingJob: Job? = null
     @Volatile private var trackingResumeSignal = CompletableDeferred(Unit)
     private var thumbnailCount = 0
 
@@ -198,6 +211,8 @@ class ViewerViewModel(
         resumeAutoTrack()
         trackingJob?.cancel()
         trackingJob = null
+        motionTrackingJob?.cancel()
+        motionTrackingJob = null
         videoProxyJob?.cancel()
         videoProxyJob = null
         requestJob?.cancel()
@@ -446,6 +461,146 @@ class ViewerViewModel(
                 anchorSegmentsByFrame = emptyMap()
             )
         }
+    }
+
+    fun addMotionPoint(x: Float, y: Float) {
+        val bitmap = _uiState.value.currentBitmap ?: return
+        if (_uiState.value.isMotionTracking || !x.isFinite() || !y.isFinite()) return
+        if (x < 0f || y < 0f || x >= bitmap.width || y >= bitmap.height) return
+        val trackingWidth = if (sourceVideoUri != null) (sourceVideoWidth * sourceVideoTrackingScale).toInt().coerceAtLeast(1) else bitmap.width
+        val trackingHeight = if (sourceVideoUri != null) (sourceVideoHeight * sourceVideoTrackingScale).toInt().coerceAtLeast(1) else bitmap.height
+        val point = MotionPoint(
+            "motion-${java.util.UUID.randomUUID()}",
+            x * trackingWidth / bitmap.width.toFloat(),
+            y * trackingHeight / bitmap.height.toFloat()
+        )
+        _uiState.update { state ->
+            state.copy(motionPoints = state.motionPoints + point, motionObservationsByFrame = emptyMap(),
+                motionStartFrame = state.playback.currentFrame, motionTrackingProgress = 0f, motionTrackingError = null)
+        }
+    }
+
+    fun clearMotionPoints() {
+        if (_uiState.value.isMotionTracking) return
+        _uiState.update { it.copy(motionPoints = emptyList(), motionObservationsByFrame = emptyMap(),
+            motionStartFrame = it.playback.currentFrame, motionTrackingProgress = 0f, motionTrackingError = null) }
+    }
+
+    fun startMotionAutoTrack() {
+        val initial = _uiState.value
+        if (initial.isMotionTracking) return
+        if (initial.motionPoints.isEmpty()) {
+            _uiState.update { it.copy(motionTrackingError = "Select at least one point in the viewer before starting Motion Tracking.") }
+            return
+        }
+        val startFrame = initial.playback.currentFrame
+        val totalFrames = initial.playback.frameCount
+        if (startFrame >= totalFrames - 1) {
+            _uiState.update { it.copy(motionTrackingError = "Move to a frame before the end of the footage, then start tracking.") }
+            return
+        }
+        if (initial.currentBitmap == null) {
+            _uiState.update { it.copy(motionTrackingError = "Wait for the current frame to finish loading.") }
+            return
+        }
+        playbackController.pause()
+        motionTrackingJob?.cancel()
+        val points = initial.motionPoints.toList()
+        val videoUri = sourceVideoUri
+        val generation = sequenceGeneration
+        _uiState.update { state ->
+            state.copy(isMotionTracking = true, motionTrackingProgress = 0f, motionTrackingError = null,
+                motionStartFrame = startFrame,
+                motionObservationsByFrame = mapOf(startFrame to points.map {
+                    MotionTrackObservation(it.id, startFrame, it.x, it.y, 1f, MotionTrackStatus.TRACKED)
+                }))
+        }
+        motionTrackingJob = viewModelScope.launch {
+            var decoder: SequentialVideoFrameDecoder? = null
+            var engine: MotionTrackingEngine? = null
+            try {
+                check(OpenCvRuntime.ensureLoaded()) { "OpenCV could not be initialized on this device." }
+                engine = OpenCvMotionTrackingEngine()
+                val firstBitmap = if (videoUri != null) {
+                    decoder = withContext(Dispatchers.IO) {
+                        SequentialVideoFrameDecoder(appContext, videoUri, sourceVideoRotation, sourceVideoTrackingScale)
+                    }
+                    var frame: Bitmap? = null
+                    for (index in 0..startFrame) {
+                        frame?.recycle()
+                        frame = withContext(Dispatchers.IO) { decoder!!.nextFrame() }
+                            ?: error("Video ended before the selected tracking frame.")
+                    }
+                    frame
+                } else {
+                    withContext(Dispatchers.IO) {
+                        decodeSampled(frameUris[startFrame], maxDecodeDimension, Bitmap.Config.ARGB_8888)
+                    }
+                } ?: error("Unable to decode the selected tracking frame.")
+                val firstGray = bitmapToGrayMat(firstBitmap)
+                firstBitmap.recycle()
+                require(points.all { it.x < firstGray.cols() && it.y < firstGray.rows() }) {
+                    "A selected point falls outside the tracking frame. Clear the points and select them again."
+                }
+                engine.initialize(firstGray, points, startFrame)
+                firstGray.release()
+
+                for (frameIndex in startFrame + 1 until totalFrames) {
+                    currentCoroutineContext().ensureActive()
+                    if (generation != sequenceGeneration) throw CancellationException("Footage changed while Motion Tracking was running.")
+                    val bitmap = if (decoder != null) {
+                        withContext(Dispatchers.IO) { decoder!!.nextFrame() }
+                    } else {
+                        withContext(Dispatchers.IO) {
+                            decodeSampled(frameUris[frameIndex], maxDecodeDimension, Bitmap.Config.ARGB_8888)
+                        }
+                    } ?: error("Unable to decode frame ${frameIndex + 1}.")
+                    val gray = bitmapToGrayMat(bitmap)
+                    bitmap.recycle()
+                    try {
+                        val result = engine.trackNext(gray, frameIndex)
+                        _uiState.update { state ->
+                            state.copy(motionObservationsByFrame = state.motionObservationsByFrame + (frameIndex to result.observations),
+                                motionTrackingProgress = (frameIndex - startFrame).toFloat() / (totalFrames - startFrame - 1).coerceAtLeast(1))
+                        }
+                    } finally { gray.release() }
+                }
+                _uiState.update { it.copy(isMotionTracking = false, motionTrackingProgress = 1f) }
+            } catch (cancelled: CancellationException) {
+                _uiState.update { it.copy(isMotionTracking = false) }
+                throw cancelled
+            } catch (failure: Throwable) {
+                _uiState.update { it.copy(isMotionTracking = false,
+                    motionTrackingError = failure.message ?: "Motion Tracking failed.") }
+            } finally {
+                engine?.close()
+                decoder?.close()
+                motionTrackingJob = null
+            }
+        }
+    }
+
+    fun cancelMotionAutoTrack() {
+        motionTrackingJob?.cancel()
+        _uiState.update { it.copy(isMotionTracking = false) }
+    }
+
+    private fun bitmapToGrayMat(bitmap: Bitmap): Mat {
+        val rgba = Mat()
+        val gray = Mat()
+        try {
+            Utils.bitmapToMat(bitmap, rgba)
+            when (rgba.channels()) {
+                1 -> rgba.copyTo(gray)
+                3 -> Imgproc.cvtColor(rgba, gray, Imgproc.COLOR_BGR2GRAY)
+                4 -> Imgproc.cvtColor(rgba, gray, Imgproc.COLOR_RGBA2GRAY)
+                else -> error("Unsupported frame pixel format for Motion Tracking.")
+            }
+            return gray
+        } catch (failure: Throwable) {
+            gray.release()
+            throw failure
+        } finally { rgba.release() }
     }
 
     fun startAutoTrack() {
@@ -980,6 +1135,7 @@ class ViewerViewModel(
     override fun onCleared() {
         requestJob?.cancel()
         thumbnailJob?.cancel()
+        motionTrackingJob?.cancel()
         playbackController.release()
         inFlight.values.forEach { it.cancel() }
         inFlight.clear()
