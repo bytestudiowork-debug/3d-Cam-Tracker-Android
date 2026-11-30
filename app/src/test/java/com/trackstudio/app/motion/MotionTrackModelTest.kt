@@ -46,6 +46,35 @@ class MotionTrackModelTest {
         assertEquals(history[2]!!.filterNot { it.pointId == "c" }, merged[2])
     }
 
+    @Test
+    fun boundedRetrackPreservesPointsAndHistoryAfterTheSelectedRange() {
+        val history = mapOf(
+            0 to listOf(
+                MotionTrackObservation("a", 0, 1f, 1f, 1f, MotionTrackStatus.TRACKED),
+                MotionTrackObservation("b", 0, 2f, 2f, 1f, MotionTrackStatus.TRACKED)
+            ),
+            1 to listOf(
+                MotionTrackObservation("a", 1, 3f, 1f, 1f, MotionTrackStatus.TRACKED),
+                MotionTrackObservation("b", 1, 4f, 2f, 1f, MotionTrackStatus.TRACKED)
+            ),
+            2 to listOf(
+                MotionTrackObservation("a", 2, 5f, 1f, 1f, MotionTrackStatus.TRACKED),
+                MotionTrackObservation("b", 2, 6f, 2f, 1f, MotionTrackStatus.TRACKED)
+            ),
+            3 to listOf(
+                MotionTrackObservation("a", 3, 7f, 1f, 1f, MotionTrackStatus.TRACKED),
+                MotionTrackObservation("b", 3, 8f, 2f, 1f, MotionTrackStatus.TRACKED)
+            )
+        )
+        val seed = MotionTrackObservation("a", 0, 10f, 10f, 1f, MotionTrackStatus.TRACKED)
+        val restarted = MotionTrackHistory.beginRetrack(history, setOf("a"), 0, listOf(seed), 2)
+
+        assertEquals(listOf(seed, history[0]!!.last()), restarted[0])
+        assertEquals(history[1]!!.filterNot { it.pointId == "a" }, restarted[1])
+        assertEquals(history[2]!!.filterNot { it.pointId == "a" }, restarted[2])
+        assertEquals(history[3], restarted[3])
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun resultRejectsDuplicatePointIds() {
         MotionTrackingResult(

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,9 +50,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.trackstudio.app.ui.theme.AccentError
@@ -93,11 +89,6 @@ fun WorkspaceRightPanel(
     selectedTrackingMode: String,
     onTrackingModeSelected: (String) -> Unit,
     motionPointCount: Int,
-    currentFrame: Int,
-    motionTrackEndFrame: Int,
-    onMotionTrackEndFrameChanged: (Int) -> Unit,
-    useColmapRecovery: Boolean,
-    onColmapRecoveryChanged: (Boolean) -> Unit,
     onClearMotionPoints: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -128,32 +119,6 @@ fun WorkspaceRightPanel(
                         Text("$motionPointCount points selected · tap footage to add", color = TextSecondary, fontSize = 9.sp, modifier = Modifier.weight(1f))
                         Text("Clear", color = AccentPrimary, fontSize = 9.sp, modifier = Modifier.clickable(onClick = onClearMotionPoints).padding(4.dp))
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Seed frame ${currentFrame + 1}", color = TextSecondary, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                        Text("End", color = TextSecondary, fontSize = 10.sp)
-                        var endFrameText by remember(frameCount) { mutableStateOf(frameCount.coerceAtLeast(1).toString()) }
-                        BasicTextField(
-                            value = endFrameText,
-                            onValueChange = { value ->
-                                val digits = value.filter(Char::isDigit).take(7)
-                                endFrameText = digits
-                                digits.toIntOrNull()?.let { requested ->
-                                    val minimum = (currentFrame + 2).coerceAtMost(frameCount.coerceAtLeast(1))
-                                    onMotionTrackEndFrameChanged((requested - 1).coerceIn(minimum - 1, (frameCount - 1).coerceAtLeast(0)))
-                                }
-                            },
-                            modifier = Modifier.width(58.dp).clip(RoundedCornerShape(6.dp)).background(PanelSurfaceRaised).padding(horizontal = 8.dp, vertical = 7.dp),
-                            singleLine = true,
-                            textStyle = TextStyle(color = TextPrimary, fontSize = 11.sp),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("OpenCV + COLMAP recovery", color = TextSecondary, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                        Switch(checked = useColmapRecovery, onCheckedChange = onColmapRecoveryChanged,
-                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = AccentPrimary))
-                    }
-                    Text("Use the current frame as the seed. Set the end frame to split tracking into separate engine passes.", color = TextSecondary, fontSize = 9.sp)
                 }
             }
         }

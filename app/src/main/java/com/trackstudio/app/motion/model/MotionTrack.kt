@@ -67,13 +67,11 @@ data class MotionTrackingResult(
 /** Re-tracking a subset of points never mutates histories belonging to other points. */
 object MotionTrackHistory {
     fun beginRetrack(history: Map<Int, List<MotionTrackObservation>>, pointIds: Set<String>, startFrame: Int,
-        seedObservations: List<MotionTrackObservation>, endFrameInclusive: Int = Int.MAX_VALUE): Map<Int, List<MotionTrackObservation>> {
+        seedObservations: List<MotionTrackObservation>): Map<Int, List<MotionTrackObservation>> {
         require(startFrame >= 0)
-        require(endFrameInclusive >= startFrame)
         require(seedObservations.all { it.frameIndex == startFrame && it.pointId in pointIds })
         val retained = history.mapValues { (frame, observations) ->
-            if (frame in startFrame..endFrameInclusive) observations.filterNot { it.pointId in pointIds }
-            else observations
+            if (frame < startFrame) observations else observations.filterNot { it.pointId in pointIds }
         }.filterValues { it.isNotEmpty() }
         return retained + (startFrame to (retained[startFrame].orEmpty() + seedObservations).distinctBy { it.pointId })
     }
