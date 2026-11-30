@@ -40,6 +40,7 @@ class OpenCvMotionTrackingEngine(
         var confidence: Float,
         var status: MotionTrackStatus,
         val template: Mat,
+        val referenceTemplate: Mat,
         val templateOffsetX: Float,
         val templateOffsetY: Float,
         val searchRadiusPx: Float,
@@ -48,7 +49,9 @@ class OpenCvMotionTrackingEngine(
         var descriptor: ByteArray? = null,
         var featureOffsetX: Float = 0f,
         var featureOffsetY: Float = 0f,
-        var lastTemplateUpdateFrame: Int = -1
+        var lastTemplateUpdateFrame: Int = -1,
+        var velocityX: Float = 0f,
+        var velocityY: Float = 0f
     )
 
     private var previousFrame: Mat? = null
@@ -96,6 +99,7 @@ class OpenCvMotionTrackingEngine(
                 confidence = 1f,
                 status = MotionTrackStatus.TRACKED,
                 template = patch,
+                referenceTemplate = patch.clone(),
                 templateOffsetX = (point.x - left).coerceIn(0f, templateWidth - 1f),
                 templateOffsetY = (point.y - top).coerceIn(0f, templateHeight - 1f),
                 searchRadiusPx = point.searchRadiusPx
@@ -207,9 +211,15 @@ class OpenCvMotionTrackingEngine(
                     val isValid = location != null && error != null &&
                         error.isFinite() && error <= maximumPatchError &&
                         roundTripError.isFinite() &&
-                        roundTripError <= MAX_FORWARD_BACKWARD_ERROR_PX
+                        roundTripError <= MAX_FORWARD_BACKWARD_ERROR_PX &&
+                        isMotionPlausible(state, location) &&
+                        isAppearanceConsistent(state, frame, location)
                     if (isValid) {
-                        state.x = location!!.x.toFloat()
+                        val deltaX = location!!.x.toFloat() - state.x
+                        val deltaY = location.y.toFloat() - state.y
+                        state.velocityX = state.velocityX * VELOCITY_SMOOTHING + deltaX * (1f - VELOCITY_SMOOTHING)
+                        state.velocityY = state.velocityY * VELOCITY_SMOOTHING + deltaY * (1f - VELOCITY_SMOOTHING)
+                        state.x = location.x.toFloat()
                         state.y = location.y.toFloat()
                         val photometricConfidence =
                             (1f - error!! / maximumPatchError).coerceIn(0f, 1f)
@@ -275,7 +285,7 @@ class OpenCvMotionTrackingEngine(
                     val currentFeatures = runCatching {
                         extractSiftFeatures(frame, state.x, state.y, radius)
                     }.getOrNull()
-                    if (currentFeatures != null && matchSiftFeature(state, currentFeatures)) {
+                    if (currentFeatures != null && matchSiftFeature(state, currentFeatures, frame)) {
                         state.status = MotionTrackStatus.TRACKED
                     }
                 }
@@ -382,7 +392,7 @@ class OpenCvMotionTrackingEngine(
         return best
     }
 
-    private fun matchSiftFeature(state: PointState, features: SiftFrameFeatures): Boolean {
+    private fun matchSiftFeature(state: PointState, features: SiftFrameFeatures, frame: Mat): Boolean {
         val anchor = state.descriptor ?: return false
         val radius = (state.searchRadiusPx + state.lostFrames * REACQUIRE_RADIUS_STEP)
             .coerceAtMost(MAX_REACQUIRE_RADIUS.toFloat())
@@ -403,8 +413,16 @@ class OpenCvMotionTrackingEngine(
         }
         val matchedIndex = ColmapSiftMatcher.match(anchor, candidateDescriptors, candidates.size) ?: return false
         val matched = candidates.getOrNull(matchedIndex) ?: return false
-        state.x = matched.x + state.featureOffsetX
-        state.y = matched.y + state.featureOffsetY
+        val candidateX = matched.x + state.featureOffsetX
+        val candidateY = matched.y + state.featureOffsetY
+        val candidate = Point(candidateX.toDouble(), candidateY.toDouble())
+        if (!isMotionPlausible(state, candidate) ||
+            !isAppearanceConsistent(state, frame, candidate)
+        ) return false
+        state.velocityX = candidateX - state.x
+        state.velocityY = candidateY - state.y
+        state.x = candidateX
+        state.y = candidateY
         state.descriptor = matched.descriptor.copyOf()
         state.confidence = 0.9f
         state.lostFrames = 0
@@ -431,6 +449,37 @@ class OpenCvMotionTrackingEngine(
             state.lastTemplateUpdateFrame = frameIndex
         } finally {
             currentPatch.release()
+        }
+    }
+
+    /** Reject LK/SIFT/template candidates that jump away from the target's predicted path. */
+    private fun isMotionPlausible(state: PointState, candidate: Point): Boolean {
+        val predictionX = state.x + state.velocityX
+        val predictionY = state.y + state.velocityY
+        val lostAllowance = min(state.lostFrames, 3) * LOST_MOTION_ALLOWANCE_PX
+        val tolerance = maxOf(MIN_MOTION_TOLERANCE_PX, state.searchRadiusPx * MOTION_TOLERANCE_FACTOR) + lostAllowance
+        return kotlin.math.hypot(candidate.x - predictionX, candidate.y - predictionY) <= tolerance
+    }
+
+    /**
+     * Keep an immutable first-frame appearance anchor. The adaptive patch may follow
+     * gradual lighting changes, but it must never be allowed to redefine the target
+     * after an LK/SIFT jump onto a different object.
+     */
+    private fun isAppearanceConsistent(state: PointState, frame: Mat, candidate: Point): Boolean {
+        val left = (candidate.x.roundToInt() - state.templateOffsetX.roundToInt())
+            .coerceIn(0, frame.cols() - state.referenceTemplate.cols())
+        val top = (candidate.y.roundToInt() - state.templateOffsetY.roundToInt())
+            .coerceIn(0, frame.rows() - state.referenceTemplate.rows())
+        val patch = frame.submat(Rect(left, top, state.referenceTemplate.cols(), state.referenceTemplate.rows()))
+        val score = Mat()
+        try {
+            Imgproc.matchTemplate(patch, state.referenceTemplate, score, Imgproc.TM_CCOEFF_NORMED)
+            val value = score.get(0, 0)?.firstOrNull() ?: Double.NaN
+            return value.isFinite() && value >= MIN_ANCHOR_APPEARANCE_SCORE
+        } finally {
+            patch.release()
+            score.release()
         }
     }
 
@@ -483,8 +532,16 @@ class OpenCvMotionTrackingEngine(
                 secondScores.release()
             }
 
-            state.x = (left + best.maxLoc.x + state.templateOffsetX).toFloat()
-            state.y = (top + best.maxLoc.y + state.templateOffsetY).toFloat()
+            val candidateX = (left + best.maxLoc.x + state.templateOffsetX).toFloat()
+            val candidateY = (top + best.maxLoc.y + state.templateOffsetY).toFloat()
+            val candidate = Point(candidateX.toDouble(), candidateY.toDouble())
+            if (!isMotionPlausible(state, candidate) ||
+                !isAppearanceConsistent(state, frame, candidate)
+            ) return false
+            state.velocityX = candidateX - state.x
+            state.velocityY = candidateY - state.y
+            state.x = candidateX
+            state.y = candidateY
             state.confidence = best.maxVal.toFloat().coerceIn(0f, 1f)
             state.lostFrames = 0
             return true
@@ -498,7 +555,7 @@ class OpenCvMotionTrackingEngine(
     override fun reset() {
         previousFrame?.release()
         previousFrame = null
-        points.forEach { it.template.release() }
+        points.forEach { it.template.release(); it.referenceTemplate.release() }
         points = emptyList()
         previousFrameIndex = -1
     }
@@ -518,7 +575,12 @@ class OpenCvMotionTrackingEngine(
         const val REACQUIRE_RADIUS_STEP = 12
         const val MAX_REACQUIRE_RADIUS = 240
         const val MIN_REACQUIRE_SCORE = 0.82
-        const val MIN_REACQUIRE_PEAK_MARGIN = 0.035
+        const val MIN_REACQUIRE_PEAK_MARGIN = 0.045
+        const val MIN_ANCHOR_APPEARANCE_SCORE = 0.38
+        const val MIN_MOTION_TOLERANCE_PX = 18f
+        const val MOTION_TOLERANCE_FACTOR = 0.8f
+        const val LOST_MOTION_ALLOWANCE_PX = 6f
+        const val VELOCITY_SMOOTHING = 0.65f
         const val TEMPLATE_REFRESH_MIN_CONFIDENCE = 0.65f
         const val TEMPLATE_REFRESH_INTERVAL_FRAMES = 5
         const val TEMPLATE_REFRESH_ALPHA = 0.08
