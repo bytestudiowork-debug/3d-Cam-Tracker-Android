@@ -218,6 +218,11 @@ fun ViewerScreen(
                                 selectedMotionPointId?.let(viewModel::removeMotionPoint)
                                 selectedMotionPointId = null
                             },
+                            onRetrackSelectedMotionPoint = {
+                                selectedMotionPointId?.let { id ->
+                                    viewModel.startMotionAutoTrack(useColmapRecovery = colmapRecoveryEnabled, pointId = id)
+                                }
+                            },
                             onImageCoordinateTap = if (selectedTrackingMode == "Motion Tracking") viewModel::addMotionPoint else null,
                             // Video observations are measured in the smaller tracking
                             // proxy and projected onto the clearer viewer proxy.
@@ -430,6 +435,7 @@ private fun ViewerPanel(
     onMotionPointSelected: (String?) -> Unit,
     onMotionPointMoved: (String, Float, Float) -> Unit,
     onDeleteSelectedMotionPoint: () -> Unit,
+    onRetrackSelectedMotionPoint: () -> Unit,
     onImageCoordinateTap: ((Float, Float) -> Unit)?,
     trackingCoordinateWidth: Int,
     trackingCoordinateHeight: Int,
@@ -516,6 +522,16 @@ private fun ViewerPanel(
                         onMotionSearchRadiusChanged((selectedMotionSearchRadiusPx + 8f).coerceAtMost(240f))
                     }.padding(horizontal = 3.dp)
                 )
+                val selectedObservation = motionObservations.firstOrNull { it.pointId == selectedMotionPointId }
+                if (selectedObservation?.status == com.trackstudio.app.motion.model.MotionTrackStatus.LOST) {
+                    Text(
+                        "RETRACK FROM HERE", color = Color(0xFFB8F8E7), fontSize = 9.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                            .background(Color(0x3336E0B5))
+                            .clickable(onClick = onRetrackSelectedMotionPoint)
+                            .padding(horizontal = 7.dp, vertical = 5.dp)
+                    )
+                }
                 Text(
                     "DELETE", color = Color(0xFFFF7A83), fontSize = 10.sp,
                     modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onDeleteSelectedMotionPoint)

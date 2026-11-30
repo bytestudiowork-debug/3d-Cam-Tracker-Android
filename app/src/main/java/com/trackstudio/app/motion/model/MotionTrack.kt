@@ -62,3 +62,25 @@ data class MotionTrackingResult(
     val lostCount: Int
         get() = observations.size - trackedCount
 }
+
+
+/** Re-tracking a subset of points never mutates histories belonging to other points. */
+object MotionTrackHistory {
+    fun beginRetrack(history: Map<Int, List<MotionTrackObservation>>, pointIds: Set<String>, startFrame: Int,
+        seedObservations: List<MotionTrackObservation>): Map<Int, List<MotionTrackObservation>> {
+        require(startFrame >= 0)
+        require(seedObservations.all { it.frameIndex == startFrame && it.pointId in pointIds })
+        val retained = history.mapValues { (frame, observations) ->
+            if (frame < startFrame) observations else observations.filterNot { it.pointId in pointIds }
+        }.filterValues { it.isNotEmpty() }
+        return retained + (startFrame to (retained[startFrame].orEmpty() + seedObservations).distinctBy { it.pointId })
+    }
+
+    fun mergeFrame(history: Map<Int, List<MotionTrackObservation>>, pointIds: Set<String>, frameIndex: Int,
+        replacements: List<MotionTrackObservation>): Map<Int, List<MotionTrackObservation>> {
+        require(replacements.all { it.frameIndex == frameIndex && it.pointId in pointIds })
+        val merged = (history[frameIndex].orEmpty().filterNot { it.pointId in pointIds } + replacements)
+            .distinctBy { it.pointId }
+        return history + (frameIndex to merged)
+    }
+}
