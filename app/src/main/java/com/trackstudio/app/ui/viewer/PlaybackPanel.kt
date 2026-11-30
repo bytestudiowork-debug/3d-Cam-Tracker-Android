@@ -30,6 +30,8 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.DropdownMenu
@@ -77,6 +79,8 @@ fun PlaybackPanel(
     onPlayPause: () -> Unit,
     onFirstFrame: () -> Unit,
     onLastFrame: () -> Unit,
+    onPreviousFrame: () -> Unit,
+    onNextFrame: () -> Unit,
     onSeek: (Int) -> Unit,
     onSpeedChanged: (Double) -> Unit,
     modifier: Modifier = Modifier
@@ -105,7 +109,9 @@ fun PlaybackPanel(
                 onToggleFullscreen = onToggleFullscreen,
                 onPlayPause = onPlayPause,
                 onFirstFrame = onFirstFrame,
-                onLastFrame = onLastFrame
+                onLastFrame = onLastFrame,
+                onPreviousFrame = onPreviousFrame,
+                onNextFrame = onNextFrame
             )
 
             TimelineStrip(
@@ -130,7 +136,9 @@ private fun PlaybackHeader(
     onToggleFullscreen: () -> Unit,
     onPlayPause: () -> Unit,
     onFirstFrame: () -> Unit,
-    onLastFrame: () -> Unit
+    onLastFrame: () -> Unit,
+    onPreviousFrame: () -> Unit,
+    onNextFrame: () -> Unit
 ) {
     Box(
         modifier = Modifier
@@ -143,6 +151,15 @@ private fun PlaybackHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)
         ) {
+            ChromeIconButton(
+                icon = Icons.Outlined.KeyboardArrowLeft,
+                contentDescription = "Previous frame",
+                onClick = onPreviousFrame,
+                enabled = hasFrames && !playback.isFirstFrame,
+                tint = TextPrimary,
+                buttonSize = if (compact) 26.dp else 32.dp,
+                iconSize = if (compact) 18.dp else 22.dp
+            )
             ChromeIconButton(
                 icon = Icons.Filled.SkipPrevious,
                 contentDescription = "First frame",
@@ -170,6 +187,15 @@ private fun PlaybackHeader(
                 tint = TextPrimary,
                 buttonSize = if (compact) 26.dp else 38.dp,
                 iconSize = if (compact) 16.dp else 21.dp
+            )
+            ChromeIconButton(
+                icon = Icons.Outlined.KeyboardArrowRight,
+                contentDescription = "Next frame",
+                onClick = onNextFrame,
+                enabled = hasFrames && !playback.isLastFrame,
+                tint = TextPrimary,
+                buttonSize = if (compact) 26.dp else 32.dp,
+                iconSize = if (compact) 18.dp else 22.dp
             )
         }
 

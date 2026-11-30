@@ -26,6 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.drawscope.drawImage
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -36,6 +38,7 @@ import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import com.trackstudio.app.tracking.CameraFeatureObservation
@@ -90,6 +93,7 @@ fun ViewerCanvas(
 ) {
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var transform by remember { mutableStateOf(ViewerTransform()) }
+    var magnifierImagePosition by remember { mutableStateOf<Offset?>(null) }
     val currentMotionObservations by rememberUpdatedState(motionObservations)
     val currentOnMotionPointMoved by rememberUpdatedState(onMotionPointMoved)
     val currentOnMotionPointSelected by rememberUpdatedState(onMotionPointSelected)
@@ -215,21 +219,39 @@ fun ViewerCanvas(
                         val drag = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
                         if (drag != null && bitmap != null) {
                             fun movePointAt(position: Offset) {
-                                screenToImageCoordinates(position, bitmap, containerSize, transform)?.let { imagePosition ->
-                                    val x = if (trackingCoordinateWidth > 0) imagePosition.x * trackingCoordinateWidth / bitmap.width.toFloat() else imagePosition.x
-                                    val y = if (trackingCoordinateHeight > 0) imagePosition.y * trackingCoordinateHeight / bitmap.height.toFloat() else imagePosition.y
+                                val imagePosition = screenToImageCoordinates(position, bitmap, containerSize, transform)
+                                magnifierImagePosition = imagePosition
+                                imagePosition?.let {
+                                    val x = if (trackingCoordinateWidth > 0) it.x * trackingCoordinateWidth / bitmap.width.toFloat() else it.x
+                                    val y = if (trackingCoordinateHeight > 0) it.y * trackingCoordinateHeight / bitmap.height.toFloat() else it.y
                                     currentOnMotionPointMoved?.invoke(pointId, x, y)
                                 }
                             }
-                            movePointAt(drag.position)
+                            try {
+                                movePointAt(drag.position)
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!pointer.pressed) break
+                                    movePointAt(pointer.position)
+                                    pointer.consume()
+                                }
+                            } finally { magnifierImagePosition = null }
+                        }
+                    } else if (onImageCoordinateTap != null && bitmap != null) {
+                        // Temporary point-placement loupe, visible only while the finger is down.
+                        fun updateLoupe(position: Offset) {
+                            magnifierImagePosition = screenToImageCoordinates(position, bitmap, containerSize, transform)
+                        }
+                        try {
+                            updateLoupe(down.position)
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!pointer.pressed) break
-                                movePointAt(pointer.position)
-                                pointer.consume()
+                                updateLoupe(pointer.position)
                             }
-                        }
+                        } finally { magnifierImagePosition = null }
                     }
                 }
             }
@@ -305,6 +327,28 @@ fun ViewerCanvas(
                         translationY = transform.panY
                     }
             )
+
+            magnifierImagePosition?.let { imagePosition ->
+                Canvas(Modifier.align(Alignment.TopStart).padding(10.dp).size(132.dp)) {
+                    val sourceSide = minOf(56, bitmap.width, bitmap.height)
+                    val sourceLeft = (imagePosition.x.roundToInt() - sourceSide / 2).coerceIn(0, bitmap.width - sourceSide)
+                    val sourceTop = (imagePosition.y.roundToInt() - sourceSide / 2).coerceIn(0, bitmap.height - sourceSide)
+                    drawRect(Color(0xF0101820))
+                    drawImage(
+                        image = bitmap.asImageBitmap(),
+                        srcOffset = IntOffset(sourceLeft, sourceTop),
+                        srcSize = IntSize(sourceSide, sourceSide),
+                        dstOffset = IntOffset.Zero,
+                        dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+                        filterQuality = FilterQuality.None
+                    )
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    drawLine(Color(0xFFFFD166), Offset(center.x - 18.dp.toPx(), center.y), Offset(center.x + 18.dp.toPx(), center.y), 1.dp.toPx())
+                    drawLine(Color(0xFFFFD166), Offset(center.x, center.y - 18.dp.toPx()), Offset(center.x, center.y + 18.dp.toPx()), 1.dp.toPx())
+                    drawCircle(Color(0xFFFFD166), 3.dp.toPx(), center, style = Stroke(1.dp.toPx()))
+                    drawRect(Color.White.copy(alpha = 0.85f), style = Stroke(1.dp.toPx()))
+                }
+            }
 
             if (trackingPoints.isNotEmpty() || anchorSegments.isNotEmpty() || motionObservations.isNotEmpty()) {
                 // Compact 3DEqualizer-inspired track reticle: fine arms, a
