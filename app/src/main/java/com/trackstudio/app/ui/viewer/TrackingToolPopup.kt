@@ -202,21 +202,36 @@ internal fun TrackingToolPopup(
                         onDraggingChanged = onPopupTransparencyChanged
                     )
                 } else {
-                    PopupSwitch("Show feature tracks", showTracks, onTracksChanged)
-                    PopupSwitch("Show anchor pin", showAnchorPin, onAnchorPinChanged)
-                    Text("MOTION TRACKING TEST MODE", color = TextSecondary, fontSize = 11.sp)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TextButton(onClick = { onColmapRecoveryChanged(false) }, modifier = Modifier.weight(1f)) {
-                            Text(if (colmapRecoveryEnabled) "OpenCV only" else "✓ OpenCV only",
-                                color = if (!colmapRecoveryEnabled) AccentPrimary else TextSecondary)
+                    Text("TRACKING ENGINE · SELECT MODE", color = AccentPrimary, fontSize = 11.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val openCvSelected = !colmapRecoveryEnabled
+                        Box(
+                            Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
+                                .background(if (openCvSelected) AccentPrimary.copy(alpha = 0.22f) else PanelSurfaceRaised)
+                                .border(1.dp, if (openCvSelected) AccentPrimary else PanelBorder, RoundedCornerShape(9.dp))
+                                .clickable { onColmapRecoveryChanged(false) }
+                                .padding(horizontal = 8.dp, vertical = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(if (openCvSelected) "✓ OpenCV only" else "OpenCV only",
+                                color = if (openCvSelected) AccentPrimary else TextPrimary, fontSize = 12.sp)
                         }
-                        TextButton(onClick = { onColmapRecoveryChanged(true) }, modifier = Modifier.weight(1f)) {
+                        Box(
+                            Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
+                                .background(if (colmapRecoveryEnabled) AccentPrimary.copy(alpha = 0.22f) else PanelSurfaceRaised)
+                                .border(1.dp, if (colmapRecoveryEnabled) AccentPrimary else PanelBorder, RoundedCornerShape(9.dp))
+                                .clickable { onColmapRecoveryChanged(true) }
+                                .padding(horizontal = 8.dp, vertical = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(if (colmapRecoveryEnabled) "✓ OpenCV + COLMAP" else "OpenCV + COLMAP",
-                                color = if (colmapRecoveryEnabled) AccentPrimary else TextSecondary)
+                                color = if (colmapRecoveryEnabled) AccentPrimary else TextPrimary, fontSize = 12.sp)
                         }
                     }
-                    Text("OpenCV optical flow always runs first. COLMAP SIFT recovery runs only after OpenCV loses a point.",
+                    Text("OpenCV optical flow always runs first. COLMAP SIFT recovery is used only after OpenCV loses a point.",
                         color = TextSecondary, fontSize = 11.sp)
+                    PopupSwitch("Show feature tracks", showTracks, onTracksChanged)
+                    PopupSwitch("Show anchor pin", showAnchorPin, onAnchorPinChanged)
                     Text("Marker colour", color = TextPrimary, fontSize = 13.sp)
                     MarkerColourSelector(markerColorArgb, onMarkerColorChanged)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
