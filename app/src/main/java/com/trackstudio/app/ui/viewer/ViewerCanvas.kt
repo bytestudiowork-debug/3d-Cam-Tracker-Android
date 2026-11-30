@@ -90,6 +90,7 @@ fun ViewerCanvas(
     requestedZoom: Float? = null,
     onZoomChanged: ((Float) -> Unit)? = null,
     onImageCoordinateTap: ((x: Float, y: Float) -> Unit)? = null,
+    allowPointEditing: Boolean = true,
     backgroundColor: Color = PanelSurface,
     showZoomLabel: Boolean = true
 ) {
@@ -205,8 +206,8 @@ fun ViewerCanvas(
                     }
                 }
             }
-            .pointerInput(bitmap, containerSize, transform, trackingCoordinateWidth, trackingCoordinateHeight) {
-                awaitEachGesture {
+            .pointerInput(bitmap, containerSize, transform, trackingCoordinateWidth, trackingCoordinateHeight, allowPointEditing) {
+                if (allowPointEditing) awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val pointId = bitmap?.let { image ->
                         findMotionPointAt(
@@ -293,7 +294,7 @@ fun ViewerCanvas(
                         onZoomChanged?.invoke(transform.zoom)
                     },
                     onTap = { position ->
-                        if (bitmap != null) {
+                        if (allowPointEditing && bitmap != null) {
                             val pointId = findMotionPointAt(
                                 position, bitmap, containerSize, transform,
                                 motionObservations, trackingCoordinateWidth,

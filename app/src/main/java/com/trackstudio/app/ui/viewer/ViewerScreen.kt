@@ -228,6 +228,7 @@ fun ViewerScreen(
                                 }
                             },
                             onImageCoordinateTap = if (selectedTrackingMode == "Motion Tracking") viewModel::addMotionPoint else null,
+                            allowPointEditing = !(state.isMotionTracking || state.isAutoTracking),
                             // Video observations are measured in the smaller tracking
                             // proxy and projected onto the clearer viewer proxy.
                             trackingCoordinateWidth = if (selectedTrackingMode == "Motion Tracking" && videoUri != null) {
@@ -459,6 +460,7 @@ private fun ViewerPanel(
     onDeleteSelectedMotionPoint: () -> Unit,
     onRetrackSelectedMotionPoint: () -> Unit,
     onImageCoordinateTap: ((Float, Float) -> Unit)?,
+    allowPointEditing: Boolean,
     trackingCoordinateWidth: Int,
     trackingCoordinateHeight: Int,
     showTrackPointsOverlay: Boolean,
@@ -506,6 +508,7 @@ private fun ViewerPanel(
             onMotionPointSelected = onMotionPointSelected,
             onMotionPointMoved = onMotionPointMoved,
             onImageCoordinateTap = onImageCoordinateTap,
+            allowPointEditing = allowPointEditing,
             trackingCoordinateWidth = trackingCoordinateWidth,
             trackingCoordinateHeight = trackingCoordinateHeight,
             anchorStrokeDp = anchorLineWidthDp,
