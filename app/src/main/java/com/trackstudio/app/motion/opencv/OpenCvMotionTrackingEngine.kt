@@ -458,7 +458,7 @@ class OpenCvMotionTrackingEngine(
         val predictionY = state.y + state.velocityY
         val lostAllowance = min(state.lostFrames, 3) * LOST_MOTION_ALLOWANCE_PX
         val tolerance = maxOf(MIN_MOTION_TOLERANCE_PX, state.searchRadiusPx * MOTION_TOLERANCE_FACTOR) + lostAllowance
-        return kotlin.math.hypot(candidate.x - predictionX, candidate.y - predictionY) <= tolerance
+        return kotlin.math.hypot(candidate.x - predictionX.toDouble(), candidate.y - predictionY.toDouble()) <= tolerance.toDouble()
     }
 
     /**
