@@ -94,6 +94,7 @@ class PlanarTrackingEngine(
     private var frameWidth = 0
     private var frameHeight = 0
     private var lastFrameIndex = -1
+    private var lastTrackedBoundary: List<PlanarPoint> = emptyList()
 
     init {
         require(maximumFeatures >= MINIMUM_MATCHES)
@@ -125,6 +126,7 @@ class PlanarTrackingEngine(
             frameWidth = frame.cols()
             frameHeight = frame.rows()
             lastFrameIndex = frameIndex
+            lastTrackedBoundary = surface.boundary.toList()
         } finally {
             mask.release()
             polygon.release()
@@ -146,13 +148,14 @@ class PlanarTrackingEngine(
 
         val currentKeypoints = MatOfKeyPoint()
         val currentDescriptors = Mat()
+        val featureMask = Mat()
         val rows = ArrayList<MatOfDMatch>()
         val sourcePoints = MatOfPoint2f()
         val targetPoints = MatOfPoint2f()
         val inlierMask = Mat()
         var homography: Mat? = null
         try {
-            detectAndCompute(frame, Mat(), currentKeypoints, currentDescriptors)
+            detectAndCompute(frame, featureMask, currentKeypoints, currentDescriptors)
             if (currentDescriptors.rows() < MINIMUM_MATCHES) {
                 lastFrameIndex = frameIndex
                 return lostResult(frameIndex, 0, emptyList())
@@ -186,13 +189,14 @@ class PlanarTrackingEngine(
                 Point(point.x.toDouble(), point.y.toDouble())
             }.toTypedArray())
 
-            homography = Calib3d.findHomography(
+            val estimatedHomography = Calib3d.findHomography(
                 sourcePoints, targetPoints, Calib3d.RANSAC,
                 ransacThresholdPx, inlierMask, RANSAC_MAX_ITERATIONS, RANSAC_CONFIDENCE
             )
+            homography = estimatedHomography
             val matrix = DoubleArray(9)
-            if (homography.empty() || homography.rows() != 3 || homography.cols() != 3 ||
-                homography.get(0, 0, matrix) <= 0
+            if (estimatedHomography.empty() || estimatedHomography.rows() != 3 || estimatedHomography.cols() != 3 ||
+                estimatedHomography.get(0, 0, matrix) <= 0
             ) {
                 lastFrameIndex = frameIndex
                 return lostResult(frameIndex, matches.size, emptyList())
@@ -215,11 +219,13 @@ class PlanarTrackingEngine(
             }
             val confidence = (inliers.size.toFloat() / matches.size).coerceIn(0f, 1f)
             lastFrameIndex = frameIndex
+            lastTrackedBoundary = trackedBoundary
             return PlanarTrackingResult(frameIndex, trackedBoundary, inliers.size, matches.size, confidence, true)
         } finally {
             rows.forEach { it.release() }
             currentKeypoints.release()
             currentDescriptors.release()
+            featureMask.release()
             sourcePoints.release()
             targetPoints.release()
             inlierMask.release()
@@ -228,7 +234,7 @@ class PlanarTrackingEngine(
     }
 
     private fun lostResult(frameIndex: Int, matches: Int, boundary: List<PlanarPoint>) =
-        PlanarTrackingResult(frameIndex, boundary, 0, matches, 0f, false)
+        PlanarTrackingResult(frameIndex, lastTrackedBoundary.ifEmpty { boundary }, 0, matches, 0f, false)
 
     private fun detectAndCompute(frame: Mat, mask: Mat, keypoints: MatOfKeyPoint, descriptors: Mat) {
         if (mode == PlanarTrackingMode.OPENCV_COLMAP_SIFT) {
@@ -252,6 +258,7 @@ class PlanarTrackingEngine(
         frameWidth = 0
         frameHeight = 0
         lastFrameIndex = -1
+        lastTrackedBoundary = emptyList()
     }
 
     private fun releaseReference() {
