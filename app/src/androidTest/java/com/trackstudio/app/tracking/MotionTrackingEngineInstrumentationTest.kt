@@ -1,0 +1,48 @@
+package com.trackstudio.app.tracking
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.trackstudio.app.motion.model.MotionPoint
+import com.trackstudio.app.motion.model.MotionTrackStatus
+import com.trackstudio.app.motion.opencv.OpenCvMotionTrackingEngine
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.opencv.core.Core
+import org.opencv.core.CvType
+import org.opencv.core.Mat
+import org.opencv.core.Point
+import org.opencv.core.Scalar
+import org.opencv.core.Size
+import org.opencv.imgproc.Imgproc
+
+@RunWith(AndroidJUnit4::class)
+class MotionTrackingEngineInstrumentationTest {
+    @Test
+    fun tracksTranslatedTexturedPointWithForwardBackwardValidation() {
+        assertTrue("OpenCV runtime is unavailable", OpenCvRuntime.ensureLoaded())
+        val first = Mat(180, 240, CvType.CV_8UC1)
+        val second = Mat()
+        val transform = Mat(2, 3, CvType.CV_32F)
+        val engine = OpenCvMotionTrackingEngine(useColmapRecovery = false)
+        try {
+            Core.randu(first, Scalar(0.0), Scalar(255.0))
+            transform.put(0, 0, 1.0, 0.0, 4.0, 0.0, 1.0, 3.0)
+            Imgproc.warpAffine(first, second, transform, Size(240.0, 180.0))
+
+            engine.initialize(first, listOf(MotionPoint("test-point", 100f, 80f)), 0)
+            val result = engine.trackNext(second, 1)
+            val observation = result.observations.single()
+
+            assertEquals(MotionTrackStatus.TRACKED, observation.status)
+            assertEquals(104f, observation.x, 1.5f)
+            assertEquals(83f, observation.y, 1.5f)
+            assertTrue(observation.confidence > 0f)
+        } finally {
+            engine.close()
+            first.release()
+            second.release()
+            transform.release()
+        }
+    }
+}
