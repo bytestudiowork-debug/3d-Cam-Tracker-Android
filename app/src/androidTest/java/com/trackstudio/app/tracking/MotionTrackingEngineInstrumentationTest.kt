@@ -19,29 +19,31 @@ import org.opencv.imgproc.Imgproc
 @RunWith(AndroidJUnit4::class)
 class MotionTrackingEngineInstrumentationTest {
     @Test
-    fun doesNotReacquireAnUnrelatedTextureAfterTargetDisappears() {
+    fun doesNotReacquireAnUnrelatedTextureInEitherEngineMode() {
         assertTrue("OpenCV runtime is unavailable", OpenCvRuntime.ensureLoaded())
-        val first = Mat(180, 240, CvType.CV_8UC1)
-        val unrelated = Mat(180, 240, CvType.CV_8UC1)
-        val engine = OpenCvMotionTrackingEngine(useColmapRecovery = false)
-        try {
-            Core.setRNGSeed(101)
-            Core.randu(first, 0.0, 255.0)
-            Core.setRNGSeed(909)
-            Core.randu(unrelated, 0.0, 255.0)
+        for (useColmapRecovery in listOf(false, true)) {
+            val first = Mat(180, 240, CvType.CV_8UC1)
+            val unrelated = Mat(180, 240, CvType.CV_8UC1)
+            val engine = OpenCvMotionTrackingEngine(useColmapRecovery = useColmapRecovery)
+            try {
+                Core.setRNGSeed(101)
+                Core.randu(first, 0.0, 255.0)
+                Core.setRNGSeed(909)
+                Core.randu(unrelated, 0.0, 255.0)
 
-            engine.initialize(first, listOf(MotionPoint("target", 100f, 80f)), 0)
-            val result = engine.trackNext(unrelated, 1)
-            val observation = result.observations.single()
+                engine.initialize(first, listOf(MotionPoint("target", 100f, 80f)), 0)
+                val result = engine.trackNext(unrelated, 1)
+                val observation = result.observations.single()
 
-            assertEquals(MotionTrackStatus.LOST, observation.status)
-            assertEquals(100f, observation.x, 0.01f)
-            assertEquals(80f, observation.y, 0.01f)
-            assertEquals(0f, observation.confidence, 0f)
-        } finally {
-            engine.close()
-            first.release()
-            unrelated.release()
+                assertEquals("COLMAP recovery=$useColmapRecovery", MotionTrackStatus.LOST, observation.status)
+                assertEquals(100f, observation.x, 0.01f)
+                assertEquals(80f, observation.y, 0.01f)
+                assertEquals(0f, observation.confidence, 0f)
+            } finally {
+                engine.close()
+                first.release()
+                unrelated.release()
+            }
         }
     }
 
