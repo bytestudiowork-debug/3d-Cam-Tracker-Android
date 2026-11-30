@@ -128,6 +128,7 @@ class OpenCvMotionTrackingEngine(
             val backwardInput = MatOfPoint2f()
             val backwardOutput = MatOfPoint2f()
             val backwardStatus = MatOfByte()
+            val backwardErrors = MatOfFloat()
             try {
                 Video.calcOpticalFlowPyrLK(
                     previous,
@@ -174,7 +175,7 @@ class OpenCvMotionTrackingEngine(
                         backwardInput,
                         backwardOutput,
                         backwardStatus,
-                        MatOfFloat(),
+                        backwardErrors,
                         Size(windowSize.toDouble(), windowSize.toDouble()),
                         pyramidLevels,
                         TermCriteria(TermCriteria.COUNT or TermCriteria.EPS, 30, 0.01),
@@ -230,6 +231,7 @@ class OpenCvMotionTrackingEngine(
                 backwardInput.release()
                 backwardOutput.release()
                 backwardStatus.release()
+                backwardErrors.release()
             }
         }
 
