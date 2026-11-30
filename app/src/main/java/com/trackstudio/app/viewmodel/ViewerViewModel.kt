@@ -32,6 +32,7 @@ import com.trackstudio.app.util.FileUtils
 import com.trackstudio.app.motion.api.MotionTrackingEngine
 import com.trackstudio.app.motion.model.MotionPoint
 import com.trackstudio.app.motion.model.MotionTrackObservation
+import com.trackstudio.app.motion.model.MotionTrackHistory
 import com.trackstudio.app.motion.model.MotionTrackStatus
 import com.trackstudio.app.motion.opencv.OpenCvMotionTrackingEngine
 import java.io.File
