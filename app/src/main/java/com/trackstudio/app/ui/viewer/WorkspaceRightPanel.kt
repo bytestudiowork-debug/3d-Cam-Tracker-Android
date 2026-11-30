@@ -242,7 +242,7 @@ fun WorkspaceRightPanel(
         }
 
         when (selectedTab) {
-            "Tracking" -> TrackingToolsCard(isAutoTracking, isTrackingPaused, trackingProgress, trackingError, trackingSummary, hasCameraSolve, trackingExportMessage, onExportCameraSolve, onAutoTrack, onCancelAutoTrack, onToggleTrackingPause, selectedTrackingMode)
+            "Tracking" -> TrackingToolsCard(isAutoTracking, isTrackingPaused, trackingProgress, trackingError, trackingSummary, hasCameraSolve, trackingExportMessage, onExportCameraSolve, onAutoTrack, onCancelAutoTrack, onToggleTrackingPause, selectedTrackingMode, planarPointCount >= 3)
             "Tools" -> QuickActionsCard(onOpen3DTest, onOpenTrackerTools, onOpenReconstruction)
             else -> ProjectSummaryCard(projectName, fps, frameCount)
         }
@@ -346,7 +346,8 @@ private fun TrackingToolsCard(
     onAutoTrack: () -> Unit,
     onCancelAutoTrack: () -> Unit,
     onToggleTrackingPause: () -> Unit,
-    selectedTrackingMode: String
+    selectedTrackingMode: String,
+    planarSurfaceReady: Boolean
 ) {
     var detailsExpanded by remember { mutableStateOf(false) }
     PanelCard(modifier = Modifier.fillMaxWidth()) {
@@ -354,7 +355,7 @@ private fun TrackingToolsCard(
             Box(
                 modifier = Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(8.dp))
                     .background(if (isAutoTracking) PanelSurfaceRaised else AccentPrimary)
-                    .clickable(enabled = !isAutoTracking && selectedTrackingMode != "Planar Tracker", onClick = onAutoTrack)
+                    .clickable(enabled = !isAutoTracking && (selectedTrackingMode != "Planar Tracker" || planarSurfaceReady), onClick = onAutoTrack)
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -362,7 +363,7 @@ private fun TrackingToolsCard(
                     Text(
                         when {
                             isAutoTracking -> "Tracking · ${progress?.frameLabel ?: "Processing"}"
-                            selectedTrackingMode == "Planar Tracker" -> "Planar Tracker · Coming Next"
+                            selectedTrackingMode == "Planar Tracker" -> if (planarSurfaceReady) "Start Planar Track" else "Select a surface first"
                             else -> "Auto Track"
                         },
                         color = if (isAutoTracking) TextPrimary else Color.White,
