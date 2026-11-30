@@ -148,9 +148,13 @@ class OpenCvMotionTrackingEngine(
                     0,
                     1e-4
                 )
-                val locations = nextPoints.toArray()
-                val valid = status.toArray()
-                val patchErrors = errors.toArray()
+                // OpenCV may leave output Mats unallocated when LK cannot produce
+                // estimates (notably on abrupt target disappearance). Treat those
+                // outputs as empty instead of calling MatOfByte.toArray() on an
+                // uninitialized native Mat.
+                val locations = if (!nextPoints.empty()) nextPoints.toArray() else emptyArray()
+                val valid = if (!status.empty()) status.toArray() else ByteArray(0)
+                val patchErrors = if (!errors.empty()) errors.toArray() else FloatArray(0)
                 val previousLocations = previousPoints.toArray()
                 val candidateIndices = ArrayList<Int>(activePoints.size)
                 val candidateLocations = ArrayList<Point>(activePoints.size)
@@ -188,8 +192,8 @@ class OpenCvMotionTrackingEngine(
                         1e-4
                     )
                 }
-                val returnedLocations = backwardOutput.toArray()
-                val returnedStatus = backwardStatus.toArray()
+                val returnedLocations = if (!backwardOutput.empty()) backwardOutput.toArray() else emptyArray()
+                val returnedStatus = if (!backwardStatus.empty()) backwardStatus.toArray() else ByteArray(0)
                 val backwardByOriginalIndex = HashMap<Int, Point>()
                 candidateIndices.forEachIndexed { candidateIndex, originalIndex ->
                     val returned = returnedLocations.getOrNull(candidateIndex)
