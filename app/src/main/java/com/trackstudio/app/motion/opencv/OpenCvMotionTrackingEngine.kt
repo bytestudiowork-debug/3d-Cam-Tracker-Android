@@ -105,6 +105,19 @@ class OpenCvMotionTrackingEngine(
                 searchRadiusPx = point.searchRadiusPx
             )
         }
+        if (useColmapRecovery) {
+            points.forEach { state ->
+                val seedFeatures = runCatching {
+                    extractSiftFeatures(firstFrame, state.x, state.y, state.searchRadiusPx)
+                }.getOrNull()
+                val seed = seedFeatures?.let { nearestFeature(it, state.x, state.y, state.searchRadiusPx) }
+                if (seed != null) {
+                    state.descriptor = seed.descriptor.copyOf()
+                    state.featureOffsetX = state.x - seed.x
+                    state.featureOffsetY = state.y - seed.y
+                }
+            }
+        }
         previousFrame = firstFrame.clone()
         previousFrameIndex = firstFrameIndex
     }
@@ -258,11 +271,24 @@ class OpenCvMotionTrackingEngine(
             }
         }
 
-        // COLMAP SIFT is strictly a recovery path: optical flow runs first on every
-        // frame. Seed a descriptor lazily from the last valid frame only after LK
-        // loses a point, then extract candidates from a small local search ROI.
-        // This avoids a full-frame SIFT pass at startup and on normal tracking frames.
+        // COLMAP mode periodically verifies healthy LK tracks with their SIFT
+        // descriptor. Weak optical-flow estimates get an earlier check; strong tracks
+        // are checked every few frames. This can correct gradual LK drift locally.
         if (useColmapRecovery) {
+            val siftAssistedPoints = points.filter { state ->
+                state.status == MotionTrackStatus.TRACKED &&
+                    (state.confidence < SIFT_ASSIST_CONFIDENCE || frameIndex % SIFT_VERIFY_INTERVAL_FRAMES == 0) &&
+                    (state.lastSiftAttemptFrame < 0 || frameIndex - state.lastSiftAttemptFrame >= SIFT_MIN_RETRY_INTERVAL_FRAMES)
+            }
+            siftAssistedPoints.forEach { state ->
+                state.lastSiftAttemptFrame = frameIndex
+                val assistedFeatures = runCatching {
+                    extractSiftFeatures(frame, state.x, state.y, state.searchRadiusPx)
+                }.getOrNull()
+                if (assistedFeatures != null) matchSiftFeature(state, assistedFeatures, frame)
+            }
+
+            // LOST points get a wider local descriptor recovery search.
             val siftRecoveryPoints = points.filter { state ->
                 state.status == MotionTrackStatus.LOST &&
                     (state.lastSiftAttemptFrame < 0 ||
@@ -590,6 +616,9 @@ class OpenCvMotionTrackingEngine(
         const val TEMPLATE_REFRESH_ALPHA = 0.08
         const val MAXIMUM_SIFT_FEATURES = 1800
         const val SIFT_RETRY_INTERVAL_FRAMES = 3
+        const val SIFT_VERIFY_INTERVAL_FRAMES = 5
+        const val SIFT_MIN_RETRY_INTERVAL_FRAMES = 2
+        const val SIFT_ASSIST_CONFIDENCE = 0.62f
         const val SIFT_ROI_PADDING = 24
         const val DESCRIPTOR_LENGTH = 128
     }

@@ -559,7 +559,11 @@ class ViewerViewModel(
             motionStartFrame = it.playback.currentFrame, motionTrackingProgress = 0f, motionTrackingError = null) }
     }
 
-    fun startMotionAutoTrack(useColmapRecovery: Boolean = true, pointId: String? = null) {
+    fun startMotionAutoTrack(
+        useColmapRecovery: Boolean = true,
+        pointId: String? = null,
+        endFrameInclusive: Int = Int.MAX_VALUE
+    ) {
         val initial = _uiState.value
         if (initial.isMotionTracking) return
         if (initial.motionPoints.isEmpty()) {
@@ -572,6 +576,7 @@ class ViewerViewModel(
             _uiState.update { it.copy(motionTrackingError = "Move to a frame before the end of the footage, then start tracking.") }
             return
         }
+        val endFrame = endFrameInclusive.coerceIn(startFrame + 1, totalFrames - 1)
         if (initial.currentBitmap == null) {
             _uiState.update { it.copy(motionTrackingError = "Wait for the current frame to finish loading.") }
             return
@@ -601,7 +606,7 @@ class ViewerViewModel(
                 MotionTrackObservation(it.id, startFrame, it.x, it.y, 1f, MotionTrackStatus.TRACKED)
             }
             val updatedHistory = MotionTrackHistory.beginRetrack(
-                state.motionObservationsByFrame, trackedIds, startFrame, seeded
+                state.motionObservationsByFrame, trackedIds, startFrame, seeded, endFrame
             )
             state.copy(
                 isMotionTracking = true,
@@ -645,7 +650,7 @@ class ViewerViewModel(
                 engine.initialize(firstGray, points, startFrame)
                 firstGray.release()
 
-                for (frameIndex in startFrame + 1 until totalFrames) {
+                for (frameIndex in startFrame + 1..endFrame) {
                     currentCoroutineContext().ensureActive()
                     if (generation != sequenceGeneration) throw CancellationException("Footage changed while Motion Tracking was running.")
                     val bitmap = if (decoder != null) {
@@ -669,7 +674,7 @@ class ViewerViewModel(
                                     state.motionObservationsByFrame, trackedIds, frameIndex, result.observations
                                 ),
                                 motionTrackingProgress = (frameIndex - startFrame).toFloat() /
-                                    (totalFrames - startFrame - 1).coerceAtLeast(1)
+                                    (endFrame - startFrame).coerceAtLeast(1)
                             )
                         }
                         // Give Compose a chance to draw the new preview before releasing

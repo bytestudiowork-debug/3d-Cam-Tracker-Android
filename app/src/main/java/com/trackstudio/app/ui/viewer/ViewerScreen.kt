@@ -133,6 +133,10 @@ fun ViewerScreen(
     var showAnchorOverlay by remember { mutableStateOf(true) }
     var showAnchorPin by remember { mutableStateOf(false) }
     var colmapRecoveryEnabled by remember { mutableStateOf(true) }
+    var motionTrackEndFrame by remember { mutableIntStateOf(0) }
+    LaunchedEffect(state.playback.frameCount) {
+        motionTrackEndFrame = (state.playback.frameCount - 1).coerceAtLeast(0)
+    }
     var anchorLineWidthDp by remember { mutableFloatStateOf(2.2f) }
     var activeToolPopup by remember { mutableStateOf<String?>(null) }
     var showReconstructionViewport by remember { mutableStateOf(false) }
@@ -266,6 +270,8 @@ fun ViewerScreen(
                             onPlayPause = viewModel::playPause,
                             onFirstFrame = viewModel::firstFrame,
                             onLastFrame = viewModel::lastFrame,
+                            onPreviousFrame = viewModel::previousFrame,
+                            onNextFrame = viewModel::nextFrame,
                             onSeek = viewModel::seekTo,
                             onSpeedChanged = viewModel::setPlaybackSpeed,
                             modifier = Modifier
@@ -288,12 +294,20 @@ fun ViewerScreen(
                             trackingExportMessage = state.trackingExportMessage,
                             onExportCameraSolve = exportCameraSolve,
                             onAutoTrack = { when (selectedTrackingMode) {
-                                "Motion Tracking" -> viewModel.startMotionAutoTrack(useColmapRecovery = colmapRecoveryEnabled)
+                                "Motion Tracking" -> viewModel.startMotionAutoTrack(
+                                    useColmapRecovery = colmapRecoveryEnabled,
+                                    endFrameInclusive = motionTrackEndFrame
+                                )
                                 "3D Cam Track" -> viewModel.startAutoTrack()
                             } },
                             selectedTrackingMode = selectedTrackingMode,
                             onTrackingModeSelected = { selectedTrackingMode = it },
                             motionPointCount = state.motionPoints.size,
+                            currentFrame = state.playback.currentFrame,
+                            motionTrackEndFrame = motionTrackEndFrame,
+                            onMotionTrackEndFrameChanged = { motionTrackEndFrame = it },
+                            useColmapRecovery = colmapRecoveryEnabled,
+                            onColmapRecoveryChanged = { colmapRecoveryEnabled = it },
                             onClearMotionPoints = viewModel::clearMotionPoints,
                             onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack() },
                             onToggleTrackingPause = { if (state.isTrackingPaused) viewModel.resumeAutoTrack() else viewModel.pauseAutoTrack() },
@@ -330,12 +344,20 @@ fun ViewerScreen(
                         trackingExportMessage = state.trackingExportMessage,
                         onExportCameraSolve = exportCameraSolve,
                         onAutoTrack = { when (selectedTrackingMode) {
-                            "Motion Tracking" -> viewModel.startMotionAutoTrack(useColmapRecovery = colmapRecoveryEnabled)
+                            "Motion Tracking" -> viewModel.startMotionAutoTrack(
+                                useColmapRecovery = colmapRecoveryEnabled,
+                                endFrameInclusive = motionTrackEndFrame
+                            )
                             "3D Cam Track" -> viewModel.startAutoTrack()
                         } },
                         selectedTrackingMode = selectedTrackingMode,
                         onTrackingModeSelected = { selectedTrackingMode = it },
                         motionPointCount = state.motionPoints.size,
+                        currentFrame = state.playback.currentFrame,
+                        motionTrackEndFrame = motionTrackEndFrame,
+                        onMotionTrackEndFrameChanged = { motionTrackEndFrame = it },
+                        useColmapRecovery = colmapRecoveryEnabled,
+                        onColmapRecoveryChanged = { colmapRecoveryEnabled = it },
                         onClearMotionPoints = viewModel::clearMotionPoints,
                         onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack() },
                         onToggleTrackingPause = { if (state.isTrackingPaused) viewModel.resumeAutoTrack() else viewModel.pauseAutoTrack() },
