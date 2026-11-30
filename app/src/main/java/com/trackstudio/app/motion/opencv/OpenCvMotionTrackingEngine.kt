@@ -47,7 +47,8 @@ class OpenCvMotionTrackingEngine(
         var lastSiftAttemptFrame: Int = -1,
         var descriptor: ByteArray? = null,
         var featureOffsetX: Float = 0f,
-        var featureOffsetY: Float = 0f
+        var featureOffsetY: Float = 0f,
+        var lastTemplateUpdateFrame: Int = -1
     )
 
     private var previousFrame: Mat? = null
@@ -217,6 +218,14 @@ class OpenCvMotionTrackingEngine(
                             .coerceIn(0f, 1f)
                         state.confidence = min(photometricConfidence, geometricConfidence)
                         state.lostFrames = 0
+                        // Slowly adapt the fallback patch only after a clean, repeatable
+                        // LK estimate. This handles gradual lighting/appearance changes
+                        // without letting a single weak frame rewrite the reference.
+                        if (state.confidence >= TEMPLATE_REFRESH_MIN_CONFIDENCE &&
+                            frameIndex - state.lastTemplateUpdateFrame >= TEMPLATE_REFRESH_INTERVAL_FRAMES
+                        ) {
+                            refreshTemplate(state, frame, frameIndex)
+                        }
                     } else {
                         state.status = MotionTrackStatus.LOST
                         state.confidence = 0f
@@ -402,6 +411,29 @@ class OpenCvMotionTrackingEngine(
         return true
     }
 
+    private fun refreshTemplate(state: PointState, frame: Mat, frameIndex: Int) {
+        val left = (state.x.roundToInt() - state.templateOffsetX.roundToInt())
+            .coerceIn(0, frame.cols() - state.template.cols())
+        val top = (state.y.roundToInt() - state.templateOffsetY.roundToInt())
+            .coerceIn(0, frame.rows() - state.template.rows())
+        val currentPatch = frame.submat(Rect(left, top, state.template.cols(), state.template.rows()))
+        try {
+            // A low blend factor makes the reference follow slow appearance changes
+            // while retaining most of the original texture used for reacquisition.
+            Core.addWeighted(
+                state.template,
+                1.0 - TEMPLATE_REFRESH_ALPHA,
+                currentPatch,
+                TEMPLATE_REFRESH_ALPHA,
+                0.0,
+                state.template
+            )
+            state.lastTemplateUpdateFrame = frameIndex
+        } finally {
+            currentPatch.release()
+        }
+    }
+
     private fun tryReacquire(state: PointState, frame: Mat): Boolean {
         if (state.template.empty() || state.template.cols() > frame.cols() || state.template.rows() > frame.rows()) {
             return false
@@ -422,6 +454,35 @@ class OpenCvMotionTrackingEngine(
             Imgproc.matchTemplate(searchRegion, state.template, scores, Imgproc.TM_CCOEFF_NORMED)
             val best = Core.minMaxLoc(scores)
             if (!best.maxVal.isFinite() || best.maxVal < MIN_REACQUIRE_SCORE) return false
+
+            // Reject ambiguous peaks (e.g. repeated windows, tiles, or fence patterns).
+            // Suppress a small neighborhood around the best match, then compare the
+            // strongest independent alternative before accepting a reacquisition.
+            val secondScores = scores.clone()
+            try {
+                val peakX = best.maxLoc.x.roundToInt().coerceIn(0, scores.cols() - 1)
+                val peakY = best.maxLoc.y.roundToInt().coerceIn(0, scores.rows() - 1)
+                val suppressRadius = maxOf(2, min(state.template.cols(), state.template.rows()) / 4)
+                val suppressLeft = (peakX - suppressRadius).coerceAtLeast(0)
+                val suppressTop = (peakY - suppressRadius).coerceAtLeast(0)
+                val suppressRight = (peakX + suppressRadius + 1).coerceAtMost(scores.cols())
+                val suppressBottom = (peakY + suppressRadius + 1).coerceAtMost(scores.rows())
+                val suppressed = secondScores.submat(
+                    Rect(suppressLeft, suppressTop, suppressRight - suppressLeft, suppressBottom - suppressTop)
+                )
+                try {
+                    suppressed.setTo(org.opencv.core.Scalar(-1.0))
+                } finally {
+                    suppressed.release()
+                }
+                val secondBest = Core.minMaxLoc(secondScores).maxVal
+                if (secondBest.isFinite() &&
+                    best.maxVal - secondBest < MIN_REACQUIRE_PEAK_MARGIN
+                ) return false
+            } finally {
+                secondScores.release()
+            }
+
             state.x = (left + best.maxLoc.x + state.templateOffsetX).toFloat()
             state.y = (top + best.maxLoc.y + state.templateOffsetY).toFloat()
             state.confidence = best.maxVal.toFloat().coerceIn(0f, 1f)
@@ -457,6 +518,10 @@ class OpenCvMotionTrackingEngine(
         const val REACQUIRE_RADIUS_STEP = 12
         const val MAX_REACQUIRE_RADIUS = 240
         const val MIN_REACQUIRE_SCORE = 0.82
+        const val MIN_REACQUIRE_PEAK_MARGIN = 0.035
+        const val TEMPLATE_REFRESH_MIN_CONFIDENCE = 0.65f
+        const val TEMPLATE_REFRESH_INTERVAL_FRAMES = 5
+        const val TEMPLATE_REFRESH_ALPHA = 0.08
         const val MAXIMUM_SIFT_FEATURES = 1800
         const val SIFT_RETRY_INTERVAL_FRAMES = 3
         const val SIFT_ROI_PADDING = 24
