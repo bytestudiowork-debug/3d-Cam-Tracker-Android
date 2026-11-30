@@ -277,6 +277,10 @@ class OpenCvMotionTrackingEngine(
         points.filter { it.status == MotionTrackStatus.LOST }.forEach { state ->
             if (tryReacquire(state, frame)) {
                 state.status = MotionTrackStatus.TRACKED
+                // Template matching can bridge a short occlusion, but its patch may
+                // have drifted. Force COLMAP to seed a fresh descriptor from this
+                // newly recovered location if the point is lost again.
+                if (useColmapRecovery) state.descriptor = null
             } else {
                 state.lostFrames += 1
                 state.confidence = 0f
