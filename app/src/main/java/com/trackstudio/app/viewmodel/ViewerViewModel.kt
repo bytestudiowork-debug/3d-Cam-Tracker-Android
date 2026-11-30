@@ -23,6 +23,10 @@ import com.trackstudio.app.tracking.TrackingAnchorSegment
 import com.trackstudio.app.tracking.TrackingAnchorContext
 import com.trackstudio.app.tracking.AnchorWorldPosition
 import com.trackstudio.app.tracking.OpenCvRuntime
+import com.trackstudio.app.tracking.PlanarPoint
+import com.trackstudio.app.tracking.PlanarSurface
+import com.trackstudio.app.tracking.PlanarTrackingEngine
+import com.trackstudio.app.tracking.PlanarTrackingMode
 import com.trackstudio.app.data.io.VideoPreviewDecoder
 import com.trackstudio.app.data.io.SequentialVideoFrameDecoder
 import com.trackstudio.app.data.io.VideoProxyGenerator
@@ -110,7 +114,11 @@ data class ViewerUiState(
     val motionStartFrame: Int = 0,
     val motionTrackingProgress: Float = 0f,
     val isMotionTracking: Boolean = false,
-    val motionTrackingError: String? = null
+    val motionTrackingError: String? = null,
+    val planarBoundariesByFrame: Map<Int, List<PlanarPoint>> = emptyMap(),
+    val isPlanarTracking: Boolean = false,
+    val planarTrackingProgress: Float = 0f,
+    val planarTrackingError: String? = null
 )
 
 class ViewerViewModel(
@@ -175,6 +183,7 @@ class ViewerViewModel(
     private var thumbnailJob: Job? = null
     private var trackingJob: Job? = null
     private var motionTrackingJob: Job? = null
+    private var planarTrackingJob: Job? = null
     @Volatile private var trackingResumeSignal = CompletableDeferred(Unit)
     private var thumbnailCount = 0
 
@@ -726,6 +735,127 @@ class ViewerViewModel(
         } finally { rgba.release() }
     }
 
+    fun startPlanarAutoTrack(surface: PlanarSurface, mode: PlanarTrackingMode) {
+        val initial = _uiState.value
+        if (initial.isPlanarTracking || initial.isMotionTracking || initial.isAutoTracking) return
+        val startFrame = initial.playback.currentFrame
+        val totalFrames = initial.playback.frameCount
+        if (startFrame >= totalFrames - 1) {
+            _uiState.update { it.copy(planarTrackingError = "Move to a frame before the end of the footage, then start Planar Tracking.") }
+            return
+        }
+        if (initial.currentBitmap == null) {
+            _uiState.update { it.copy(planarTrackingError = "Wait for the current frame to finish loading.") }
+            return
+        }
+        playbackController.pause()
+        planarTrackingJob?.cancel()
+        val videoUri = sourceVideoUri
+        val generation = sequenceGeneration
+        _uiState.update { state ->
+            state.copy(
+                isPlanarTracking = true,
+                planarTrackingProgress = 0f,
+                planarTrackingError = null,
+                planarBoundariesByFrame = state.planarBoundariesByFrame.filterKeys { it <= startFrame } +
+                    (startFrame to surface.boundary)
+            )
+        }
+        planarTrackingJob = viewModelScope.launch {
+            var decoder: SequentialVideoFrameDecoder? = null
+            var engine: PlanarTrackingEngine? = null
+            var previousPreview: Bitmap? = null
+            try {
+                check(OpenCvRuntime.ensureLoaded()) { "OpenCV could not be initialized on this device." }
+                engine = PlanarTrackingEngine(mode)
+                val firstBitmap = if (videoUri != null) {
+                    decoder = withContext(Dispatchers.IO) {
+                        SequentialVideoFrameDecoder(appContext, videoUri, sourceVideoRotation, sourceVideoTrackingScale)
+                    }
+                    var decoded: Bitmap? = null
+                    for (index in 0..startFrame) {
+                        decoded?.recycle()
+                        decoded = withContext(Dispatchers.IO) { decoder!!.nextFrame() }
+                            ?: error("Video ended before the selected Planar Tracking frame.")
+                    }
+                    decoded
+                } else {
+                    withContext(Dispatchers.IO) {
+                        decodeSampled(frameUris[startFrame], maxDecodeDimension, Bitmap.Config.ARGB_8888)
+                    }
+                } ?: error("Unable to decode the selected Planar Tracking frame.")
+                val firstGray = bitmapToGrayMat(firstBitmap)
+                try {
+                    engine.initialize(firstGray, surface, startFrame)
+                } finally {
+                    firstGray.release()
+                    firstBitmap.recycle()
+                }
+
+                for (frameIndex in startFrame + 1 until totalFrames) {
+                    currentCoroutineContext().ensureActive()
+                    if (generation != sequenceGeneration) {
+                        throw CancellationException("Footage changed while Planar Tracking was running.")
+                    }
+                    val bitmap = if (decoder != null) {
+                        withContext(Dispatchers.IO) { decoder!!.nextFrame() }
+                    } else {
+                        withContext(Dispatchers.IO) {
+                            decodeSampled(frameUris[frameIndex], maxDecodeDimension, Bitmap.Config.ARGB_8888)
+                        }
+                    } ?: error("Unable to decode frame ${frameIndex + 1}.")
+                    val gray = bitmapToGrayMat(bitmap)
+                    try {
+                        val result = engine.trackNext(gray, frameIndex)
+                        val oldPreview = previousPreview
+                        previousPreview = bitmap
+                        _uiState.update { state ->
+                            state.copy(
+                                playback = state.playback.copy(currentFrame = frameIndex),
+                                currentBitmap = bitmap,
+                                isLoadingFrame = false,
+                                planarBoundariesByFrame = state.planarBoundariesByFrame +
+                                    (frameIndex to result.boundary),
+                                planarTrackingProgress = (frameIndex - startFrame).toFloat() /
+                                    (totalFrames - startFrame - 1).coerceAtLeast(1)
+                            )
+                        }
+                        delay(24)
+                        if (oldPreview != null && oldPreview !== bitmap && !oldPreview.isRecycled) oldPreview.recycle()
+                        if (!result.tracked) {
+                            _uiState.update { it.copy(planarTrackingError = "Tracking confidence dropped at frame ${frameIndex + 1}; showing the last reliable surface position.") }
+                        }
+                    } catch (failure: Throwable) {
+                        if (previousPreview !== bitmap && !bitmap.isRecycled) bitmap.recycle()
+                        throw failure
+                    } finally {
+                        gray.release()
+                    }
+                }
+                _uiState.update { it.copy(isPlanarTracking = false, planarTrackingProgress = 1f) }
+            } catch (cancelled: CancellationException) {
+                _uiState.update { it.copy(isPlanarTracking = false) }
+                throw cancelled
+            } catch (failure: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        isPlanarTracking = false,
+                        planarTrackingError = failure.message ?: "Planar Tracking failed."
+                    )
+                }
+            } finally {
+                engine?.close()
+                decoder?.close()
+                planarTrackingJob = null
+            }
+        }
+    }
+
+    fun cancelPlanarAutoTrack() {
+        planarTrackingJob?.cancel()
+        _uiState.update { it.copy(isPlanarTracking = false) }
+    }
+
     fun startAutoTrack() {
         if (_uiState.value.isAutoTracking) return
         trackingResumeSignal = CompletableDeferred(Unit)
@@ -1259,6 +1389,7 @@ class ViewerViewModel(
         requestJob?.cancel()
         thumbnailJob?.cancel()
         motionTrackingJob?.cancel()
+        planarTrackingJob?.cancel()
         playbackController.release()
         inFlight.values.forEach { it.cancel() }
         inFlight.clear()
