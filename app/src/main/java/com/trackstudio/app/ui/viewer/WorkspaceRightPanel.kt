@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -148,6 +149,7 @@ fun WorkspaceRightPanel(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                         )
                     }
+                    Text("Range: ${currentFrame + 1} – ${motionTrackEndFrame + 1}", color = TextSecondary, fontSize = 9.sp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("OpenCV + COLMAP recovery", color = TextSecondary, fontSize = 10.sp, modifier = Modifier.weight(1f))
                         Switch(checked = useColmapRecovery, onCheckedChange = onColmapRecoveryChanged,
