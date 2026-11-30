@@ -125,6 +125,9 @@ class OpenCvMotionTrackingEngine(
             val nextPoints = MatOfPoint2f()
             val status = MatOfByte()
             val errors = MatOfFloat()
+            val backwardInput = MatOfPoint2f()
+            val backwardOutput = MatOfPoint2f()
+            val backwardStatus = MatOfByte()
             try {
                 Video.calcOpticalFlowPyrLK(
                     previous,
@@ -142,20 +145,76 @@ class OpenCvMotionTrackingEngine(
                 val locations = nextPoints.toArray()
                 val valid = status.toArray()
                 val patchErrors = errors.toArray()
+                val previousLocations = previousPoints.toArray()
+                val candidateIndices = ArrayList<Int>(activePoints.size)
+                val candidateLocations = ArrayList<Point>(activePoints.size)
+                activePoints.forEachIndexed { index, _ ->
+                    val location = locations.getOrNull(index)
+                    val error = patchErrors.getOrNull(index)
+                    val forwardValid = valid.getOrNull(index)?.toInt() == 1 &&
+                        location != null && error != null && error.isFinite() &&
+                        error <= maximumPatchError &&
+                        location.x.isFinite() && location.y.isFinite() &&
+                        location.x >= 0.0 && location.y >= 0.0 &&
+                        location.x < frame.cols().toDouble() &&
+                        location.y < frame.rows().toDouble()
+                    if (forwardValid) {
+                        candidateIndices += index
+                        candidateLocations += location!!
+                    }
+                }
+
+                // A forward LK estimate is accepted only if tracking it back to the
+                // previous frame returns close to the original selected position.
+                if (candidateLocations.isNotEmpty()) {
+                    backwardInput.fromArray(*candidateLocations.toTypedArray())
+                    Video.calcOpticalFlowPyrLK(
+                        frame,
+                        previous,
+                        backwardInput,
+                        backwardOutput,
+                        backwardStatus,
+                        MatOfFloat(),
+                        Size(windowSize.toDouble(), windowSize.toDouble()),
+                        pyramidLevels,
+                        TermCriteria(TermCriteria.COUNT or TermCriteria.EPS, 30, 0.01),
+                        0,
+                        1e-4
+                    )
+                }
+                val returnedLocations = backwardOutput.toArray()
+                val returnedStatus = backwardStatus.toArray()
+                val backwardByOriginalIndex = HashMap<Int, Point>()
+                candidateIndices.forEachIndexed { candidateIndex, originalIndex ->
+                    val returned = returnedLocations.getOrNull(candidateIndex)
+                    if (returnedStatus.getOrNull(candidateIndex)?.toInt() == 1 &&
+                        returned != null && returned.x.isFinite() && returned.y.isFinite()
+                    ) {
+                        backwardByOriginalIndex[originalIndex] = returned
+                    }
+                }
+
                 activePoints.forEachIndexed { index, state ->
                     val location = locations.getOrNull(index)
                     val error = patchErrors.getOrNull(index)
-                    val isValid = valid.getOrNull(index)?.toInt() == 1 &&
-                        location != null &&
-                        error != null && error.isFinite() && error <= maximumPatchError &&
-                        location.x.isFinite() && location.y.isFinite() &&
-                        location.x >= 0.0 && location.y >= 0.0 &&
-                        location.x < frame.cols().toDouble() && location.y < frame.rows().toDouble()
-
+                    val original = previousLocations.getOrNull(index)
+                    val returned = backwardByOriginalIndex[index]
+                    val roundTripError = if (returned != null && original != null) {
+                        kotlin.math.hypot(returned.x - original.x, returned.y - original.y)
+                    } else Double.POSITIVE_INFINITY
+                    val isValid = location != null && error != null &&
+                        error.isFinite() && error <= maximumPatchError &&
+                        roundTripError.isFinite() &&
+                        roundTripError <= MAX_FORWARD_BACKWARD_ERROR_PX
                     if (isValid) {
                         state.x = location!!.x.toFloat()
                         state.y = location.y.toFloat()
-                        state.confidence = (1f - error!! / maximumPatchError).coerceIn(0f, 1f)
+                        val photometricConfidence =
+                            (1f - error!! / maximumPatchError).coerceIn(0f, 1f)
+                        val geometricConfidence = (1f -
+                            (roundTripError / MAX_FORWARD_BACKWARD_ERROR_PX).toFloat())
+                            .coerceIn(0f, 1f)
+                        state.confidence = min(photometricConfidence, geometricConfidence)
                         state.lostFrames = 0
                     } else {
                         state.status = MotionTrackStatus.LOST
@@ -168,6 +227,9 @@ class OpenCvMotionTrackingEngine(
                 nextPoints.release()
                 status.release()
                 errors.release()
+                backwardInput.release()
+                backwardOutput.release()
+                backwardStatus.release()
             }
         }
 
@@ -384,6 +446,7 @@ class OpenCvMotionTrackingEngine(
         const val DEFAULT_WINDOW_SIZE = 21
         const val DEFAULT_PYRAMID_LEVELS = 3
         const val DEFAULT_MAXIMUM_PATCH_ERROR = 45f
+        const val MAX_FORWARD_BACKWARD_ERROR_PX = 1.5
         const val TEMPLATE_SIZE = 15
         const val REACQUIRE_RADIUS_STEP = 12
         const val MAX_REACQUIRE_RADIUS = 240
