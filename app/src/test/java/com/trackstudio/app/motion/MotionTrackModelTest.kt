@@ -69,7 +69,7 @@ class MotionTrackModelTest {
         val seed = MotionTrackObservation("a", 0, 10f, 10f, 1f, MotionTrackStatus.TRACKED)
         val restarted = MotionTrackHistory.beginRetrack(history, setOf("a"), 0, listOf(seed), 2)
 
-        assertEquals(listOf(seed, history[0]!!.last()), restarted[0])
+        assertEquals(history[0]!!.filterNot { it.pointId == "a" } + seed, restarted[0])
         assertEquals(history[1]!!.filterNot { it.pointId == "a" }, restarted[1])
         assertEquals(history[2]!!.filterNot { it.pointId == "a" }, restarted[2])
         assertEquals(history[3], restarted[3])
