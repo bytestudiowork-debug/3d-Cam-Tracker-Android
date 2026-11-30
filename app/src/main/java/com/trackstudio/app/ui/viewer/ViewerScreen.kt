@@ -61,6 +61,9 @@ import com.trackstudio.app.ui.theme.ViewerBackground
 import com.trackstudio.app.tracking.TrackingAnchorSegment
 import com.trackstudio.app.tracking.CameraTrackingProgress
 import com.trackstudio.app.tracking.ReconstructionMode
+import com.trackstudio.app.tracking.PlanarPoint
+import com.trackstudio.app.tracking.PlanarSurface
+import com.trackstudio.app.tracking.PlanarTrackingMode
 import com.trackstudio.app.viewmodel.ViewerViewModel
 
 @Composable
@@ -142,9 +145,49 @@ fun ViewerScreen(
     var showReconstructionViewport by remember { mutableStateOf(false) }
     var selectedTrackingMode by remember { mutableStateOf("3D Cam Track") }
     var selectedMotionPointId by remember { mutableStateOf<String?>(null) }
+    var planarSelectionTool by remember { mutableStateOf("Rectangle") }
+    var planarFeatureMode by remember { mutableStateOf("OpenCV") }
+    var planarDraftPoints by remember { mutableStateOf(emptyList<PlanarPoint>()) }
+    var planarSurface by remember { mutableStateOf<PlanarSurface?>(null) }
     LaunchedEffect(state.motionPoints, selectedMotionPointId) {
         if (selectedMotionPointId != null && state.motionPoints.none { it.id == selectedMotionPointId }) {
             selectedMotionPointId = null
+        }
+    }
+    fun addPlanarSelectionPoint(viewerX: Float, viewerY: Float) {
+        val bitmap = state.currentBitmap ?: return
+        val trackingWidth = if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1) else bitmap.width
+        val trackingHeight = if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1) else bitmap.height
+        val point = PlanarPoint(
+            viewerX.toDouble() * trackingWidth / bitmap.width,
+            viewerY.toDouble() * trackingHeight / bitmap.height
+        )
+        if (planarSelectionTool == "Rectangle") {
+            if (planarDraftPoints.isEmpty()) {
+                planarDraftPoints = listOf(point)
+                planarSurface = null
+            } else {
+                val first = planarDraftPoints.first()
+                val left = minOf(first.x, point.x)
+                val right = maxOf(first.x, point.x)
+                val top = minOf(first.y, point.y)
+                val bottom = maxOf(first.y, point.y)
+                runCatching { PlanarSurface.rectangle(left, top, right, bottom) }
+                    .onSuccess { planarSurface = it; planarDraftPoints = it.boundary }
+                    .onFailure { planarSurface = null }
+            }
+        } else {
+            planarDraftPoints = planarDraftPoints + point
+            planarSurface = runCatching { PlanarSurface(planarDraftPoints) }.getOrNull()
+        }
+    }
+    fun clearPlanarSelection() {
+        planarDraftPoints = emptyList()
+        planarSurface = null
+    }
+    fun finishPlanarPolygon() {
+        if (planarSelectionTool == "Polygon" && planarDraftPoints.size >= 3) {
+            planarSurface = runCatching { PlanarSurface(planarDraftPoints) }.getOrNull()
         }
     }
     val currentMotionObservations = state.motionObservationsByFrame[state.playback.currentFrame].orEmpty().ifEmpty {
@@ -228,16 +271,18 @@ fun ViewerScreen(
                                 }
                             },
                             onImageCoordinateTap = if (selectedTrackingMode == "Motion Tracking") viewModel::addMotionPoint else null,
-                            allowPointEditing = !(state.isMotionTracking || state.isAutoTracking),
+                            onPlanarCoordinateTap = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking) ::addPlanarSelectionPoint else null,
+                            planarBoundary = state.planarBoundariesByFrame[state.playback.currentFrame] ?: planarSurface?.boundary ?: planarDraftPoints,
+                            allowPointEditing = selectedTrackingMode == "Motion Tracking" && !(state.isMotionTracking || state.isAutoTracking || state.isPlanarTracking),
                             // Video observations are measured in the smaller tracking
                             // proxy and projected onto the clearer viewer proxy.
-                            trackingCoordinateWidth = if (selectedTrackingMode == "Motion Tracking" && videoUri != null) {
+                            trackingCoordinateWidth = if ((selectedTrackingMode == "Motion Tracking" || selectedTrackingMode == "Planar Tracker") && videoUri != null) {
                                 (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1)
                             } else if (state.reconstructionMode == ReconstructionMode.GLOBAL) {
                                 if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1)
                                 else (state.currentBitmap?.width ?: sourceWidth)
                             } else 0,
-                            trackingCoordinateHeight = if (selectedTrackingMode == "Motion Tracking" && videoUri != null) {
+                            trackingCoordinateHeight = if ((selectedTrackingMode == "Motion Tracking" || selectedTrackingMode == "Planar Tracker") && videoUri != null) {
                                 (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1)
                             } else if (state.reconstructionMode == ReconstructionMode.GLOBAL) {
                                 if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1)
@@ -286,10 +331,10 @@ fun ViewerScreen(
                             projectName = projectName,
                             fps = state.playback.fps,
                             frameCount = state.playback.frameCount,
-                            isAutoTracking = state.isAutoTracking || state.isMotionTracking,
+                            isAutoTracking = state.isAutoTracking || state.isMotionTracking || state.isPlanarTracking,
                             isTrackingPaused = state.isTrackingPaused,
                             trackingProgress = activeTrackingProgress,
-                            trackingError = if (selectedTrackingMode == "Motion Tracking") state.motionTrackingError else state.trackingError,
+                            trackingError = when (selectedTrackingMode) { "Motion Tracking" -> state.motionTrackingError; "Planar Tracker" -> state.planarTrackingError; else -> state.trackingError },
                             trackingSummary = state.trackingSummary,
                             hasCameraSolve = state.cameraSolveAvailable,
                             trackingExportMessage = state.trackingExportMessage,
@@ -300,6 +345,7 @@ fun ViewerScreen(
                                     endFrameInclusive = motionTrackEndFrame
                                 )
                                 "3D Cam Track" -> viewModel.startAutoTrack()
+                                "Planar Tracker" -> planarSurface?.let { surface -> viewModel.startPlanarAutoTrack(surface, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV) }
                             } },
                             selectedTrackingMode = selectedTrackingMode,
                             onTrackingModeSelected = { selectedTrackingMode = it },
@@ -310,7 +356,14 @@ fun ViewerScreen(
                             useColmapRecovery = colmapRecoveryEnabled,
                             onColmapRecoveryChanged = { colmapRecoveryEnabled = it },
                             onClearMotionPoints = viewModel::clearMotionPoints,
-                            onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack() },
+                            planarSelectionTool = planarSelectionTool,
+                            onPlanarSelectionToolChanged = { planarSelectionTool = it; clearPlanarSelection() },
+                            planarFeatureMode = planarFeatureMode,
+                            onPlanarFeatureModeChanged = { planarFeatureMode = it },
+                            planarPointCount = planarSurface?.boundary?.size ?: planarDraftPoints.size,
+                            onPlanarFinishPolygon = ::finishPlanarPolygon,
+                            onPlanarClearSurface = ::clearPlanarSelection,
+                            onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack(); viewModel.cancelPlanarAutoTrack() },
                             onToggleTrackingPause = { if (state.isTrackingPaused) viewModel.resumeAutoTrack() else viewModel.pauseAutoTrack() },
                             onOpen3DTest = { activeToolPopup = "Anchor" },
                             onOpenTrackerTools = { activeToolPopup = "Tracker Tools" },
@@ -350,6 +403,7 @@ fun ViewerScreen(
                                 endFrameInclusive = motionTrackEndFrame
                             )
                             "3D Cam Track" -> viewModel.startAutoTrack()
+                            "Planar Tracker" -> planarSurface?.let { surface -> viewModel.startPlanarAutoTrack(surface, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV) }
                         } },
                         selectedTrackingMode = selectedTrackingMode,
                         onTrackingModeSelected = { selectedTrackingMode = it },

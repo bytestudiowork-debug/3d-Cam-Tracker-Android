@@ -25,7 +25,7 @@ data class PlanarPoint(val x: Double, val y: Double)
 
 data class PlanarSurface(val boundary: List<PlanarPoint>) {
     init {
-        require(boundary.size >= 4) { "A planar surface needs at least four boundary points." }
+        require(boundary.size >= 3) { "A planar surface needs at least four boundary points." }
         require(boundary.all { it.x.isFinite() && it.y.isFinite() }) {
             "Surface coordinates must be finite."
         }
