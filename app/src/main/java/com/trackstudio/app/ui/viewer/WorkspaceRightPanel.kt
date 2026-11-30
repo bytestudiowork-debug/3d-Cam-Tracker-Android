@@ -100,13 +100,6 @@ fun WorkspaceRightPanel(
     useColmapRecovery: Boolean,
     onColmapRecoveryChanged: (Boolean) -> Unit,
     onClearMotionPoints: () -> Unit,
-    planarSelectionTool: String,
-    onPlanarSelectionToolChanged: (String) -> Unit,
-    planarFeatureMode: String,
-    onPlanarFeatureModeChanged: (String) -> Unit,
-    planarPointCount: Int,
-    onPlanarFinishPolygon: () -> Unit,
-    onPlanarClearSurface: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember(projectName) { mutableStateOf("Tracking") }
@@ -129,49 +122,6 @@ fun WorkspaceRightPanel(
                         ) {
                             Text(mode, color = if (selected) AccentPrimary else TextSecondary, fontSize = 10.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
                         }
-                    }
-                }
-                if (selectedTrackingMode == "Planar Tracker") {
-                    Text("SURFACE SELECTION", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("Rectangle", "Polygon").forEach { tool ->
-                            val selected = planarSelectionTool == tool
-                            Box(
-                                Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
-                                    .background(if (selected) AccentPrimary.copy(alpha = 0.18f) else PanelSurfaceRaised)
-                                    .clickable { onPlanarSelectionToolChanged(tool) }
-                                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(tool, color = if (selected) AccentPrimary else TextSecondary, fontSize = 10.sp)
-                            }
-                        }
-                    }
-                    Text(
-                        if (planarSelectionTool == "Rectangle") "Tap two opposite corners on the footage."
-                        else "Tap at least three corners, then finish the polygon.",
-                        color = TextSecondary, fontSize = 9.sp
-                    )
-                    Text("Selected boundary points: $planarPointCount", color = TextSecondary, fontSize = 9.sp)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("OpenCV", "OpenCV + COLMAP SIFT").forEach { engine ->
-                            val selected = planarFeatureMode == engine
-                            Box(
-                                Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
-                                    .background(if (selected) AccentPrimary.copy(alpha = 0.18f) else PanelSurfaceRaised)
-                                    .clickable { onPlanarFeatureModeChanged(engine) }
-                                    .padding(horizontal = 7.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(engine, color = if (selected) AccentPrimary else TextSecondary, fontSize = 9.sp)
-                            }
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Finish polygon", color = AccentPrimary, fontSize = 9.sp,
-                            modifier = Modifier.clickable(onClick = onPlanarFinishPolygon).padding(4.dp))
-                        Text("Clear surface", color = AccentError, fontSize = 9.sp,
-                            modifier = Modifier.clickable(onClick = onPlanarClearSurface).padding(4.dp))
                     }
                 }
                 if (selectedTrackingMode == "Motion Tracking") {

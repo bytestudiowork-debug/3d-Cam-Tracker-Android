@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import com.trackstudio.app.tracking.CameraFeatureObservation
 import com.trackstudio.app.tracking.TrackingAnchorSegment
-import com.trackstudio.app.tracking.PlanarPoint
 import com.trackstudio.app.motion.model.MotionTrackObservation
 import com.trackstudio.app.motion.model.MotionTrackStatus
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -92,8 +91,6 @@ fun ViewerCanvas(
     onZoomChanged: ((Float) -> Unit)? = null,
     onImageCoordinateTap: ((x: Float, y: Float) -> Unit)? = null,
     allowPointEditing: Boolean = true,
-    planarBoundary: List<PlanarPoint> = emptyList(),
-    onPlanarCoordinateTap: ((Float, Float) -> Unit)? = null,
     backgroundColor: Color = PanelSurface,
     showZoomLabel: Boolean = true
 ) {
@@ -261,7 +258,7 @@ fun ViewerCanvas(
                     }
                 }
             }
-            .pointerInput(bitmap, containerSize, transform, onImageCoordinateTap, onPlanarCoordinateTap, motionObservations) {
+            .pointerInput(bitmap, containerSize, transform, onImageCoordinateTap, motionObservations) {
                 detectTapGestures(
                     onDoubleTap = { position ->
                         if (bitmap == null) return@detectTapGestures
@@ -297,11 +294,7 @@ fun ViewerCanvas(
                         onZoomChanged?.invoke(transform.zoom)
                     },
                     onTap = { position ->
-                        if (onPlanarCoordinateTap != null && bitmap != null) {
-                            screenToImageCoordinates(position, bitmap, containerSize, transform)?.let { imagePosition ->
-                                onPlanarCoordinateTap(imagePosition.x, imagePosition.y)
-                            }
-                        } else if (allowPointEditing && bitmap != null) {
+                        if (allowPointEditing && bitmap != null) {
                             val pointId = findMotionPointAt(
                                 position, bitmap, containerSize, transform,
                                 motionObservations, trackingCoordinateWidth,
@@ -360,7 +353,7 @@ fun ViewerCanvas(
                 }
             }
 
-            if (trackingPoints.isNotEmpty() || anchorSegments.isNotEmpty() || motionObservations.isNotEmpty() || planarBoundary.isNotEmpty()) {
+            if (trackingPoints.isNotEmpty() || anchorSegments.isNotEmpty() || motionObservations.isNotEmpty()) {
                 // Compact 3DEqualizer-inspired track reticle: fine arms, a
                 // clear center gap and a tiny center target. Keep dimensions in
                 // screen-independent dp so markers stay unobtrusive on phones.
@@ -386,17 +379,6 @@ fun ViewerCanvas(
                     val imageTop = (size.height - bitmap.height * fitScale) * 0.5f
                     val coordinateScaleX = if (trackingCoordinateWidth > 0) bitmap.width.toFloat() / trackingCoordinateWidth else 1f
                     val coordinateScaleY = if (trackingCoordinateHeight > 0) bitmap.height.toFloat() / trackingCoordinateHeight else 1f
-                    if (planarBoundary.isNotEmpty()) {
-                        val path = Path()
-                        planarBoundary.forEachIndexed { index, point ->
-                            val x = imageLeft + point.x.toFloat() * coordinateScaleX * fitScale
-                            val y = imageTop + point.y.toFloat() * coordinateScaleY * fitScale
-                            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                            drawCircle(Color(0xFFFFC857), 4.dp.toPx(), Offset(x, y))
-                        }
-                        if (planarBoundary.size >= 3) path.close()
-                        drawPath(path, Color(0xFFFFC857), style = Stroke(width = 2.dp.toPx()))
-                    }
                     anchorSegments.forEach { segment ->
                         val startPoint = Offset(
                             imageLeft + segment.startX * coordinateScaleX * fitScale,

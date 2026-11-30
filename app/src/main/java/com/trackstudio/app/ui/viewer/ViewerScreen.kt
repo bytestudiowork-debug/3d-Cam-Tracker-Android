@@ -202,6 +202,10 @@ fun ViewerScreen(
     val activeTrackingProgress = if (state.isMotionTracking) CameraTrackingProgress(
         motionProgressFrames, state.playback.frameCount, "Motion tracking",
         state.motionTrackingProgress, motionProgressFrames, state.playback.frameCount
+    ) else if (state.isPlanarTracking) CameraTrackingProgress(
+        (state.planarTrackingProgress * state.playback.frameCount).toInt(), state.playback.frameCount,
+        "Planar tracking", state.planarTrackingProgress,
+        (state.planarTrackingProgress * state.playback.frameCount).toInt(), state.playback.frameCount
     ) else state.trackingProgress
 
     BoxWithConstraints(
@@ -389,10 +393,10 @@ fun ViewerScreen(
                         projectName = projectName,
                         fps = state.playback.fps,
                         frameCount = state.playback.frameCount,
-                        isAutoTracking = state.isAutoTracking || state.isMotionTracking,
+                        isAutoTracking = state.isAutoTracking || state.isMotionTracking || state.isPlanarTracking,
                         isTrackingPaused = state.isTrackingPaused,
                         trackingProgress = activeTrackingProgress,
-                        trackingError = if (selectedTrackingMode == "Motion Tracking") state.motionTrackingError else state.trackingError,
+                        trackingError = when (selectedTrackingMode) { "Motion Tracking" -> state.motionTrackingError; "Planar Tracker" -> state.planarTrackingError; else -> state.trackingError },
                         trackingSummary = state.trackingSummary,
                         hasCameraSolve = state.cameraSolveAvailable,
                         trackingExportMessage = state.trackingExportMessage,
@@ -414,7 +418,14 @@ fun ViewerScreen(
                         useColmapRecovery = colmapRecoveryEnabled,
                         onColmapRecoveryChanged = { colmapRecoveryEnabled = it },
                         onClearMotionPoints = viewModel::clearMotionPoints,
-                        onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack() },
+                        planarSelectionTool = planarSelectionTool,
+                        onPlanarSelectionToolChanged = { planarSelectionTool = it; clearPlanarSelection() },
+                        planarFeatureMode = planarFeatureMode,
+                        onPlanarFeatureModeChanged = { planarFeatureMode = it },
+                        planarPointCount = planarSurface?.boundary?.size ?: planarDraftPoints.size,
+                        onPlanarFinishPolygon = ::finishPlanarPolygon,
+                        onPlanarClearSurface = ::clearPlanarSelection,
+                        onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack(); viewModel.cancelPlanarAutoTrack() },
                         onToggleTrackingPause = { if (state.isTrackingPaused) viewModel.resumeAutoTrack() else viewModel.pauseAutoTrack() },
                         onOpen3DTest = { activeToolPopup = "Anchor" },
                         onOpenTrackerTools = { activeToolPopup = "Tracker Tools" },
