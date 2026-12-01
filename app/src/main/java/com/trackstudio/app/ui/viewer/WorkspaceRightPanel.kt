@@ -125,7 +125,7 @@ fun WorkspaceRightPanel(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     listOf(
-                        "3D Cam Track" to "AUTO TRACK",
+                        "3D Cam Track" to "CAN TRACK",
                         "Motion Tracking" to "MOTION",
                         "Planar Tracker" to "PLANAR TRACK"
                     ).forEach { (mode, label) ->
