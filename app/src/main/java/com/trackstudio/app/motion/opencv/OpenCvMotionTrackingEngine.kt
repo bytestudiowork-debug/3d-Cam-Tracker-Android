@@ -58,7 +58,9 @@ class OpenCvMotionTrackingEngine(
         var lastTemplateUpdateFrame: Int = -1,
         var velocityX: Float = 0f,
         var velocityY: Float = 0f,
-        var circleAnchors: List<CircleFeatureAnchor> = emptyList()
+        var circleAnchors: List<CircleFeatureAnchor> = emptyList(),
+        var circleAnchorCenterX: Float = 0f,
+        var circleAnchorCenterY: Float = 0f
     )
 
     private var previousFrame: Mat? = null
@@ -135,6 +137,8 @@ class OpenCvMotionTrackingEngine(
                         nearestFeature(seedFeatures, feature.x.toFloat(), feature.y.toFloat(), CIRCLE_SIFT_SEED_RADIUS)
                             ?.let { CircleFeatureAnchor(it.x, it.y, it.descriptor.copyOf()) }
                     }.distinctBy { it.x.roundToInt().toString() + ":" + it.y.roundToInt() }
+                    state.circleAnchorCenterX = state.x
+                    state.circleAnchorCenterY = state.y
                 }
             }
         }
@@ -568,7 +572,7 @@ class OpenCvMotionTrackingEngine(
                 val dx = candidate.x - anchor.x
                 val dy = candidate.y - anchor.y
                 val maxDisplacement = (state.searchRadiusPx * 0.9f).coerceAtLeast(12f)
-                if (kotlin.math.hypot(dx, dy) <= maxDisplacement) {
+                if (kotlin.math.hypot(dx.toDouble(), dy.toDouble()) <= maxDisplacement) {
                     matched += anchor to candidate
                 }
             }
@@ -577,14 +581,16 @@ class OpenCvMotionTrackingEngine(
 
         val moveX = median(matched.map { it.second.x - it.first.x })
         val moveY = median(matched.map { it.second.y - it.first.y })
-        val nextX = state.x + moveX
-        val nextY = state.y + moveY
+        val nextX = state.circleAnchorCenterX + moveX
+        val nextY = state.circleAnchorCenterY + moveY
         if (nextX < 0f || nextY < 0f || nextX >= frame.cols() || nextY >= frame.rows()) return false
 
         state.x = nextX
         state.y = nextY
         state.velocityX = state.velocityX * VELOCITY_SMOOTHING + moveX * (1f - VELOCITY_SMOOTHING)
         state.velocityY = state.velocityY * VELOCITY_SMOOTHING + moveY * (1f - VELOCITY_SMOOTHING)
+        state.circleAnchorCenterX = nextX
+        state.circleAnchorCenterY = nextY
         state.circleAnchors = matched.map { (_, candidate) ->
             CircleFeatureAnchor(candidate.x, candidate.y, candidate.descriptor.copyOf())
         }
