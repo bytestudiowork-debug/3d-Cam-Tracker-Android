@@ -354,5 +354,9 @@ class PlanarTrackingEngine(
         private const val MINIMUM_INLIER_RATIO = 0.25
         private const val RANSAC_MAX_ITERATIONS = 2000
         private const val RANSAC_CONFIDENCE = 0.995
+        private const val MAXIMUM_SIFT_FEATURES = 1000
+        private const val MINIMUM_SIFT_ROI_DIMENSION = 16
+        private const val MIN_AREA_SCALE = 0.20
+        private const val MAX_AREA_SCALE = 5.0
     }
 }
