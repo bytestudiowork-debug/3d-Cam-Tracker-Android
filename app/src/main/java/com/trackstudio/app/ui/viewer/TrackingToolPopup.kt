@@ -100,6 +100,8 @@ internal fun TrackingToolPopup(
     markerSizeDp: Float,
     markerOutline: Boolean,
     markerOpacity: Float,
+    popupTransparency: Float,
+    onPopupTransparencyChanged: (Boolean) -> Unit,
     motionPinRotationDegrees: Float,
     onMotionPinRotationChanged: (Float) -> Unit,
     onMarkerColorChanged: (Int) -> Unit,
@@ -123,10 +125,10 @@ internal fun TrackingToolPopup(
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
                 .fillMaxWidth(0.88f)
                 .clip(RoundedCornerShape(14.dp))
-                .background(PanelBackground)
+                .background(PanelBackground.copy(alpha = 1f - popupTransparency.coerceIn(0f, 0.85f)))
         ) {
             Row(
-                Modifier.fillMaxWidth().height(52.dp).background(PanelSurfaceRaised)
+                Modifier.fillMaxWidth().height(52.dp).background(PanelSurfaceRaised.copy(alpha = 1f - popupTransparency.coerceIn(0f, 0.85f)))
                     .pointerInput(title) {
                         detectDragGestures { change, amount ->
                             change.consume()
