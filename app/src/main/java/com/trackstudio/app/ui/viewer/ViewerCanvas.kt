@@ -237,8 +237,8 @@ fun ViewerCanvas(
                                 val imagePosition = screenToImageCoordinates(position, image, containerSize, transform)
                                 magnifierImagePosition = imagePosition
                                 imagePosition?.let {
-                                    val x = if (trackingCoordinateWidth > 0) it.x * trackingCoordinateWidth / bitmap.width.toFloat() else it.x
-                                    val y = if (trackingCoordinateHeight > 0) it.y * trackingCoordinateHeight / bitmap.height.toFloat() else it.y
+                                    val x = if (trackingCoordinateWidth > 0) it.x * trackingCoordinateWidth / image.width.toFloat() else it.x
+                                    val y = if (trackingCoordinateHeight > 0) it.y * trackingCoordinateHeight / image.height.toFloat() else it.y
                                     currentOnMotionPointMoved?.invoke(pointId, x, y)
                                 }
                             }
