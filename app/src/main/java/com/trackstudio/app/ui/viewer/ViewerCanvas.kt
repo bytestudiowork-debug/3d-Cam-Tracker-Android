@@ -221,7 +221,7 @@ fun ViewerCanvas(
                     }
                 }
             }
-            .pointerInput(containerSize, trackingCoordinateWidth, trackingCoordinateHeight, allowPointEditing) {
+            .pointerInput(bitmap, containerSize, transform, trackingCoordinateWidth, trackingCoordinateHeight, allowPointEditing) {
                 if (allowPointEditing) awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val image = currentBitmap
@@ -257,6 +257,21 @@ fun ViewerCanvas(
                                 }
                             } finally { magnifierImagePosition = null }
                         }
+                    } else if (currentOnImageCoordinateTap != null && image != null) {
+                        // Keep the placement loupe active for the full press. The tap detector
+                        // below remains responsible for committing exactly one new point.
+                        fun updateLoupe(position: Offset) {
+                            magnifierImagePosition = screenToImageCoordinates(position, image, containerSize, transform)
+                        }
+                        try {
+                            updateLoupe(down.position)
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!pointer.pressed) break
+                                updateLoupe(pointer.position)
+                            }
+                        } finally { magnifierImagePosition = null }
                     }
                 }
             }
