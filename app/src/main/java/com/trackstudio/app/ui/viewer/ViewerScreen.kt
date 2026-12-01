@@ -191,7 +191,9 @@ fun ViewerScreen(
     }
     fun movePlanarSelectionPoint(index: Int, x: Float, y: Float) {
         val bitmap = state.currentBitmap ?: return
-        val points = planarDraftPoints
+        // If a tracked surface is being adjusted on a later frame, use the visible
+        // frame's boundary as the new reference instead of the old first-frame polygon.
+        val points = state.planarBoundariesByFrame[state.playback.currentFrame] ?: planarDraftPoints
         if (index !in points.indices) return
         val trackingWidth = if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1) else bitmap.width
         val trackingHeight = if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1) else bitmap.height
