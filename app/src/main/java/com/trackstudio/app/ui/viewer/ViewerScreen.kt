@@ -189,6 +189,21 @@ fun ViewerScreen(
         planarSurface = null
         viewModel.clearPlanarSurface()
     }
+    fun movePlanarSelectionPoint(index: Int, x: Float, y: Float) {
+        val bitmap = state.currentBitmap ?: return
+        val points = planarDraftPoints
+        if (index !in points.indices) return
+        val trackingWidth = if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1) else bitmap.width
+        val trackingHeight = if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1) else bitmap.height
+        val updated = points.toMutableList()
+        updated[index] = PlanarPoint(
+            x.toDouble().coerceIn(0.0, (trackingWidth - 1).toDouble()),
+            y.toDouble().coerceIn(0.0, (trackingHeight - 1).toDouble())
+        )
+        planarDraftPoints = updated
+        planarSurface = runCatching { PlanarSurface(updated) }.getOrNull()
+        viewModel.clearPlanarSurface()
+    }
     fun finishPlanarPolygon() {
         if (planarSelectionTool == "Polygon" && planarDraftPoints.size >= 3) {
             planarSurface = runCatching { PlanarSurface(planarDraftPoints) }.getOrNull()
@@ -287,6 +302,7 @@ fun ViewerScreen(
                             },
                             onImageCoordinateTap = if (selectedTrackingMode == "Motion Tracking") { x, y -> viewModel.addMotionPoint(x, y, motionSearchMode, motionSearchRadiusPx) } else null,
                             onPlanarCoordinateTap = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking) ::addPlanarSelectionPoint else null,
+                            onPlanarPointMoved = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking) { index, x, y -> movePlanarSelectionPoint(index, x, y) } else null,
                             planarBoundary = state.planarBoundariesByFrame[state.playback.currentFrame] ?: planarSurface?.boundary ?: planarDraftPoints,
                             allowPointEditing = selectedTrackingMode == "Motion Tracking" && !(state.isMotionTracking || state.isAutoTracking || state.isPlanarTracking),
                             // Video observations are measured in the smaller tracking
@@ -572,6 +588,7 @@ private fun ViewerPanel(
     onRetrackSelectedMotionPoint: () -> Unit,
     onImageCoordinateTap: ((Float, Float) -> Unit)?,
     onPlanarCoordinateTap: ((Float, Float) -> Unit)?,
+    onPlanarPointMoved: ((Int, Float, Float) -> Unit)?,
     planarBoundary: List<PlanarPoint>,
     allowPointEditing: Boolean,
     trackingCoordinateWidth: Int,
@@ -624,6 +641,7 @@ private fun ViewerPanel(
             onMotionPointMoved = onMotionPointMoved,
             onImageCoordinateTap = onImageCoordinateTap,
             onPlanarCoordinateTap = onPlanarCoordinateTap,
+            onPlanarPointMoved = onPlanarPointMoved,
             planarBoundary = if (showTrackPointsOverlay) planarBoundary else emptyList(),
             allowPointEditing = allowPointEditing,
             trackingCoordinateWidth = trackingCoordinateWidth,
