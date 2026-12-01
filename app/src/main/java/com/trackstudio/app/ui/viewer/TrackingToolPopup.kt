@@ -100,6 +100,8 @@ internal fun TrackingToolPopup(
     markerSizeDp: Float,
     markerOutline: Boolean,
     markerOpacity: Float,
+    motionPinRotationDegrees: Float,
+    onMotionPinRotationChanged: (Float) -> Unit,
     popupTransparency: Float,
     onPopupTransparencyChanged: (Boolean) -> Unit,
     onMarkerColorChanged: (Int) -> Unit,
@@ -283,7 +285,7 @@ internal fun TrackingToolPopup(
                         value = (motionTrackEndFrame + 1).toFloat().coerceIn(rangeStart.toFloat(), rangeEnd.toFloat()),
                         onValueChange = { onMotionTrackEndFrameChanged(it.roundToInt() - 1) },
                         valueRange = rangeStart.toFloat()..rangeEnd.toFloat(),
-                        onDraggingChanged = onPopupTransparencyChanged
+                        onDraggingChanged = {}
                     )
                     Text("Search region radius · ${motionSearchRadiusPx.toInt()} px", color = TextPrimary, fontSize = 12.sp)
                     PopupSlider(
@@ -388,6 +390,13 @@ internal fun TrackingToolPopup(
                         value = markerOpacity.coerceIn(0.15f, 1f),
                         onValueChange = onMarkerOpacityChanged,
                         valueRange = 0.15f..1f,
+                        onDraggingChanged = onPopupTransparencyChanged
+                    )
+                    Text("Pin rotation · ${motionPinRotationDegrees.toInt()}°", color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider(
+                        value = motionPinRotationDegrees.coerceIn(-180f, 180f),
+                        onValueChange = onMotionPinRotationChanged,
+                        valueRange = -180f..180f,
                         onDraggingChanged = onPopupTransparencyChanged
                     )
                     PopupMetric("Frame", "$currentFrame / $frameCount")
