@@ -260,7 +260,6 @@ fun ViewerScreen(
                             anchorSegments = if (showAnchorOverlay) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             showAnchorPin = showAnchorPin,
                             motionObservations = if (selectedTrackingMode == "Motion Tracking" && showTrackPointsOverlay) currentMotionObservations else emptyList(),
-                motionPoints = state.motionPoints,
                             motionPoints = state.motionPoints,
                             selectedMotionPointId = if (selectedTrackingMode == "Motion Tracking") selectedMotionPointId else null,
                             selectedMotionSearchRadiusPx = state.motionPoints.firstOrNull { it.id == selectedMotionPointId }?.searchRadiusPx ?: 36f,
@@ -363,27 +362,6 @@ fun ViewerScreen(
                             onMotionTrackEndFrameChanged = { motionTrackEndFrame = it },
                             useColmapRecovery = colmapRecoveryEnabled,
                             onColmapRecoveryChanged = { colmapRecoveryEnabled = it },
-                motionSearchMode = state.motionPoints.firstOrNull { it.id == selectedMotionPointId }?.searchMode ?: motionSearchMode,
-                onMotionSearchModeChanged = { mode ->
-                    motionSearchMode = mode
-                    selectedMotionPointId?.let { viewModel.setMotionPointSearchMode(it, mode) }
-                },
-                motionSearchRadiusPx = state.motionPoints.firstOrNull { it.id == selectedMotionPointId }?.searchRadiusPx ?: motionSearchRadiusPx,
-                onMotionSearchRadiusChanged = { radius ->
-                    motionSearchRadiusPx = radius
-                    selectedMotionPointId?.let { viewModel.setMotionPointSearchRadius(it, radius) }
-                },
-                motionTrackEndFrame = motionTrackEndFrame,
-                onMotionTrackEndFrameChanged = { motionTrackEndFrame = it.coerceIn(state.playback.currentFrame, (state.playback.frameCount - 1).coerceAtLeast(0)) },
-                reconstructionMode = state.reconstructionMode,
-                onReconstructionModeChanged = viewModel::setReconstructionMode,
-                planarSelectionTool = planarSelectionTool,
-                onPlanarSelectionToolChanged = { planarSelectionTool = it; clearPlanarSelection() },
-                planarFeatureMode = planarFeatureMode,
-                onPlanarFeatureModeChanged = { planarFeatureMode = it },
-                planarPointCount = planarSurface?.boundary?.size ?: planarDraftPoints.size,
-                onPlanarFinishPolygon = ::finishPlanarPolygon,
-                onPlanarClearSurface = ::clearPlanarSelection,
                             onClearMotionPoints = viewModel::clearMotionPoints,
                             planarSelectionTool = planarSelectionTool,
                             onPlanarSelectionToolChanged = { planarSelectionTool = it; clearPlanarSelection() },
@@ -522,6 +500,10 @@ fun ViewerScreen(
                     motionSearchRadiusPx = radius
                     selectedMotionPointId?.let { viewModel.setMotionPointSearchRadius(it, radius) }
                 },
+                motionTrackEndFrame = motionTrackEndFrame,
+                onMotionTrackEndFrameChanged = { motionTrackEndFrame = it.coerceIn(state.playback.currentFrame, (state.playback.frameCount - 1).coerceAtLeast(0)) },
+                reconstructionMode = state.reconstructionMode,
+                onReconstructionModeChanged = viewModel::setReconstructionMode,
                 planarSelectionTool = planarSelectionTool,
                 onPlanarSelectionToolChanged = { planarSelectionTool = it; clearPlanarSelection() },
                 planarFeatureMode = planarFeatureMode,
