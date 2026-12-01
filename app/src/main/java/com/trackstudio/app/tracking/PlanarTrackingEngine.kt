@@ -26,7 +26,7 @@ data class PlanarPoint(val x: Double, val y: Double)
 
 data class PlanarSurface(val boundary: List<PlanarPoint>) {
     init {
-        require(boundary.size >= 3) { "A planar surface needs at least four boundary points." }
+        require(boundary.size >= 3) { "A planar surface needs at least three boundary points." }
         require(boundary.all { it.x.isFinite() && it.y.isFinite() }) {
             "Surface coordinates must be finite."
         }
@@ -270,6 +270,15 @@ class PlanarTrackingEngine(
                 val top = bounds.y.coerceIn(0, frame.rows() - 1)
                 val right = (bounds.x + bounds.width).coerceIn(left + 1, frame.cols())
                 val bottom = (bounds.y + bounds.height).coerceIn(top + 1, frame.rows())
+                // Very small or fully off-frame polygons cannot produce a stable SIFT
+                // pyramid. Return no features instead of entering native extraction.
+                if (right - left < MINIMUM_SIFT_ROI_DIMENSION ||
+                    bottom - top < MINIMUM_SIFT_ROI_DIMENSION
+                ) {
+                    keypoints.fromArray()
+                    descriptors.release()
+                    return
+                }
                 val region = frame.submat(Rect(left, top, right - left, bottom - top))
                 val localMask = Mat.zeros(region.rows(), region.cols(), CvType.CV_8UC1)
                 val localPolygon = MatOfPoint(*boundary.map {
