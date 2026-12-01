@@ -129,9 +129,6 @@ private data class EditorSnapshot(
     val anchorPositionY: Double,
     val anchorPositionZ: Double,
     val anchorAxisLength: Double,
-    val motionPoints: List<MotionPoint>,
-    val motionObservationsByFrame: Map<Int, List<MotionTrackObservation>>,
-    val motionStartFrame: Int,
     val trimStartFrame: Int,
     val trimEndFrame: Int
 )
@@ -427,9 +424,6 @@ class ViewerViewModel(
             anchorPositionY = state.anchorPositionY,
             anchorPositionZ = state.anchorPositionZ,
             anchorAxisLength = state.anchorAxisLength,
-            motionPoints = state.motionPoints,
-            motionObservationsByFrame = state.motionObservationsByFrame,
-            motionStartFrame = state.motionStartFrame,
             trimStartFrame = state.playback.trimStartFrame,
             trimEndFrame = if (state.playback.trimEndFrame >= 0) state.playback.trimEndFrame else (state.playback.frameCount - 1).coerceAtLeast(0)
         )
@@ -474,9 +468,6 @@ class ViewerViewModel(
                 anchorPositionZ = snapshot.anchorPositionZ,
                 anchorAxisLength = snapshot.anchorAxisLength,
                 anchorSegmentsByFrame = segments,
-                motionPoints = snapshot.motionPoints,
-                motionObservationsByFrame = snapshot.motionObservationsByFrame,
-                motionStartFrame = snapshot.motionStartFrame,
                 canUndo = undoHistory.isNotEmpty(),
                 canRedo = redoHistory.isNotEmpty()
             )
@@ -628,7 +619,6 @@ class ViewerViewModel(
         if (x < 0f || y < 0f || x >= bitmap.width || y >= bitmap.height) return
         val trackingWidth = if (sourceVideoUri != null) (sourceVideoWidth * sourceVideoTrackingScale).toInt().coerceAtLeast(1) else bitmap.width
         val trackingHeight = if (sourceVideoUri != null) (sourceVideoHeight * sourceVideoTrackingScale).toInt().coerceAtLeast(1) else bitmap.height
-        recordEditorHistory("motion_points")
         val point = MotionPoint(
             "motion-${java.util.UUID.randomUUID()}",
             x * trackingWidth / bitmap.width.toFloat(),
@@ -668,7 +658,6 @@ class ViewerViewModel(
         if (current.motionPoints.none { it.id == id }) return
         val existing = current.motionPoints.first { it.id == id }
         if (existing.x == x && existing.y == y) return
-        recordEditorHistory("motion_point:$id")
         _uiState.update { state ->
             state.copy(
                 motionPoints = state.motionPoints.map { point -> if (point.id == id) point.copy(x = x, y = y) else point },
@@ -696,7 +685,6 @@ class ViewerViewModel(
         if (!radiusPx.isFinite() || _uiState.value.isMotionTracking) return
         val radius = radiusPx.coerceIn(12f, 240f)
         if (_uiState.value.motionPoints.firstOrNull { it.id == id }?.searchRadiusPx == radius) return
-        recordEditorHistory("motion_settings:$id")
         _uiState.update { state ->
             state.copy(motionPoints = state.motionPoints.map { point ->
                 if (point.id == id) point.copy(searchRadiusPx = radius) else point
