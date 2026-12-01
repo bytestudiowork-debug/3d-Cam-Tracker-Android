@@ -6,6 +6,7 @@ on:
       - android-tracking-engine
       - motion-circle-tool-settings
       - planar-stability-fixes
+      - motion-based-planar-tracker
   workflow_dispatch:
 
 concurrency:
