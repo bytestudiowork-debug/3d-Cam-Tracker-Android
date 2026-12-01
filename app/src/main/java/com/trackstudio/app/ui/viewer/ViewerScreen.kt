@@ -259,7 +259,7 @@ fun ViewerScreen(
                             trackingPoints = state.trackingPointsByFrame[state.playback.currentFrame].orEmpty(),
                             anchorSegments = if (showAnchorOverlay) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             showAnchorPin = showAnchorPin,
-                            motionObservations = if (selectedTrackingMode == "Motion Tracking") currentMotionObservations else emptyList(),
+                            motionObservations = if (selectedTrackingMode == "Motion Tracking" && showTrackPointsOverlay) currentMotionObservations else emptyList(),
                 motionPoints = state.motionPoints,
                             motionPoints = state.motionPoints,
                             selectedMotionPointId = if (selectedTrackingMode == "Motion Tracking") selectedMotionPointId else null,
