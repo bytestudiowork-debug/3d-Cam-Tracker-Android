@@ -119,7 +119,10 @@ fun WorkspaceRightPanel(
         PanelCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("ACTIVE TRACKER", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
                     listOf(
                         "3D Cam Track" to "AUTO TRACK",
                         "Motion Tracking" to "MOTION",
@@ -127,11 +130,11 @@ fun WorkspaceRightPanel(
                     ).forEach { (mode, label) ->
                         val selected = selectedTrackingMode == mode
                         Box(
-                            Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
+                            Modifier.clip(RoundedCornerShape(7.dp))
                                 .background(if (selected) AccentPrimary.copy(alpha = 0.20f) else PanelSurfaceRaised)
                                 .border(1.dp, if (selected) AccentPrimary else PanelBorder, RoundedCornerShape(7.dp))
                                 .clickable(enabled = !isAutoTracking) { onTrackingModeSelected(mode) }
-                                .padding(horizontal = 4.dp, vertical = 10.dp),
+                                .padding(horizontal = 9.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
