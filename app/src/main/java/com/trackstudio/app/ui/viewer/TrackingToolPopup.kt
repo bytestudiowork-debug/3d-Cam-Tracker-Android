@@ -64,6 +64,8 @@ internal fun TrackingToolPopup(
     anchorSegmentCount: Int,
     showAnchor: Boolean,
     showAnchorPin: Boolean,
+    trackingMarkerStyle: String,
+    onTrackingMarkerStyleChanged: (String) -> Unit,
     colmapRecoveryEnabled: Boolean,
     anchorX: Double,
     anchorY: Double,
@@ -214,7 +216,6 @@ internal fun TrackingToolPopup(
                     Text("3D CAMERA TRACKER DISPLAY", color = AccentPrimary, fontSize = 11.sp)
                     PopupSwitch("Show camera feature tracks", showTracks, onTracksChanged)
                     PopupSwitch("Show world anchor", showAnchor, onAnchorChanged)
-                    PopupSwitch("Show anchor pin", showAnchorPin, onAnchorPinChanged)
                     Text("Anchor axis length · ${String.format(java.util.Locale.US, "%.3f", anchorAxisLength)} units",
                         color = TextPrimary, fontSize = 12.sp)
                     PopupSlider(
@@ -371,7 +372,6 @@ internal fun TrackingToolPopup(
                     )
                 } else {
                     PopupSwitch("Show feature tracks", showTracks, onTracksChanged)
-                    PopupSwitch("Show tracked-point pins", showAnchorPin, onAnchorPinChanged)
                     Text("Marker colour", color = TextPrimary, fontSize = 13.sp)
                     MarkerColourSelector(markerColorArgb, onMarkerColorChanged)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -392,13 +392,6 @@ internal fun TrackingToolPopup(
                         valueRange = 0.15f..1f,
                         onDraggingChanged = onPopupTransparencyChanged
                     )
-                    Text("Pin rotation · ${motionPinRotationDegrees.toInt()}°", color = TextPrimary, fontSize = 12.sp)
-                    PopupSlider(
-                        value = motionPinRotationDegrees.coerceIn(-180f, 180f),
-                        onValueChange = onMotionPinRotationChanged,
-                        valueRange = -180f..180f,
-                        onDraggingChanged = onPopupTransparencyChanged
-                    )
                     PopupMetric("Frame", "$currentFrame / $frameCount")
                     PopupMetric("Tracked observations on frame", trackPointCount.toString())
                     Text(
@@ -406,6 +399,38 @@ internal fun TrackingToolPopup(
                         color = TextSecondary, fontSize = 11.sp
                     )
                 }
+                if (title == "Planar Tracker" || title == "Motion Tracker" || title == "3D Cam Tracker") {
+                    Text("TRACKING MARKER", color = AccentPrimary, fontSize = 11.sp)
+                    PopupSwitch("Show tracking markers", showAnchorPin, onAnchorPinChanged)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("PIN" to "Pushpin", "LOGO" to "TrackStudio logo").forEach { (style, label) ->
+                            val selected = trackingMarkerStyle == style
+                            Box(
+                                Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
+                                    .background(if (selected) AccentPrimary.copy(alpha = 0.22f) else PanelSurfaceRaised)
+                                    .border(1.dp, if (selected) AccentPrimary else PanelBorder, RoundedCornerShape(9.dp))
+                                    .clickable { onTrackingMarkerStyleChanged(style) }
+                                    .padding(horizontal = 7.dp, vertical = 11.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(if (selected) "✓ $label" else label,
+                                    color = if (selected) AccentPrimary else TextPrimary, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                    if (trackingMarkerStyle == "PIN") {
+                        Text("Pin rotation · ${motionPinRotationDegrees.toInt()}°", color = TextPrimary, fontSize = 12.sp)
+                        PopupSlider(
+                            value = motionPinRotationDegrees.coerceIn(-180f, 180f),
+                            onValueChange = onMotionPinRotationChanged,
+                            valueRange = -180f..180f,
+                            onDraggingChanged = onPopupTransparencyChanged
+                        )
+                    } else {
+                        Text("Uses the TrackStudio launcher mark as the tracking overlay.", color = TextSecondary, fontSize = 10.sp)
+                    }
+                }
+
             }
         }
     }
