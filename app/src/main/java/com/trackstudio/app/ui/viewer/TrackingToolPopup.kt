@@ -423,6 +423,7 @@ internal fun TrackingToolPopup(
                     PopupSwitch("Dark outline", markerOutline, onMarkerOutlineChanged)
                     Text("Overlay opacity · ${(markerOpacity * 100).toInt()}%", color = TextPrimary, fontSize = 12.sp)
                     PopupSlider(
+                        label = "Overlay opacity",
                         value = markerOpacity.coerceIn(0.15f, 1f),
                         onValueChange = onMarkerOpacityChanged,
                         valueRange = 0.15f..1f,
@@ -458,6 +459,7 @@ internal fun TrackingToolPopup(
                     if (trackingMarkerStyle == "PIN") {
                         Text("Pin rotation · ${motionPinRotationDegrees.toInt()}°", color = TextPrimary, fontSize = 12.sp)
                         PopupSlider(
+                            label = "Pin rotation",
                             value = motionPinRotationDegrees.coerceIn(-180f, 180f),
                             onValueChange = onMotionPinRotationChanged,
                             valueRange = -180f..180f,
