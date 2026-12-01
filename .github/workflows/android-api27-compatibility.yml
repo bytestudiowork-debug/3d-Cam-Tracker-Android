@@ -5,6 +5,7 @@ on:
     branches:
       - android-tracking-engine
       - motion-circle-tool-settings
+      - planar-stability-fixes
   workflow_dispatch:
 
 concurrency:
