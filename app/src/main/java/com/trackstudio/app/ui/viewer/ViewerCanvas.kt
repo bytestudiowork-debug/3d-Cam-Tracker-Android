@@ -257,20 +257,6 @@ fun ViewerCanvas(
                                 }
                             } finally { magnifierImagePosition = null }
                         }
-                    } else if (currentOnImageCoordinateTap != null && image != null) {
-                        // Temporary point-placement loupe, visible only while the finger is down.
-                        fun updateLoupe(position: Offset) {
-                            magnifierImagePosition = screenToImageCoordinates(position, image, containerSize, transform)
-                        }
-                        try {
-                            updateLoupe(down.position)
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!pointer.pressed) break
-                                updateLoupe(pointer.position)
-                            }
-                        } finally { magnifierImagePosition = null }
                     }
                 }
             }
