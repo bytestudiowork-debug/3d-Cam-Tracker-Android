@@ -66,7 +66,7 @@ class OpenCvMotionTrackingEngine(
     private val featureExtractor = AndroidSiftFeatureExtractor(MAXIMUM_SIFT_FEATURES)
     // Share one SIFT extraction across every selected point in the same frame.
     // Keep only the adjacent pair needed by normal tracking and LOST recovery.
-    private val siftFeatureCache = IdentityHashMap<Mat, SiftFrameFeatures>()
+    private val siftFeatureCache = IdentityHashMap<Mat, MutableMap<String, SiftFrameFeatures>>()
 
     init {
         require(windowSize >= 5 && windowSize % 2 == 1)
@@ -580,21 +580,21 @@ class OpenCvMotionTrackingEngine(
         centerY: Float,
         radius: Float
     ): SiftFrameFeatures {
-        siftFeatureCache[frame]?.let { return it }
-
-        // A single point benefits from a tight ROI. With multiple selected points,
-        // extract a shared frame-wide COLMAP-style feature pool once, then each
-        // point performs its own spatially constrained descriptor match.
-        val useFullFrame = points.size > 1
+        // Extract only the local search region for this point. Multi-point tracking
+        // keeps separate ROI feature pools in the same frame cache rather than
+        // forcing a memory-heavy full-frame SIFT extraction on older devices.
         val padding = SIFT_ROI_PADDING
-        val left = if (useFullFrame) 0 else
-            (centerX.roundToInt() - radius.roundToInt() - padding).coerceIn(0, frame.cols() - 1)
-        val top = if (useFullFrame) 0 else
-            (centerY.roundToInt() - radius.roundToInt() - padding).coerceIn(0, frame.rows() - 1)
-        val right = if (useFullFrame) frame.cols() else
-            (centerX.roundToInt() + radius.roundToInt() + padding + 1).coerceIn(left + 1, frame.cols())
-        val bottom = if (useFullFrame) frame.rows() else
-            (centerY.roundToInt() + radius.roundToInt() + padding + 1).coerceIn(top + 1, frame.rows())
+        val left = (centerX.roundToInt() - radius.roundToInt() - padding)
+            .coerceIn(0, frame.cols() - 1)
+        val top = (centerY.roundToInt() - radius.roundToInt() - padding)
+            .coerceIn(0, frame.rows() - 1)
+        val right = (centerX.roundToInt() + radius.roundToInt() + padding + 1)
+            .coerceIn(left + 1, frame.cols())
+        val bottom = (centerY.roundToInt() + radius.roundToInt() + padding + 1)
+            .coerceIn(top + 1, frame.rows())
+        val cacheKey = "$left:$top:$right:$bottom"
+        val frameCache = siftFeatureCache.getOrPut(frame) { HashMap() }
+        frameCache[cacheKey]?.let { return it }
         val region = frame.submat(Rect(left, top, right - left, bottom - top))
         val keypoints = MatOfKeyPoint()
         val descriptors = Mat()
@@ -607,7 +607,7 @@ class OpenCvMotionTrackingEngine(
                     check(descriptors.get(row, 0, data) == DESCRIPTOR_LENGTH)
                 }
             }
-            return SiftFrameFeatures(detected, rows, left, top).also { siftFeatureCache[frame] = it }
+            return SiftFrameFeatures(detected, rows, left, top).also { frameCache[cacheKey] = it }
         } finally {
             region.release()
             keypoints.release()
