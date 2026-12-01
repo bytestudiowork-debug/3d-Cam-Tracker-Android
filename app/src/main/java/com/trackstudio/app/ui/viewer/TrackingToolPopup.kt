@@ -253,9 +253,28 @@ internal fun TrackingToolPopup(
                         else "Tracks the selected centre point using local optical flow with optional descriptor recovery.",
                         color = TextSecondary, fontSize = 11.sp
                     )
-                    PopupSwitch("COLMAP SIFT recovery (Point Search)", colmapRecoveryEnabled, onColmapRecoveryChanged)
-                    if (motionSearchMode == MotionSearchMode.CIRCLE) {
-                        Text("Circle Search uses multi-feature optical-flow consensus and the centre patch for conservative reacquisition.", color = TextSecondary, fontSize = 10.sp)
+                    if (motionSearchMode == MotionSearchMode.POINT) {
+                        Text("MOTION TRACKING ENGINE", color = AccentPrimary, fontSize = 11.sp)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(false to "OpenCV (LK)", true to "OpenCV + COLMAP SIFT").forEach { (enabled, label) ->
+                                val selected = colmapRecoveryEnabled == enabled
+                                Box(
+                                    Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
+                                        .background(if (selected) AccentPrimary.copy(alpha = 0.22f) else PanelSurfaceRaised)
+                                        .border(1.dp, if (selected) AccentPrimary else PanelBorder, RoundedCornerShape(9.dp))
+                                        .clickable { onColmapRecoveryChanged(enabled) }
+                                        .padding(horizontal = 7.dp, vertical = 11.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(if (selected) "✓ $label" else label,
+                                        color = if (selected) AccentPrimary else TextPrimary, fontSize = 10.sp)
+                                }
+                            }
+                        }
+                        Text("COLMAP SIFT assists point matching and recovery; OpenCV Lucas–Kanade remains the primary tracker.", color = TextSecondary, fontSize = 10.sp)
+                    } else {
+                        Text("CIRCLE SEARCH ENGINE", color = AccentPrimary, fontSize = 11.sp)
+                        Text("OpenCV multi-feature optical-flow consensus tracks the features inside the circle and estimates the centre. COLMAP SIFT recovery is a Point Search option.", color = TextSecondary, fontSize = 10.sp)
                     }
                     Text("Tracking range · frame $currentFrame to ${motionTrackEndFrame + 1}", color = TextPrimary, fontSize = 12.sp)
                     val rangeStart = currentFrame.coerceIn(1, frameCount.coerceAtLeast(1))
@@ -350,7 +369,7 @@ internal fun TrackingToolPopup(
                     )
                 } else {
                     PopupSwitch("Show feature tracks", showTracks, onTracksChanged)
-                    PopupSwitch("Show anchor pin", showAnchorPin, onAnchorPinChanged)
+                    PopupSwitch("Show tracked-point pins", showAnchorPin, onAnchorPinChanged)
                     Text("Marker colour", color = TextPrimary, fontSize = 13.sp)
                     MarkerColourSelector(markerColorArgb, onMarkerColorChanged)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

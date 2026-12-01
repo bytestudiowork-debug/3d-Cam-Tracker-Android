@@ -81,6 +81,42 @@ class MotionTrackingEngineInstrumentationTest {
     }
 
     @Test
+    fun colmapSiftRecoveryHandlesMultipleSelectedPoints() {
+        assertTrue("OpenCV runtime is unavailable", OpenCvRuntime.ensureLoaded())
+        val first = Mat(180, 240, CvType.CV_8UC1)
+        val second = Mat()
+        val transform = Mat(2, 3, CvType.CV_32F)
+        val engine = OpenCvMotionTrackingEngine(useColmapRecovery = true)
+        try {
+            Core.setRNGSeed(731)
+            Core.randu(first, 0.0, 255.0)
+            transform.put(0, 0, 1.0, 0.0, 4.0, 0.0, 1.0, 3.0)
+            Imgproc.warpAffine(first, second, transform, Size(240.0, 180.0))
+
+            engine.initialize(
+                first,
+                listOf(
+                    MotionPoint("left-target", 72f, 72f),
+                    MotionPoint("right-target", 168f, 108f)
+                ),
+                0
+            )
+            // Frame 5 forces the periodic SIFT-assisted verification path.
+            val observations = engine.trackNext(second, 5).observations
+
+            assertEquals(2, observations.size)
+            assertTrue(observations.all { it.status == MotionTrackStatus.TRACKED })
+            assertEquals(76f, observations.first { it.pointId == "left-target" }.x, 1.5f)
+            assertEquals(172f, observations.first { it.pointId == "right-target" }.x, 1.5f)
+        } finally {
+            engine.close()
+            first.release()
+            second.release()
+            transform.release()
+        }
+    }
+
+    @Test
     fun tracksTranslatedTexturedPointWithForwardBackwardValidation() {
         assertTrue("OpenCV runtime is unavailable", OpenCvRuntime.ensureLoaded())
         val first = Mat(180, 240, CvType.CV_8UC1)

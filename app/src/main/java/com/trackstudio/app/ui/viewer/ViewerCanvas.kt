@@ -84,6 +84,7 @@ fun ViewerCanvas(
     motionPoints: List<MotionPoint> = emptyList(),
     selectedMotionPointId: String? = null,
     selectedMotionSearchRadiusPx: Float = 36f,
+    motionPinAngles: Map<String, Float> = emptyMap(),
     onMotionPointSelected: ((String?) -> Unit)? = null,
     onMotionPointMoved: ((String, Float, Float) -> Unit)? = null,
     trackingCoordinateWidth: Int = 0,
@@ -103,9 +104,13 @@ fun ViewerCanvas(
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var transform by remember { mutableStateOf(ViewerTransform()) }
     var magnifierImagePosition by remember { mutableStateOf<Offset?>(null) }
+    val currentBitmap by rememberUpdatedState(bitmap)
     val currentMotionObservations by rememberUpdatedState(motionObservations)
     val currentOnMotionPointMoved by rememberUpdatedState(onMotionPointMoved)
     val currentOnMotionPointSelected by rememberUpdatedState(onMotionPointSelected)
+    val currentOnImageCoordinateTap by rememberUpdatedState(onImageCoordinateTap)
+    val currentOnPlanarCoordinateTap by rememberUpdatedState(onPlanarCoordinateTap)
+    val currentAllowPointEditing by rememberUpdatedState(allowPointEditing)
     val motionHitRadiusPx = with(LocalDensity.current) { 28.dp.toPx() }
 
     LaunchedEffect(requestedZoom, bitmap) {
@@ -128,11 +133,11 @@ fun ViewerCanvas(
                 containerSize = size
                 transform = clampTransform(transform, bitmap, size)
             }
-            .pointerInput(bitmap, containerSize) {
+            .pointerInput(containerSize) {
                 detectTransformGestures(
                     panZoomLock = false
                 ) { centroid, pan, zoomChange, _ ->
-                    if (bitmap == null) return@detectTransformGestures
+                    val image = currentBitmap ?: return@detectTransformGestures
 
                     val oldZoom = transform.zoom
                     val newZoom = (oldZoom * zoomChange).coerceIn(
@@ -166,7 +171,7 @@ fun ViewerCanvas(
                             panX = newPanX,
                             panY = newPanY
                         ),
-                        bitmap,
+                        image,
                         containerSize
                     )
 
@@ -212,10 +217,11 @@ fun ViewerCanvas(
                     }
                 }
             }
-            .pointerInput(bitmap, containerSize, transform, trackingCoordinateWidth, trackingCoordinateHeight, allowPointEditing) {
+            .pointerInput(containerSize, trackingCoordinateWidth, trackingCoordinateHeight, allowPointEditing) {
                 if (allowPointEditing) awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    val pointId = bitmap?.let { image ->
+                    val image = currentBitmap
+                    val pointId = image?.let { image ->
                         findMotionPointAt(
                             down.position, image, containerSize, transform,
                             currentMotionObservations, trackingCoordinateWidth,
@@ -226,9 +232,9 @@ fun ViewerCanvas(
                         currentOnMotionPointSelected?.invoke(pointId)
                         down.consume()
                         val drag = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
-                        if (drag != null && bitmap != null) {
+                        if (drag != null && image != null) {
                             fun movePointAt(position: Offset) {
-                                val imagePosition = screenToImageCoordinates(position, bitmap, containerSize, transform)
+                                val imagePosition = screenToImageCoordinates(position, image, containerSize, transform)
                                 magnifierImagePosition = imagePosition
                                 imagePosition?.let {
                                     val x = if (trackingCoordinateWidth > 0) it.x * trackingCoordinateWidth / bitmap.width.toFloat() else it.x
@@ -247,10 +253,10 @@ fun ViewerCanvas(
                                 }
                             } finally { magnifierImagePosition = null }
                         }
-                    } else if (onImageCoordinateTap != null && bitmap != null) {
+                    } else if (currentOnImageCoordinateTap != null && image != null) {
                         // Temporary point-placement loupe, visible only while the finger is down.
                         fun updateLoupe(position: Offset) {
-                            magnifierImagePosition = screenToImageCoordinates(position, bitmap, containerSize, transform)
+                            magnifierImagePosition = screenToImageCoordinates(position, image, containerSize, transform)
                         }
                         try {
                             updateLoupe(down.position)
@@ -264,10 +270,10 @@ fun ViewerCanvas(
                     }
                 }
             }
-            .pointerInput(bitmap, containerSize, transform, onImageCoordinateTap, onPlanarCoordinateTap, motionObservations) {
+            .pointerInput(containerSize, trackingCoordinateWidth, trackingCoordinateHeight) {
                 detectTapGestures(
                     onDoubleTap = { position ->
-                        if (bitmap == null) return@detectTapGestures
+                        val image = currentBitmap ?: return@detectTapGestures
 
                         val nextZoom = when {
                             transform.zoom < 1.5f -> 2f
@@ -292,7 +298,7 @@ fun ViewerCanvas(
                                     panY = position.y - center.y -
                                         (position.y - center.y - transform.panY) * ratio
                                 ),
-                                bitmap,
+                                image,
                                 containerSize
                             )
                         }
@@ -300,23 +306,24 @@ fun ViewerCanvas(
                         onZoomChanged?.invoke(transform.zoom)
                     },
                     onTap = { position ->
-                        if (onPlanarCoordinateTap != null && bitmap != null) {
-                            screenToImageCoordinates(position, bitmap, containerSize, transform)?.let { imagePosition ->
-                                onPlanarCoordinateTap(imagePosition.x, imagePosition.y)
+                        val image = currentBitmap
+                        if (currentOnPlanarCoordinateTap != null && image != null) {
+                            screenToImageCoordinates(position, image, containerSize, transform)?.let { imagePosition ->
+                                currentOnPlanarCoordinateTap?.invoke(imagePosition.x, imagePosition.y)
                             }
-                        } else if (allowPointEditing && bitmap != null) {
+                        } else if (currentAllowPointEditing && image != null) {
                             val pointId = findMotionPointAt(
-                                position, bitmap, containerSize, transform,
-                                motionObservations, trackingCoordinateWidth,
+                                position, image, containerSize, transform,
+                                currentMotionObservations, trackingCoordinateWidth,
                                 trackingCoordinateHeight, motionHitRadiusPx
                             )
                             if (pointId != null) {
-                                onMotionPointSelected?.invoke(pointId)
+                                currentOnMotionPointSelected?.invoke(pointId)
                             } else {
-                                onMotionPointSelected?.invoke(null)
-                                if (onImageCoordinateTap != null) {
-                                    screenToImageCoordinates(position, bitmap, containerSize, transform)?.let { imagePosition ->
-                                        onImageCoordinateTap(imagePosition.x, imagePosition.y)
+                                currentOnMotionPointSelected?.invoke(null)
+                                if (currentOnImageCoordinateTap != null) {
+                                    screenToImageCoordinates(position, image, containerSize, transform)?.let { imagePosition ->
+                                        currentOnImageCoordinateTap?.invoke(imagePosition.x, imagePosition.y)
                                     }
                                 }
                             }
@@ -371,9 +378,10 @@ fun ViewerCanvas(
                 val markerStroke = with(LocalDensity.current) { 0.7.dp.toPx() }
                 val markerOutline = markerStroke + with(LocalDensity.current) { 0.65.dp.toPx() }
                 val anchorStroke = with(LocalDensity.current) { anchorStrokeDp.coerceIn(1f, 5f).dp.toPx() }
-                val anchorPinWidth = with(LocalDensity.current) { 9.dp.toPx() }
-                val anchorPinHeight = with(LocalDensity.current) { 12.dp.toPx() }
-                val anchorPinOutline = with(LocalDensity.current) { 1.dp.toPx() }
+                val pinScale = trackingPointSizeDp.coerceIn(2f, 5.5f) / 3f
+                val anchorPinWidth = with(LocalDensity.current) { (9f * pinScale).dp.toPx() }
+                val anchorPinHeight = with(LocalDensity.current) { (15f * pinScale).dp.toPx() }
+                val anchorPinOutline = with(LocalDensity.current) { 0.7.dp.toPx() }
                 val markerOpacity = trackingPointOpacity.coerceIn(0f, 1f)
                 val visibleMarkerColor = trackingPointColor.copy(alpha = trackingPointColor.alpha * markerOpacity)
                 Canvas(
@@ -395,10 +403,16 @@ fun ViewerCanvas(
                             val x = imageLeft + point.x.toFloat() * coordinateScaleX * fitScale
                             val y = imageTop + point.y.toFloat() * coordinateScaleY * fitScale
                             if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                            drawCircle(Color(0xFFFFC857), 4.dp.toPx(), Offset(x, y))
+                            val planarCenter = Offset(x, y)
+                            val planarRadius = (trackingPointSizeDp * 0.42f).dp.toPx().coerceIn(1.dp.toPx(), 2.1.dp.toPx())
+                            if (trackingPointOutline) {
+                                drawCircle(Color.Black.copy(alpha = 0.85f * markerOpacity),
+                                    planarRadius + 0.55.dp.toPx(), planarCenter, style = Stroke(width = 0.55.dp.toPx()))
+                            }
+                            drawCircle(visibleMarkerColor, planarRadius, planarCenter)
                         }
                         if (planarBoundary.size >= 3) path.close()
-                        drawPath(path, Color(0xFFFFC857), style = Stroke(width = 2.dp.toPx()))
+                        drawPath(path, visibleMarkerColor, style = Stroke(width = 0.8.dp.toPx()))
                     }
                     anchorSegments.forEach { segment ->
                         val startPoint = Offset(
@@ -442,11 +456,11 @@ fun ViewerCanvas(
                                 radius = searchRadius,
                                 center = center,
                                 style = Stroke(
-                                    width = if (selected) 1.15f else 0.75f,
+                                    width = if (selected) 0.72.dp.toPx() else 0.52.dp.toPx(),
                                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
                                 )
                             )
-                            drawCircle(pointColor, radius = (trackingPointSizeDp.coerceIn(2f, 5.5f) * 0.65f).dp.toPx(), center = center)
+                            drawCircle(pointColor, radius = 1.15.dp.toPx(), center = center)
                         } else {
                             drawRect(
                                 color = regionColor,
@@ -498,42 +512,67 @@ fun ViewerCanvas(
                         }
                     }
                     if (showAnchorPin) {
-                        val pinTip = anchorSegments.firstOrNull()?.let { segment ->
-                            Offset(imageLeft + segment.startX * coordinateScaleX * fitScale,
-                                imageTop + segment.startY * coordinateScaleY * fitScale)
-                        } ?: selectedMotionPointId?.let { selectedId ->
-                            motionObservations.firstOrNull { it.pointId == selectedId }?.let { o ->
-                                Offset(imageLeft + o.x * coordinateScaleX * fitScale,
-                                    imageTop + o.y * coordinateScaleY * fitScale)
-                            }
-                        } ?: motionObservations.firstOrNull { it.status == MotionTrackStatus.TRACKED }?.let { o ->
-                            Offset(imageLeft + o.x * coordinateScaleX * fitScale,
-                                imageTop + o.y * coordinateScaleY * fitScale)
-                        } ?: trackingPoints.firstOrNull()?.let { point ->
-                            Offset(imageLeft + point.x.toFloat() * coordinateScaleX * fitScale,
-                                imageTop + point.y.toFloat() * coordinateScaleY * fitScale)
+                        fun pinPoint(tip: Offset, x: Float, y: Float, angleDegrees: Float): Offset {
+                            val radians = Math.toRadians(angleDegrees.toDouble())
+                            val cosine = kotlin.math.cos(radians).toFloat()
+                            val sine = kotlin.math.sin(radians).toFloat()
+                            return Offset(
+                                tip.x + x * cosine - y * sine,
+                                tip.y + x * sine + y * cosine
+                            )
                         }
-                        if (pinTip != null) {
+                        fun drawTrackingPin(tip: Offset, angleDegrees: Float, color: Color) {
                             val w = anchorPinWidth
                             val h = anchorPinHeight
-                            val pinPath = Path().apply {
-                                moveTo(pinTip.x, pinTip.y)
-                                cubicTo(pinTip.x - w * 0.12f, pinTip.y - h * 0.28f,
-                                    pinTip.x - w * 0.5f, pinTip.y - h * 0.48f,
-                                    pinTip.x - w * 0.5f, pinTip.y - h * 0.72f)
-                                cubicTo(pinTip.x - w * 0.5f, pinTip.y - h * 1.02f,
-                                    pinTip.x + w * 0.5f, pinTip.y - h * 1.02f,
-                                    pinTip.x + w * 0.5f, pinTip.y - h * 0.72f)
-                                cubicTo(pinTip.x + w * 0.5f, pinTip.y - h * 0.48f,
-                                    pinTip.x + w * 0.12f, pinTip.y - h * 0.28f,
-                                    pinTip.x, pinTip.y)
+                            val path = Path().apply {
+                                moveTo(tip.x, tip.y)
+                                val p1 = pinPoint(tip, -w * 0.12f, -h * 0.28f, angleDegrees)
+                                val p2 = pinPoint(tip, -w * 0.5f, -h * 0.48f, angleDegrees)
+                                val p3 = pinPoint(tip, -w * 0.5f, -h * 0.72f, angleDegrees)
+                                cubicTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y)
+                                val p4 = pinPoint(tip, -w * 0.5f, -h * 1.02f, angleDegrees)
+                                val p5 = pinPoint(tip, w * 0.5f, -h * 1.02f, angleDegrees)
+                                val p6 = pinPoint(tip, w * 0.5f, -h * 0.72f, angleDegrees)
+                                cubicTo(p4.x, p4.y, p5.x, p5.y, p6.x, p6.y)
+                                val p7 = pinPoint(tip, w * 0.5f, -h * 0.48f, angleDegrees)
+                                val p8 = pinPoint(tip, w * 0.12f, -h * 0.28f, angleDegrees)
+                                cubicTo(p7.x, p7.y, p8.x, p8.y, tip.x, tip.y)
                                 close()
                             }
-                            drawPath(pinPath, Color(0xFFFFC857).copy(alpha = markerOpacity))
-                            drawPath(pinPath, Color(0xFF101820).copy(alpha = 0.9f * markerOpacity),
-                                style = Stroke(width = anchorPinOutline))
+                            drawPath(path, color)
+                            if (trackingPointOutline) {
+                                drawPath(path, Color.Black.copy(alpha = 0.9f * markerOpacity),
+                                    style = Stroke(width = anchorPinOutline))
+                            }
+                            val head = pinPoint(tip, 0f, -h * 0.72f, angleDegrees)
                             drawCircle(Color(0xFF17212B).copy(alpha = markerOpacity),
-                                radius = w * 0.16f, center = Offset(pinTip.x, pinTip.y - h * 0.72f))
+                                radius = w * 0.16f, center = head)
+                        }
+
+                        val trackedMotion = motionObservations.filter {
+                            it.status == MotionTrackStatus.TRACKED
+                        }
+                        if (trackedMotion.isNotEmpty()) {
+                            trackedMotion.forEach { observation ->
+                                val tip = Offset(
+                                    imageLeft + observation.x * coordinateScaleX * fitScale,
+                                    imageTop + observation.y * coordinateScaleY * fitScale
+                                )
+                                val base = if (observation.pointId == selectedMotionPointId) {
+                                    Color(0xFF36E0B5)
+                                } else trackingPointColor
+                                val pinColor = base.copy(alpha = base.alpha * markerOpacity)
+                                drawTrackingPin(tip, motionPinAngles[observation.pointId] ?: 0f, pinColor)
+                            }
+                        } else {
+                            val pinTip = anchorSegments.firstOrNull()?.let { segment ->
+                                Offset(imageLeft + segment.startX * coordinateScaleX * fitScale,
+                                    imageTop + segment.startY * coordinateScaleY * fitScale)
+                            } ?: trackingPoints.firstOrNull()?.let { point ->
+                                Offset(imageLeft + point.x.toFloat() * coordinateScaleX * fitScale,
+                                    imageTop + point.y.toFloat() * coordinateScaleY * fitScale)
+                            }
+                            if (pinTip != null) drawTrackingPin(pinTip, 0f, Color(0xFFFFC857).copy(alpha = markerOpacity))
                         }
                     }
                 }

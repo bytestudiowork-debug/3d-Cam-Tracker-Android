@@ -484,7 +484,8 @@ class OpenCvMotionTrackingEngine(
                         state.y = nextY
                         state.velocityX = state.velocityX * VELOCITY_SMOOTHING + moveX * (1f - VELOCITY_SMOOTHING)
                         state.velocityY = state.velocityY * VELOCITY_SMOOTHING + moveY * (1f - VELOCITY_SMOOTHING)
-                        state.supportFeatures = accepted
+                        val newlyDetected = extractCircleFeatures(frame, state.x, state.y, state.searchRadiusPx)
+                        state.supportFeatures = mergeCircleFeatures(accepted, newlyDetected)
                         state.confidence = (accepted.size.toFloat() / source.size.coerceAtLeast(1)).coerceIn(0f, 1f)
                         state.status = MotionTrackStatus.TRACKED
                         state.lostFrames = 0
@@ -540,6 +541,18 @@ class OpenCvMotionTrackingEngine(
             mask.release()
             corners.release()
         }
+    }
+
+    private fun mergeCircleFeatures(tracked: List<Point>, detected: List<Point>): List<Point> {
+        val merged = ArrayList<Point>(MAX_CIRCLE_FEATURES)
+        for (candidate in tracked + detected) {
+            val tooClose = merged.any { existing ->
+                kotlin.math.hypot(existing.x - candidate.x, existing.y - candidate.y) < CIRCLE_FEATURE_MIN_DISTANCE
+            }
+            if (!tooClose) merged += candidate
+            if (merged.size >= MAX_CIRCLE_FEATURES) break
+        }
+        return merged
     }
 
     private fun median(values: List<Float>): Float {
@@ -823,7 +836,7 @@ class OpenCvMotionTrackingEngine(
         const val TEMPLATE_REFRESH_MIN_CONFIDENCE = 0.65f
         const val TEMPLATE_REFRESH_INTERVAL_FRAMES = 5
         const val TEMPLATE_REFRESH_ALPHA = 0.08
-        const val MAXIMUM_SIFT_FEATURES = 1800
+        const val MAXIMUM_SIFT_FEATURES = 1000
         const val SIFT_RETRY_INTERVAL_FRAMES = 3
         const val SIFT_VERIFY_INTERVAL_FRAMES = 5
         const val SIFT_MIN_RETRY_INTERVAL_FRAMES = 2

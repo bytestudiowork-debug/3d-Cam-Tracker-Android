@@ -134,7 +134,7 @@ fun ViewerScreen(
     var markerOpacity by remember { mutableFloatStateOf(0.78f) }
     var popupTransparency by remember { mutableFloatStateOf(0f) }
     var showAnchorOverlay by remember { mutableStateOf(true) }
-    var showAnchorPin by remember { mutableStateOf(false) }
+    var showAnchorPin by remember { mutableStateOf(true) }
     var colmapRecoveryEnabled by remember { mutableStateOf(true) }
     var motionTrackEndFrame by remember { mutableIntStateOf(0) }
     LaunchedEffect(state.playback.frameCount) {
@@ -200,6 +200,19 @@ fun ViewerScreen(
             )
         } else emptyList()
     }
+    val previousMotionById = state.motionObservationsByFrame[(state.playback.currentFrame - 1).coerceAtLeast(0)]
+        .orEmpty().associateBy { it.pointId }
+    val motionPinAngles = currentMotionObservations.associate { observation ->
+        val previous = previousMotionById[observation.pointId]
+        val dx = observation.x - (previous?.x ?: observation.x)
+        val dy = observation.y - (previous?.y ?: observation.y)
+        val angle = if (previous != null &&
+            previous.status == com.trackstudio.app.motion.model.MotionTrackStatus.TRACKED &&
+            observation.status == com.trackstudio.app.motion.model.MotionTrackStatus.TRACKED &&
+            dx * dx + dy * dy > 0.01f
+        ) Math.toDegrees(Math.atan2(dy.toDouble(), dx.toDouble())).toFloat() - 90f else 0f
+        observation.pointId to angle
+    }
     val motionProgressFrames = (state.motionTrackingProgress * state.playback.frameCount).toInt().coerceIn(0, state.playback.frameCount)
     val activeTrackingProgress = if (state.isMotionTracking) CameraTrackingProgress(
         motionProgressFrames, state.playback.frameCount, "Motion tracking",
@@ -261,6 +274,7 @@ fun ViewerScreen(
                             showAnchorPin = showAnchorPin,
                             motionObservations = if (selectedTrackingMode == "Motion Tracking" && showTrackPointsOverlay) currentMotionObservations else emptyList(),
                             motionPoints = state.motionPoints,
+                            motionPinAngles = motionPinAngles,
                             selectedMotionPointId = if (selectedTrackingMode == "Motion Tracking") selectedMotionPointId else null,
                             selectedMotionSearchRadiusPx = state.motionPoints.firstOrNull { it.id == selectedMotionPointId }?.searchRadiusPx ?: 36f,
                             onMotionSearchRadiusChanged = { radius ->
@@ -552,6 +566,7 @@ private fun ViewerPanel(
     showAnchorPin: Boolean,
     motionObservations: List<com.trackstudio.app.motion.model.MotionTrackObservation>,
     motionPoints: List<com.trackstudio.app.motion.model.MotionPoint>,
+    motionPinAngles: Map<String, Float>,
     selectedMotionPointId: String?,
     selectedMotionSearchRadiusPx: Float,
     onMotionSearchRadiusChanged: (Float) -> Unit,
@@ -606,13 +621,14 @@ private fun ViewerPanel(
             showAnchorPin = showAnchorPin,
             motionObservations = motionObservations,
             motionPoints = motionPoints,
+            motionPinAngles = motionPinAngles,
             selectedMotionPointId = selectedMotionPointId,
             selectedMotionSearchRadiusPx = selectedMotionSearchRadiusPx,
             onMotionPointSelected = onMotionPointSelected,
             onMotionPointMoved = onMotionPointMoved,
             onImageCoordinateTap = onImageCoordinateTap,
             onPlanarCoordinateTap = onPlanarCoordinateTap,
-            planarBoundary = planarBoundary,
+            planarBoundary = if (showTrackPointsOverlay) planarBoundary else emptyList(),
             allowPointEditing = allowPointEditing,
             trackingCoordinateWidth = trackingCoordinateWidth,
             trackingCoordinateHeight = trackingCoordinateHeight,
