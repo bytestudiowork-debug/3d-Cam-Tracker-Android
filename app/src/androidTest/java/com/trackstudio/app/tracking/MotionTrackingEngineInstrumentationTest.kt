@@ -2,6 +2,7 @@ package com.trackstudio.app.tracking
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.trackstudio.app.motion.model.MotionPoint
+import com.trackstudio.app.motion.model.MotionSearchMode
 import com.trackstudio.app.motion.model.MotionTrackStatus
 import com.trackstudio.app.motion.opencv.OpenCvMotionTrackingEngine
 import org.junit.Assert.assertEquals
@@ -44,6 +45,38 @@ class MotionTrackingEngineInstrumentationTest {
                 first.release()
                 unrelated.release()
             }
+        }
+    }
+
+    @Test
+    fun circleSearchTracksTheCentreUsingConsensusFromSurroundingFeatures() {
+        assertTrue("OpenCV runtime is unavailable", OpenCvRuntime.ensureLoaded())
+        val first = Mat(180, 240, CvType.CV_8UC1)
+        val second = Mat()
+        val transform = Mat(2, 3, CvType.CV_32F)
+        val engine = OpenCvMotionTrackingEngine(useColmapRecovery = false)
+        try {
+            Core.setRNGSeed(821)
+            Core.randu(first, 0.0, 255.0)
+            transform.put(0, 0, 1.0, 0.0, 4.0, 0.0, 1.0, 3.0)
+            Imgproc.warpAffine(first, second, transform, Size(240.0, 180.0))
+
+            engine.initialize(
+                first,
+                listOf(MotionPoint("circle-target", 100f, 80f, 32f, MotionSearchMode.CIRCLE)),
+                0
+            )
+            val observation = engine.trackNext(second, 1).observations.single()
+
+            assertEquals(MotionTrackStatus.TRACKED, observation.status)
+            assertEquals(104f, observation.x, 1.5f)
+            assertEquals(83f, observation.y, 1.5f)
+            assertTrue(observation.confidence > 0f)
+        } finally {
+            engine.close()
+            first.release()
+            second.release()
+            transform.release()
         }
     }
 

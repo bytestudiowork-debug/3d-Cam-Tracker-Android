@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - android-tracking-engine
+      - motion-circle-tool-settings
   workflow_dispatch:
 
 concurrency:
