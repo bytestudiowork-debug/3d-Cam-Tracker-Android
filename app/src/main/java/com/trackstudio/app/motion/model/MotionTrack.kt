@@ -3,11 +3,19 @@ package com.trackstudio.app.motion.model
 /**
  * A user-selected image-space point. Coordinates are expressed in source-frame pixels.
  */
+enum class MotionSearchMode { POINT, CIRCLE }
+
+/**
+ * A user-selected image-space tracking target. CIRCLE mode uses the radius as a
+ * feature-selection region and follows the centre using consensus motion from
+ * multiple features inside that region.
+ */
 data class MotionPoint(
     val id: String,
     val x: Float,
     val y: Float,
-    val searchRadiusPx: Float = 36f
+    val searchRadiusPx: Float = 36f,
+    val searchMode: MotionSearchMode = MotionSearchMode.POINT
 ) {
     init {
         require(id.isNotBlank()) { "A motion point must have an identifier." }

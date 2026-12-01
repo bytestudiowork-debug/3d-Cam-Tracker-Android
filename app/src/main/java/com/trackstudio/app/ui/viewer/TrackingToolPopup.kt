@@ -45,6 +45,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.trackstudio.app.motion.model.MotionSearchMode
+import com.trackstudio.app.tracking.ReconstructionMode
 import com.trackstudio.app.ui.theme.AccentPrimary
 import com.trackstudio.app.ui.theme.PanelBackground
 import com.trackstudio.app.ui.theme.PanelBorder
@@ -74,6 +76,21 @@ internal fun TrackingToolPopup(
     onAnchorChanged: (Boolean) -> Unit,
     onAnchorPinChanged: (Boolean) -> Unit,
     onColmapRecoveryChanged: (Boolean) -> Unit,
+    motionSearchMode: MotionSearchMode,
+    onMotionSearchModeChanged: (MotionSearchMode) -> Unit,
+    motionSearchRadiusPx: Float,
+    onMotionSearchRadiusChanged: (Float) -> Unit,
+    motionTrackEndFrame: Int,
+    onMotionTrackEndFrameChanged: (Int) -> Unit,
+    reconstructionMode: ReconstructionMode,
+    onReconstructionModeChanged: (ReconstructionMode) -> Unit,
+    planarSelectionTool: String,
+    onPlanarSelectionToolChanged: (String) -> Unit,
+    planarFeatureMode: String,
+    onPlanarFeatureModeChanged: (String) -> Unit,
+    planarPointCount: Int,
+    onPlanarFinishPolygon: () -> Unit,
+    onPlanarClearSurface: () -> Unit,
     onAnchorPositionChanged: (Double, Double, Double) -> Unit,
     onAnchorAxisLengthChanged: (Double) -> Unit,
     onAnchorLineWidthChanged: (Float) -> Unit,
@@ -98,7 +115,7 @@ internal fun TrackingToolPopup(
     var zText by remember(title, anchorZ) { mutableStateOf(anchorZ.toString()) }
 
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.60f * (1f - popupTransparency.coerceIn(0f, 0.85f)))).clickable(onClick = onDismiss),
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.60f * (1f - popupTransparency.coerceIn(0f, 1f)))).clickable(onClick = onDismiss),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -127,7 +144,136 @@ internal fun TrackingToolPopup(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (title == "Anchor") {
+                if (title == "Planar Tracker") {
+                    Text("SURFACE SELECTION", color = AccentPrimary, fontSize = 11.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Rectangle", "Polygon").forEach { tool ->
+                            val selected = planarSelectionTool == tool
+                            Box(
+                                Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
+                                    .background(if (selected) AccentPrimary.copy(alpha = 0.22f) else PanelSurfaceRaised)
+                                    .border(1.dp, if (selected) AccentPrimary else PanelBorder, RoundedCornerShape(9.dp))
+                                    .clickable { onPlanarSelectionToolChanged(tool) }
+                                    .padding(vertical = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(if (selected) "✓ $tool" else tool,
+                                    color = if (selected) AccentPrimary else TextPrimary, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                    Text(
+                        if (planarSelectionTool == "Rectangle") "Tap two opposite corners on the footage."
+                        else "Tap three or more corners, then finish the polygon.",
+                        color = TextSecondary, fontSize = 11.sp
+                    )
+                    Text("Surface boundary points · $planarPointCount", color = TextPrimary, fontSize = 12.sp)
+                    Text("PLANAR TRACKING ENGINE", color = AccentPrimary, fontSize = 11.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("OpenCV", "OpenCV + COLMAP SIFT").forEach { engine ->
+                            val selected = planarFeatureMode == engine
+                            Box(
+                                Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
+                                    .background(if (selected) AccentPrimary.copy(alpha = 0.22f) else PanelSurfaceRaised)
+                                    .border(1.dp, if (selected) AccentPrimary else PanelBorder, RoundedCornerShape(9.dp))
+                                    .clickable { onPlanarFeatureModeChanged(engine) }
+                                    .padding(horizontal = 7.dp, vertical = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(if (selected) "✓ $engine" else engine,
+                                    color = if (selected) AccentPrimary else TextPrimary, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Finish polygon", color = AccentPrimary, fontSize = 11.sp,
+                            modifier = Modifier.clickable(onClick = onPlanarFinishPolygon).padding(5.dp))
+                        Text("Clear surface", color = Color(0xFFFF7A83), fontSize = 11.sp,
+                            modifier = Modifier.clickable(onClick = onPlanarClearSurface).padding(5.dp))
+                    }
+                } else if (title == "3D Cam Tracker") {
+                    Text("3D TRACKING ENGINE", color = AccentPrimary, fontSize = 11.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(ReconstructionMode.GLOBAL to "Global", ReconstructionMode.CUSTOM to "Custom").forEach { (mode, label) ->
+                            val selected = reconstructionMode == mode
+                            Box(
+                                Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
+                                    .background(if (selected) AccentPrimary.copy(alpha = 0.22f) else PanelSurfaceRaised)
+                                    .border(1.dp, if (selected) AccentPrimary else PanelBorder, RoundedCornerShape(9.dp))
+                                    .clickable { onReconstructionModeChanged(mode) }
+                                    .padding(vertical = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(if (selected) "✓ $label" else label,
+                                    color = if (selected) AccentPrimary else TextPrimary, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                    Text("3D CAMERA TRACKER DISPLAY", color = AccentPrimary, fontSize = 11.sp)
+                    PopupSwitch("Show camera feature tracks", showTracks, onTracksChanged)
+                    PopupSwitch("Show world anchor", showAnchor, onAnchorChanged)
+                    PopupSwitch("Show anchor pin", showAnchorPin, onAnchorPinChanged)
+                    Text("Anchor axis length · ${String.format(java.util.Locale.US, "%.3f", anchorAxisLength)} units",
+                        color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider(
+                        value = anchorAxisLength.toFloat().coerceIn(0.001f, 1f),
+                        onValueChange = { onAnchorAxisLengthChanged(it.toDouble()) },
+                        valueRange = 0.001f..1f,
+                        onDraggingChanged = onPopupTransparencyChanged
+                    )
+                    Text("Anchor axis thickness · ${String.format(java.util.Locale.US, "%.1f", anchorLineWidthDp)} dp",
+                        color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider(
+                        value = anchorLineWidthDp.coerceIn(1f, 5f),
+                        onValueChange = { onAnchorLineWidthChanged(it) },
+                        valueRange = 1f..5f,
+                        onDraggingChanged = onPopupTransparencyChanged
+                    )
+                } else if (title == "Motion Tracker") {
+                    Text("MOTION SEARCH METHOD", color = AccentPrimary, fontSize = 11.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(MotionSearchMode.POINT to "Point search", MotionSearchMode.CIRCLE to "Circle search").forEach { (mode, label) ->
+                            val selected = motionSearchMode == mode
+                            Box(
+                                Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
+                                    .background(if (selected) AccentPrimary.copy(alpha = 0.22f) else PanelSurfaceRaised)
+                                    .border(1.dp, if (selected) AccentPrimary else PanelBorder, RoundedCornerShape(9.dp))
+                                    .clickable { onMotionSearchModeChanged(mode) }
+                                    .padding(horizontal = 8.dp, vertical = 13.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(if (selected) "✓ $label" else label,
+                                    color = if (selected) AccentPrimary else TextPrimary, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                    Text(
+                        if (motionSearchMode == MotionSearchMode.CIRCLE)
+                            "Tracks multiple image features inside the circle and estimates the centre from their shared movement."
+                        else "Tracks the selected centre point using local optical flow with optional descriptor recovery.",
+                        color = TextSecondary, fontSize = 11.sp
+                    )
+                    PopupSwitch("COLMAP SIFT recovery (Point Search)", colmapRecoveryEnabled, onColmapRecoveryChanged)
+                    if (motionSearchMode == MotionSearchMode.CIRCLE) {
+                        Text("Circle Search uses multi-feature optical-flow consensus and the centre patch for conservative reacquisition.", color = TextSecondary, fontSize = 10.sp)
+                    }
+                    Text("Tracking range · frame $currentFrame to ${motionTrackEndFrame + 1}", color = TextPrimary, fontSize = 12.sp)
+                    val rangeStart = currentFrame.coerceIn(1, frameCount.coerceAtLeast(1))
+                    val rangeEnd = frameCount.coerceAtLeast(rangeStart + 1)
+                    PopupSlider(
+                        value = (motionTrackEndFrame + 1).toFloat().coerceIn(rangeStart.toFloat(), rangeEnd.toFloat()),
+                        onValueChange = { onMotionTrackEndFrameChanged(it.roundToInt() - 1) },
+                        valueRange = rangeStart.toFloat()..rangeEnd.toFloat(),
+                        onDraggingChanged = onPopupTransparencyChanged
+                    )
+                    Text("Search region radius · ${motionSearchRadiusPx.toInt()} px", color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider(
+                        value = motionSearchRadiusPx.coerceIn(12f, 240f),
+                        onValueChange = onMotionSearchRadiusChanged,
+                        valueRange = 12f..240f,
+                        onDraggingChanged = onPopupTransparencyChanged
+                    )
+                } else if (title == "Anchor") {
                     PopupSwitch("Show world anchor", showAnchor, onAnchorChanged)
                     Text("WORLD POSITION", color = TextSecondary, fontSize = 11.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -203,34 +349,6 @@ internal fun TrackingToolPopup(
                         onDraggingChanged = onPopupTransparencyChanged
                     )
                 } else {
-                    Text("TRACKING ENGINE · SELECT MODE", color = AccentPrimary, fontSize = 11.sp)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val openCvSelected = !colmapRecoveryEnabled
-                        Box(
-                            Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
-                                .background(if (openCvSelected) AccentPrimary.copy(alpha = 0.22f) else PanelSurfaceRaised)
-                                .border(1.dp, if (openCvSelected) AccentPrimary else PanelBorder, RoundedCornerShape(9.dp))
-                                .clickable { onColmapRecoveryChanged(false) }
-                                .padding(horizontal = 8.dp, vertical = 14.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(if (openCvSelected) "✓ OpenCV only" else "OpenCV only",
-                                color = if (openCvSelected) AccentPrimary else TextPrimary, fontSize = 12.sp)
-                        }
-                        Box(
-                            Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
-                                .background(if (colmapRecoveryEnabled) AccentPrimary.copy(alpha = 0.22f) else PanelSurfaceRaised)
-                                .border(1.dp, if (colmapRecoveryEnabled) AccentPrimary else PanelBorder, RoundedCornerShape(9.dp))
-                                .clickable { onColmapRecoveryChanged(true) }
-                                .padding(horizontal = 8.dp, vertical = 14.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(if (colmapRecoveryEnabled) "✓ OpenCV + COLMAP" else "OpenCV + COLMAP",
-                                color = if (colmapRecoveryEnabled) AccentPrimary else TextPrimary, fontSize = 12.sp)
-                        }
-                    }
-                    Text("OpenCV optical flow always runs first. COLMAP SIFT recovery is used only after OpenCV loses a point.",
-                        color = TextSecondary, fontSize = 11.sp)
                     PopupSwitch("Show feature tracks", showTracks, onTracksChanged)
                     PopupSwitch("Show anchor pin", showAnchorPin, onAnchorPinChanged)
                     Text("Marker colour", color = TextPrimary, fontSize = 13.sp)

@@ -144,6 +144,8 @@ fun ViewerScreen(
     var activeToolPopup by remember { mutableStateOf<String?>(null) }
     var showReconstructionViewport by remember { mutableStateOf(false) }
     var selectedTrackingMode by remember { mutableStateOf("3D Cam Track") }
+    var motionSearchMode by remember { mutableStateOf(com.trackstudio.app.motion.model.MotionSearchMode.POINT) }
+    var motionSearchRadiusPx by remember { mutableFloatStateOf(36f) }
     var selectedMotionPointId by remember { mutableStateOf<String?>(null) }
     var planarSelectionTool by remember { mutableStateOf("Rectangle") }
     var planarFeatureMode by remember { mutableStateOf("OpenCV") }
@@ -257,7 +259,8 @@ fun ViewerScreen(
                             trackingPoints = state.trackingPointsByFrame[state.playback.currentFrame].orEmpty(),
                             anchorSegments = if (showAnchorOverlay) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             showAnchorPin = showAnchorPin,
-                            motionObservations = if (selectedTrackingMode == "Motion Tracking") currentMotionObservations else emptyList(),
+                            motionObservations = if (selectedTrackingMode == "Motion Tracking" && showTrackPointsOverlay) currentMotionObservations else emptyList(),
+                            motionPoints = state.motionPoints,
                             selectedMotionPointId = if (selectedTrackingMode == "Motion Tracking") selectedMotionPointId else null,
                             selectedMotionSearchRadiusPx = state.motionPoints.firstOrNull { it.id == selectedMotionPointId }?.searchRadiusPx ?: 36f,
                             onMotionSearchRadiusChanged = { radius ->
@@ -274,7 +277,7 @@ fun ViewerScreen(
                                     viewModel.startMotionAutoTrack(useColmapRecovery = colmapRecoveryEnabled, pointId = id)
                                 }
                             },
-                            onImageCoordinateTap = if (selectedTrackingMode == "Motion Tracking") viewModel::addMotionPoint else null,
+                            onImageCoordinateTap = if (selectedTrackingMode == "Motion Tracking") { x, y -> viewModel.addMotionPoint(x, y, motionSearchMode, motionSearchRadiusPx) } else null,
                             onPlanarCoordinateTap = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking) ::addPlanarSelectionPoint else null,
                             planarBoundary = state.planarBoundariesByFrame[state.playback.currentFrame] ?: planarSurface?.boundary ?: planarDraftPoints,
                             allowPointEditing = selectedTrackingMode == "Motion Tracking" && !(state.isMotionTracking || state.isAutoTracking || state.isPlanarTracking),
@@ -371,6 +374,11 @@ fun ViewerScreen(
                             onToggleTrackingPause = { if (state.isTrackingPaused) viewModel.resumeAutoTrack() else viewModel.pauseAutoTrack() },
                             onOpen3DTest = { activeToolPopup = "Anchor" },
                             onOpenTrackerTools = { activeToolPopup = "Tracker Tools" },
+                            onOpenToolSettings = { tool -> selectedTrackingMode = when (tool) {
+                                "3D Cam Tracker" -> "3D Cam Track"
+                                "Motion Tracker" -> "Motion Tracking"
+                                else -> "Planar Tracker"
+                            }; activeToolPopup = tool },
                             onOpenReconstruction = { showReconstructionViewport = true },
                             modifier = Modifier
                                 .width(panelWidth)
@@ -429,6 +437,11 @@ fun ViewerScreen(
                         onToggleTrackingPause = { if (state.isTrackingPaused) viewModel.resumeAutoTrack() else viewModel.pauseAutoTrack() },
                         onOpen3DTest = { activeToolPopup = "Anchor" },
                         onOpenTrackerTools = { activeToolPopup = "Tracker Tools" },
+                        onOpenToolSettings = { tool -> selectedTrackingMode = when (tool) {
+                            "3D Cam Tracker" -> "3D Cam Track"
+                            "Motion Tracker" -> "Motion Tracking"
+                            else -> "Planar Tracker"
+                        }; activeToolPopup = tool },
                         onOpenReconstruction = { showReconstructionViewport = true },
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
@@ -477,6 +490,27 @@ fun ViewerScreen(
                 showAnchor = showAnchorOverlay,
                 showAnchorPin = showAnchorPin,
                 colmapRecoveryEnabled = colmapRecoveryEnabled,
+                motionSearchMode = state.motionPoints.firstOrNull { it.id == selectedMotionPointId }?.searchMode ?: motionSearchMode,
+                onMotionSearchModeChanged = { mode ->
+                    motionSearchMode = mode
+                    selectedMotionPointId?.let { viewModel.setMotionPointSearchMode(it, mode) }
+                },
+                motionSearchRadiusPx = state.motionPoints.firstOrNull { it.id == selectedMotionPointId }?.searchRadiusPx ?: motionSearchRadiusPx,
+                onMotionSearchRadiusChanged = { radius ->
+                    motionSearchRadiusPx = radius
+                    selectedMotionPointId?.let { viewModel.setMotionPointSearchRadius(it, radius) }
+                },
+                motionTrackEndFrame = motionTrackEndFrame,
+                onMotionTrackEndFrameChanged = { motionTrackEndFrame = it.coerceIn(state.playback.currentFrame, (state.playback.frameCount - 1).coerceAtLeast(0)) },
+                reconstructionMode = state.reconstructionMode,
+                onReconstructionModeChanged = viewModel::setReconstructionMode,
+                planarSelectionTool = planarSelectionTool,
+                onPlanarSelectionToolChanged = { planarSelectionTool = it; clearPlanarSelection() },
+                planarFeatureMode = planarFeatureMode,
+                onPlanarFeatureModeChanged = { planarFeatureMode = it },
+                planarPointCount = planarSurface?.boundary?.size ?: planarDraftPoints.size,
+                onPlanarFinishPolygon = ::finishPlanarPolygon,
+                onPlanarClearSurface = ::clearPlanarSelection,
                 anchorX = state.anchorPositionX,
                 anchorY = state.anchorPositionY,
                 anchorZ = state.anchorPositionZ,
@@ -498,7 +532,7 @@ fun ViewerScreen(
                 markerOutline = markerOutline,
                 markerOpacity = markerOpacity,
                 popupTransparency = popupTransparency,
-                onPopupTransparencyChanged = { dragging -> popupTransparency = if (dragging) 0.68f else 0f },
+                onPopupTransparencyChanged = { dragging -> popupTransparency = if (dragging) 1f else 0f },
                 onMarkerOpacityChanged = { markerOpacity = it },
                 onMarkerColorChanged = { markerColorArgb = it },
                 onMarkerSizeChanged = { markerSizeDp = it },
@@ -517,6 +551,7 @@ private fun ViewerPanel(
     anchorSegments: List<TrackingAnchorSegment>,
     showAnchorPin: Boolean,
     motionObservations: List<com.trackstudio.app.motion.model.MotionTrackObservation>,
+    motionPoints: List<com.trackstudio.app.motion.model.MotionPoint>,
     selectedMotionPointId: String?,
     selectedMotionSearchRadiusPx: Float,
     onMotionSearchRadiusChanged: (Float) -> Unit,
@@ -570,6 +605,7 @@ private fun ViewerPanel(
             anchorSegments = anchorSegments,
             showAnchorPin = showAnchorPin,
             motionObservations = motionObservations,
+            motionPoints = motionPoints,
             selectedMotionPointId = selectedMotionPointId,
             selectedMotionSearchRadiusPx = selectedMotionSearchRadiusPx,
             onMotionPointSelected = onMotionPointSelected,
@@ -602,7 +638,8 @@ private fun ViewerPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("POINT $pointNumber · DRAG TO MOVE", color = Color(0xFFB8F8E7), fontSize = 10.sp)
+                val selectedMode = motionPoints.firstOrNull { it.id == selectedMotionPointId }?.searchMode
+                Text("${if (selectedMode == com.trackstudio.app.motion.model.MotionSearchMode.CIRCLE) "CIRCLE" else "POINT"} $pointNumber · DRAG TO MOVE", color = Color(0xFFB8F8E7), fontSize = 10.sp)
                 Text(
                     "−", color = Color.White, fontSize = 16.sp,
                     modifier = Modifier.clickable {
