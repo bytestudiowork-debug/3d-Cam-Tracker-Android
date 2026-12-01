@@ -13,7 +13,7 @@ val PanelBorder = Color(0xFF1F2E4A)
 val PanelBorderFocused = Color(0xFF2F7BFF)
 
 val TextPrimary = Color(0xFFE8EEF9)
-val TextSecondary = Color(0xFF93A1BC)
+val TextSecondary = Color(0xFFB8C5D8)
 val TextDisabled = Color(0xFF56627A)
 
 val AccentPrimary = Color(0xFF2F7BFF)
