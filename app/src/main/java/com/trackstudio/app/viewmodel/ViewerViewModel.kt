@@ -35,6 +35,7 @@ import com.trackstudio.app.data.io.ProxyProgress
 import com.trackstudio.app.util.FileUtils
 import com.trackstudio.app.motion.api.MotionTrackingEngine
 import com.trackstudio.app.motion.model.MotionPoint
+import com.trackstudio.app.motion.model.MotionSearchMode
 import com.trackstudio.app.motion.model.MotionTrackObservation
 import com.trackstudio.app.motion.model.MotionTrackHistory
 import com.trackstudio.app.motion.model.MotionTrackStatus
@@ -473,7 +474,7 @@ class ViewerViewModel(
         }
     }
 
-    fun addMotionPoint(x: Float, y: Float) {
+    fun addMotionPoint(x: Float, y: Float, searchMode: MotionSearchMode = MotionSearchMode.POINT, searchRadiusPx: Float = 36f) {
         val bitmap = _uiState.value.currentBitmap ?: return
         if (_uiState.value.isMotionTracking || !x.isFinite() || !y.isFinite()) return
         if (x < 0f || y < 0f || x >= bitmap.width || y >= bitmap.height) return
@@ -482,7 +483,9 @@ class ViewerViewModel(
         val point = MotionPoint(
             "motion-${java.util.UUID.randomUUID()}",
             x * trackingWidth / bitmap.width.toFloat(),
-            y * trackingHeight / bitmap.height.toFloat()
+            y * trackingHeight / bitmap.height.toFloat(),
+            searchRadiusPx = searchRadiusPx.coerceIn(12f, 240f),
+            searchMode = searchMode
         )
         _uiState.update { state ->
             val frameIndex = state.playback.currentFrame
@@ -543,6 +546,15 @@ class ViewerViewModel(
         _uiState.update { state ->
             state.copy(motionPoints = state.motionPoints.map { point ->
                 if (point.id == id) point.copy(searchRadiusPx = radius) else point
+            })
+        }
+    }
+
+    fun setMotionPointSearchMode(id: String, searchMode: MotionSearchMode) {
+        if (_uiState.value.isMotionTracking) return
+        _uiState.update { state ->
+            state.copy(motionPoints = state.motionPoints.map { point ->
+                if (point.id == id) point.copy(searchMode = searchMode) else point
             })
         }
     }

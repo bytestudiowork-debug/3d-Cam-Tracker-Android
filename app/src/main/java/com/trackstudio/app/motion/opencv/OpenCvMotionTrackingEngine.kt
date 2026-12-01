@@ -2,6 +2,7 @@ package com.trackstudio.app.motion.opencv
 
 import com.trackstudio.app.motion.api.MotionTrackingEngine
 import com.trackstudio.app.motion.model.MotionPoint
+import com.trackstudio.app.motion.model.MotionSearchMode
 import com.trackstudio.app.motion.model.MotionTrackObservation
 import com.trackstudio.app.motion.model.MotionTrackStatus
 import com.trackstudio.app.motion.model.MotionTrackingResult
@@ -13,9 +14,11 @@ import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.MatOfByte
 import org.opencv.core.MatOfFloat
+import org.opencv.core.MatOfPoint
 import org.opencv.core.MatOfPoint2f
 import org.opencv.core.Point
 import org.opencv.core.Rect
+import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.core.TermCriteria
 import org.opencv.imgproc.Imgproc
@@ -45,6 +48,8 @@ class OpenCvMotionTrackingEngine(
         val templateOffsetX: Float,
         val templateOffsetY: Float,
         val searchRadiusPx: Float,
+        val searchMode: MotionSearchMode,
+        var supportFeatures: List<Point> = emptyList(),
         var lostFrames: Int = 0,
         var lastSiftAttemptFrame: Int = -1,
         var descriptor: ByteArray? = null,
@@ -106,7 +111,11 @@ class OpenCvMotionTrackingEngine(
                 referenceTemplate = patch.clone(),
                 templateOffsetX = (point.x - left).coerceIn(0f, templateWidth - 1f),
                 templateOffsetY = (point.y - top).coerceIn(0f, templateHeight - 1f),
-                searchRadiusPx = point.searchRadiusPx
+                searchRadiusPx = point.searchRadiusPx,
+                searchMode = point.searchMode,
+                supportFeatures = if (point.searchMode == MotionSearchMode.CIRCLE) {
+                    extractCircleFeatures(firstFrame, point.x, point.y, point.searchRadiusPx)
+                } else emptyList()
             )
         }
         if (useColmapRecovery) {
@@ -144,7 +153,12 @@ class OpenCvMotionTrackingEngine(
             if (cachedFrame !== previous && cachedFrame !== frame) cacheIterator.remove()
         }
 
-        val activePoints = points.filter { it.status == MotionTrackStatus.TRACKED }
+        // POINT mode preserves the original single-target LK pipeline. CIRCLE mode
+        // follows a cloud of local features and estimates the centre from their
+        // robust consensus displacement.
+        val activePoints = points.filter {
+            it.status == MotionTrackStatus.TRACKED && it.searchMode == MotionSearchMode.POINT
+        }
         if (activePoints.isNotEmpty()) {
             val previousPoints = MatOfPoint2f(
                 *activePoints.map { Point(it.x.toDouble(), it.y.toDouble()) }.toTypedArray()
@@ -280,12 +294,15 @@ class OpenCvMotionTrackingEngine(
             }
         }
 
-        // COLMAP mode periodically verifies healthy LK tracks with their SIFT
+        trackCircleRegions(previous, frame)
+
+        // COLMAP mode periodically verifies healthy POINT-mode LK tracks with their SIFT
         // descriptor. Weak optical-flow estimates get an earlier check; strong tracks
         // are checked every few frames. This can correct gradual LK drift locally.
         if (useColmapRecovery) {
             val siftAssistedPoints = points.filter { state ->
-                state.status == MotionTrackStatus.TRACKED &&
+                state.searchMode == MotionSearchMode.POINT &&
+                    state.status == MotionTrackStatus.TRACKED &&
                     (state.confidence < SIFT_ASSIST_CONFIDENCE || frameIndex % SIFT_VERIFY_INTERVAL_FRAMES == 0) &&
                     (state.lastSiftAttemptFrame < 0 || frameIndex - state.lastSiftAttemptFrame >= SIFT_MIN_RETRY_INTERVAL_FRAMES)
             }
@@ -299,7 +316,8 @@ class OpenCvMotionTrackingEngine(
 
             // LOST points get a wider local descriptor recovery search.
             val siftRecoveryPoints = points.filter { state ->
-                state.status == MotionTrackStatus.LOST &&
+                state.searchMode == MotionSearchMode.POINT &&
+                    state.status == MotionTrackStatus.LOST &&
                     (state.lastSiftAttemptFrame < 0 ||
                         frameIndex - state.lastSiftAttemptFrame >= SIFT_RETRY_INTERVAL_FRAMES)
             }
@@ -332,7 +350,7 @@ class OpenCvMotionTrackingEngine(
         }
 
         // Keep attempting conservative template reacquisition while a point is occluded.
-        points.filter { it.status == MotionTrackStatus.LOST }.forEach { state ->
+        points.filter { it.status == MotionTrackStatus.LOST && it.searchMode == MotionSearchMode.POINT }.forEach { state ->
             if (tryReacquire(state, frame)) {
                 state.status = MotionTrackStatus.TRACKED
                 // Template matching can bridge a short occlusion, but its patch may
@@ -362,6 +380,165 @@ class OpenCvMotionTrackingEngine(
                 )
             }
         )
+    }
+
+    /**
+     * Tracks all detected features inside each circular selection region. A median
+     * displacement rejects individual mismatches and moves the selected centre with
+     * the local object's dominant motion rather than following one centre pixel.
+     */
+    private fun trackCircleRegions(previous: Mat, frame: Mat) {
+        points.filter { it.searchMode == MotionSearchMode.CIRCLE }.forEach { state ->
+            if (state.status == MotionTrackStatus.LOST) {
+                val recoveryRadius = (state.searchRadiusPx + state.lostFrames * REACQUIRE_RADIUS_STEP)
+                    .coerceAtMost(MAX_REACQUIRE_RADIUS.toFloat())
+                val recovered = extractCircleFeatures(frame, state.x, state.y, recoveryRadius)
+                if (recovered.size >= MIN_CIRCLE_FEATURES) {
+                    state.supportFeatures = recovered
+                    state.status = MotionTrackStatus.TRACKED
+                    state.confidence = 0.25f
+                    state.lostFrames = 0
+                } else {
+                    state.lostFrames += 1
+                }
+                return@forEach
+            }
+
+            var source = state.supportFeatures
+            if (source.size < MIN_CIRCLE_FEATURES) {
+                source = extractCircleFeatures(previous, state.x, state.y, state.searchRadiusPx)
+                state.supportFeatures = source
+                if (source.size < MIN_CIRCLE_FEATURES) {
+                    state.status = MotionTrackStatus.LOST
+                    state.confidence = 0f
+                    state.lostFrames += 1
+                    return@forEach
+                }
+            }
+
+            val input = MatOfPoint2f(*state.supportFeatures.toTypedArray())
+            val output = MatOfPoint2f()
+            val forwardStatus = MatOfByte()
+            val forwardErrors = MatOfFloat()
+            val backwardInput = MatOfPoint2f()
+            val backwardOutput = MatOfPoint2f()
+            val backwardStatus = MatOfByte()
+            val backwardErrors = MatOfFloat()
+            try {
+                Video.calcOpticalFlowPyrLK(
+                    previous, frame, input, output, forwardStatus, forwardErrors,
+                    Size(windowSize.toDouble(), windowSize.toDouble()), pyramidLevels,
+                    TermCriteria(TermCriteria.COUNT or TermCriteria.EPS, 30, 0.01), 0, 1e-4
+                )
+                val next = if (!output.empty()) output.toArray() else emptyArray()
+                val statuses = if (!forwardStatus.empty()) forwardStatus.toArray() else ByteArray(0)
+                val errors = if (!forwardErrors.empty()) forwardErrors.toArray() else FloatArray(0)
+                val candidates = ArrayList<Pair<Point, Point>>()
+                state.supportFeatures.forEachIndexed { index, old ->
+                    val new = next.getOrNull(index)
+                    val error = errors.getOrNull(index)
+                    if (statuses.getOrNull(index)?.toInt() == 1 && new != null &&
+                        error != null && error.isFinite() && error <= maximumPatchError &&
+                        new.x >= 0.0 && new.y >= 0.0 &&
+                        new.x < frame.cols().toDouble() && new.y < frame.rows().toDouble()
+                    ) candidates += old to new
+                }
+                if (candidates.isNotEmpty()) {
+                    backwardInput.fromArray(*candidates.map { it.second }.toTypedArray())
+                    Video.calcOpticalFlowPyrLK(
+                        frame, previous, backwardInput, backwardOutput, backwardStatus, backwardErrors,
+                        Size(windowSize.toDouble(), windowSize.toDouble()), pyramidLevels,
+                        TermCriteria(TermCriteria.COUNT or TermCriteria.EPS, 30, 0.01), 0, 1e-4
+                    )
+                }
+                val returned = if (!backwardOutput.empty()) backwardOutput.toArray() else emptyArray()
+                val backStatus = if (!backwardStatus.empty()) backwardStatus.toArray() else ByteArray(0)
+                val dx = ArrayList<Float>()
+                val dy = ArrayList<Float>()
+                val accepted = ArrayList<Point>()
+                candidates.forEachIndexed { index, pair ->
+                    val back = returned.getOrNull(index)
+                    if (backStatus.getOrNull(index)?.toInt() == 1 && back != null &&
+                        kotlin.math.hypot(back.x - pair.first.x, back.y - pair.first.y) <= MAX_FORWARD_BACKWARD_ERROR_PX
+                    ) {
+                        dx += (pair.second.x - pair.first.x).toFloat()
+                        dy += (pair.second.y - pair.first.y).toFloat()
+                        accepted += pair.second
+                    }
+                }
+                val minimumAccepted = maxOf(MIN_CIRCLE_FEATURES, (state.supportFeatures.size * CIRCLE_MIN_INLIER_RATIO).toInt())
+                if (accepted.size >= minimumAccepted) {
+                    val moveX = median(dx)
+                    val moveY = median(dy)
+                    val nextX = state.x + moveX
+                    val nextY = state.y + moveY
+                    if (nextX >= 0f && nextY >= 0f && nextX < frame.cols() && nextY < frame.rows()) {
+                        state.x = nextX
+                        state.y = nextY
+                        state.velocityX = state.velocityX * VELOCITY_SMOOTHING + moveX * (1f - VELOCITY_SMOOTHING)
+                        state.velocityY = state.velocityY * VELOCITY_SMOOTHING + moveY * (1f - VELOCITY_SMOOTHING)
+                        state.supportFeatures = accepted
+                        state.confidence = (accepted.size.toFloat() / source.size.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        state.status = MotionTrackStatus.TRACKED
+                        state.lostFrames = 0
+                    } else {
+                        state.status = MotionTrackStatus.LOST
+                        state.confidence = 0f
+                        state.lostFrames += 1
+                    }
+                } else {
+                    state.status = MotionTrackStatus.LOST
+                    state.confidence = 0f
+                    state.lostFrames += 1
+                }
+            } finally {
+                input.release()
+                output.release()
+                forwardStatus.release()
+                forwardErrors.release()
+                backwardInput.release()
+                backwardOutput.release()
+                backwardStatus.release()
+                backwardErrors.release()
+            }
+        }
+    }
+
+    private fun extractCircleFeatures(frame: Mat, centerX: Float, centerY: Float, radius: Float): List<Point> {
+        if (frame.empty()) return emptyList()
+        val safeRadius = radius.roundToInt().coerceIn(12, min(frame.cols(), frame.rows()))
+        val left = (centerX.roundToInt() - safeRadius).coerceAtLeast(0)
+        val top = (centerY.roundToInt() - safeRadius).coerceAtLeast(0)
+        val right = (centerX.roundToInt() + safeRadius + 1).coerceAtMost(frame.cols())
+        val bottom = (centerY.roundToInt() + safeRadius + 1).coerceAtMost(frame.rows())
+        if (right - left < 7 || bottom - top < 7) return emptyList()
+        val region = frame.submat(Rect(left, top, right - left, bottom - top))
+        val mask = Mat.zeros(region.rows(), region.cols(), CvType.CV_8UC1)
+        val corners = MatOfPoint()
+        try {
+            Imgproc.circle(
+                mask,
+                Point((centerX - left).toDouble(), (centerY - top).toDouble()),
+                safeRadius,
+                Scalar(255.0),
+                -1
+            )
+            Imgproc.goodFeaturesToTrack(
+                region, corners, MAX_CIRCLE_FEATURES, CIRCLE_FEATURE_QUALITY,
+                CIRCLE_FEATURE_MIN_DISTANCE, mask, 3, false, 0.04
+            )
+            return corners.toArray().map { Point(it.x + left, it.y + top) }
+        } finally {
+            region.release()
+            mask.release()
+            corners.release()
+        }
+    }
+
+    private fun median(values: List<Float>): Float {
+        if (values.isEmpty()) return 0f
+        val sorted = values.sorted()
+        return sorted[sorted.size / 2]
     }
 
     private data class SiftFrameFeatures(
@@ -617,6 +794,11 @@ class OpenCvMotionTrackingEngine(
     }
 
     private companion object {
+        const val MIN_CIRCLE_FEATURES = 3
+        const val MAX_CIRCLE_FEATURES = 48
+        const val CIRCLE_FEATURE_QUALITY = 0.01
+        const val CIRCLE_FEATURE_MIN_DISTANCE = 4.0
+        const val CIRCLE_MIN_INLIER_RATIO = 0.25f
         const val DEFAULT_WINDOW_SIZE = 21
         const val DEFAULT_PYRAMID_LEVELS = 3
         const val DEFAULT_MAXIMUM_PATCH_ERROR = 45f

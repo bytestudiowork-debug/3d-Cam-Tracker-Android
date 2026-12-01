@@ -90,6 +90,7 @@ fun WorkspaceRightPanel(
     onToggleTrackingPause: () -> Unit,
     onOpen3DTest: () -> Unit,
     onOpenTrackerTools: () -> Unit,
+    onOpenToolSettings: (String) -> Unit,
     onOpenReconstruction: () -> Unit,
     selectedTrackingMode: String,
     onTrackingModeSelected: (String) -> Unit,
@@ -116,8 +117,8 @@ fun WorkspaceRightPanel(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         PanelCard(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("TRACKING MODE", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("ACTIVE TRACKER", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("3D Cam Track", "Motion Tracking", "Planar Tracker").forEach { mode ->
                         val selected = selectedTrackingMode == mode
@@ -125,87 +126,12 @@ fun WorkspaceRightPanel(
                             Modifier.clip(RoundedCornerShape(7.dp))
                                 .background(if (selected) AccentPrimary.copy(alpha = 0.18f) else PanelSurfaceRaised)
                                 .clickable { onTrackingModeSelected(mode) }
-                                .padding(horizontal = 9.dp, vertical = 7.dp)
+                                .padding(horizontal = 9.dp, vertical = 8.dp)
                         ) {
-                            Text(mode, color = if (selected) AccentPrimary else TextSecondary, fontSize = 10.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+                            Text(mode, color = if (selected) AccentPrimary else TextSecondary, fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
                         }
                     }
-                }
-                if (selectedTrackingMode == "Planar Tracker") {
-                    Text("SURFACE SELECTION", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("Rectangle", "Polygon").forEach { tool ->
-                            val selected = planarSelectionTool == tool
-                            Box(
-                                Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
-                                    .background(if (selected) AccentPrimary.copy(alpha = 0.18f) else PanelSurfaceRaised)
-                                    .clickable { onPlanarSelectionToolChanged(tool) }
-                                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(tool, color = if (selected) AccentPrimary else TextSecondary, fontSize = 10.sp)
-                            }
-                        }
-                    }
-                    Text(
-                        if (planarSelectionTool == "Rectangle") "Tap two opposite corners on the footage."
-                        else "Tap at least three corners, then finish the polygon.",
-                        color = TextSecondary, fontSize = 9.sp
-                    )
-                    Text("Selected boundary points: $planarPointCount", color = TextSecondary, fontSize = 9.sp)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("OpenCV", "OpenCV + COLMAP SIFT").forEach { engine ->
-                            val selected = planarFeatureMode == engine
-                            Box(
-                                Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
-                                    .background(if (selected) AccentPrimary.copy(alpha = 0.18f) else PanelSurfaceRaised)
-                                    .clickable { onPlanarFeatureModeChanged(engine) }
-                                    .padding(horizontal = 7.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(engine, color = if (selected) AccentPrimary else TextSecondary, fontSize = 9.sp)
-                            }
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Finish polygon", color = AccentPrimary, fontSize = 9.sp,
-                            modifier = Modifier.clickable(onClick = onPlanarFinishPolygon).padding(4.dp))
-                        Text("Clear surface", color = AccentError, fontSize = 9.sp,
-                            modifier = Modifier.clickable(onClick = onPlanarClearSurface).padding(4.dp))
-                    }
-                }
-                if (selectedTrackingMode == "Motion Tracking") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("$motionPointCount points selected · tap footage to add", color = TextSecondary, fontSize = 9.sp, modifier = Modifier.weight(1f))
-                        Text("Clear", color = AccentPrimary, fontSize = 9.sp, modifier = Modifier.clickable(onClick = onClearMotionPoints).padding(4.dp))
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Seed frame ${currentFrame + 1}", color = TextSecondary, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                        Text("End", color = TextSecondary, fontSize = 10.sp)
-                        var endFrameText by remember(frameCount) { mutableStateOf(frameCount.coerceAtLeast(1).toString()) }
-                        BasicTextField(
-                            value = endFrameText,
-                            onValueChange = { value ->
-                                val digits = value.filter(Char::isDigit).take(7)
-                                endFrameText = digits
-                                digits.toIntOrNull()?.let { requested ->
-                                    val minimum = (currentFrame + 2).coerceAtMost(frameCount.coerceAtLeast(1))
-                                    onMotionTrackEndFrameChanged((requested - 1).coerceIn(minimum - 1, (frameCount - 1).coerceAtLeast(0)))
-                                }
-                            },
-                            modifier = Modifier.width(58.dp).clip(RoundedCornerShape(6.dp)).background(PanelSurfaceRaised).padding(horizontal = 8.dp, vertical = 7.dp),
-                            singleLine = true,
-                            textStyle = TextStyle(color = TextPrimary, fontSize = 11.sp),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                        )
-                    }
-                    Text("Range: ${currentFrame + 1} – ${motionTrackEndFrame + 1}", color = TextSecondary, fontSize = 9.sp)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("OpenCV + COLMAP recovery", color = TextSecondary, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                        Switch(checked = useColmapRecovery, onCheckedChange = onColmapRecoveryChanged,
-                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = AccentPrimary))
-                    }
-                    Text("Use the current frame as the seed. Set the end frame to split tracking into separate engine passes.", color = TextSecondary, fontSize = 9.sp)
                 }
             }
         }
@@ -243,7 +169,7 @@ fun WorkspaceRightPanel(
 
         when (selectedTab) {
             "Tracking" -> TrackingToolsCard(isAutoTracking, isTrackingPaused, trackingProgress, trackingError, trackingSummary, hasCameraSolve, trackingExportMessage, onExportCameraSolve, onAutoTrack, onCancelAutoTrack, onToggleTrackingPause, selectedTrackingMode, planarPointCount >= 3)
-            "Tools" -> QuickActionsCard(onOpen3DTest, onOpenTrackerTools, onOpenReconstruction)
+            "Tools" -> QuickActionsCard(onOpen3DTest, onOpenTrackerTools, onOpenToolSettings, onOpenReconstruction)
             else -> ProjectSummaryCard(projectName, fps, frameCount)
         }
     }
@@ -576,6 +502,7 @@ private fun TrackPointsSection() {
 private fun QuickActionsCard(
     onOpen3DTest: () -> Unit,
     onOpenTrackerTools: () -> Unit,
+    onOpenToolSettings: (String) -> Unit,
     onOpenReconstruction: () -> Unit
 ) {
     PanelCard(modifier = Modifier.fillMaxWidth()) {
@@ -583,8 +510,11 @@ private fun QuickActionsCard(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            ToolEntry("3D Cam Tracker", "Camera solve and reconstruction settings", Icons.Outlined.ViewInAr) { onOpenToolSettings("3D Cam Tracker") }
+            ToolEntry("Motion Tracker", "Point search, circle search and recovery engine", Icons.Outlined.GpsFixed) { onOpenToolSettings("Motion Tracker") }
+            ToolEntry("Planar Tracker", "Surface selection and planar tracking engine", Icons.Outlined.ScatterPlot) { onOpenToolSettings("Planar Tracker") }
+            ToolEntry("Tracker Style", "Shared point and tracking-overlay appearance", Icons.Outlined.Build, onOpenTrackerTools)
             ToolEntry("Anchor", "Set a world-space XYZ anchor and coordinate axes", Icons.Outlined.GpsFixed, onOpen3DTest)
-            ToolEntry("Tracker Tools", "Inspect feature tracks and overlay visibility", Icons.Outlined.ScatterPlot, onOpenTrackerTools)
             ToolEntry("3D Reconstruction", "Inspect the solved camera path and 3D landmarks", Icons.Outlined.ViewInAr, onOpenReconstruction)
         }
     }

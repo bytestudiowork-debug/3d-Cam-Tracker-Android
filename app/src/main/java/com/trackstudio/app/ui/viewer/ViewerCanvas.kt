@@ -45,6 +45,8 @@ import androidx.compose.ui.platform.LocalDensity
 import com.trackstudio.app.tracking.CameraFeatureObservation
 import com.trackstudio.app.tracking.TrackingAnchorSegment
 import com.trackstudio.app.tracking.PlanarPoint
+import com.trackstudio.app.motion.model.MotionPoint
+import com.trackstudio.app.motion.model.MotionSearchMode
 import com.trackstudio.app.motion.model.MotionTrackObservation
 import com.trackstudio.app.motion.model.MotionTrackStatus
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -79,6 +81,7 @@ fun ViewerCanvas(
     anchorSegments: List<TrackingAnchorSegment> = emptyList(),
     showAnchorPin: Boolean = false,
     motionObservations: List<MotionTrackObservation> = emptyList(),
+    motionPoints: List<MotionPoint> = emptyList(),
     selectedMotionPointId: String? = null,
     selectedMotionSearchRadiusPx: Float = 36f,
     onMotionPointSelected: ((String?) -> Unit)? = null,
@@ -420,31 +423,54 @@ fun ViewerCanvas(
                             imageTop + observation.y * coordinateScaleY * fitScale
                         )
                         val selected = observation.pointId == selectedMotionPointId
-                        val pointColor = when (observation.status) {
-                            MotionTrackStatus.TRACKED -> if (selected) Color(0xFF36E0B5) else Color(0xFFFFC857)
+                        val baseMotionColor = when (observation.status) {
+                            MotionTrackStatus.TRACKED -> if (selected) Color(0xFF36E0B5) else trackingPointColor
                             MotionTrackStatus.LOST -> Color(0xFFFF5B68)
                         }
-                        val searchHalf = (if (selected) {
-                            selectedMotionSearchRadiusPx.coerceIn(12f, 240f)
-                        } else 36f) * coordinateScaleX * fitScale
-                        // AE/Nuke-style overlay: one light dashed search region and
-                        // a precise plus reticle instead of a bulky feature square.
-                        drawRect(
-                            color = pointColor.copy(alpha = if (selected) 0.82f else 0.34f),
-                            topLeft = Offset(center.x - searchHalf, center.y - searchHalf),
-                            size = Size(searchHalf * 2f, searchHalf * 2f),
-                            style = Stroke(
-                                width = if (selected) 1.2f else 0.8f,
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
+                        val pointColor = baseMotionColor.copy(alpha = baseMotionColor.alpha * markerOpacity)
+                        val pointModel = motionPoints.firstOrNull { it.id == observation.pointId }
+                        val radiusPx = (pointModel?.searchRadiusPx ?: if (selected) selectedMotionSearchRadiusPx else 36f)
+                            .coerceIn(12f, 240f)
+                        val searchRadius = radiusPx * coordinateScaleX * fitScale
+                        val mode = pointModel?.searchMode ?: MotionSearchMode.POINT
+                        val regionColor = pointColor.copy(alpha = if (selected) 0.82f else 0.34f)
+                        if (mode == MotionSearchMode.CIRCLE) {
+                            // Thin circular ROI: every detected feature inside this radius
+                            // contributes to the centre's robust motion estimate.
+                            drawCircle(
+                                color = regionColor,
+                                radius = searchRadius,
+                                center = center,
+                                style = Stroke(
+                                    width = if (selected) 1.15f else 0.75f,
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
+                                )
                             )
-                        )
-                        val arm = if (selected) 9.dp.toPx() else 7.dp.toPx()
-                        val centerGap = 2.dp.toPx()
-                        val thinStroke = if (selected) 0.75.dp.toPx() else 0.65.dp.toPx()
-                        drawLine(pointColor, Offset(center.x - arm, center.y), Offset(center.x - centerGap, center.y), strokeWidth = thinStroke)
-                        drawLine(pointColor, Offset(center.x + centerGap, center.y), Offset(center.x + arm, center.y), strokeWidth = thinStroke)
-                        drawLine(pointColor, Offset(center.x, center.y - arm), Offset(center.x, center.y - centerGap), strokeWidth = thinStroke)
-                        drawLine(pointColor, Offset(center.x, center.y + centerGap), Offset(center.x, center.y + arm), strokeWidth = thinStroke)
+                            drawCircle(pointColor, radius = (trackingPointSizeDp.coerceIn(2f, 5.5f) * 0.65f).dp.toPx(), center = center)
+                        } else {
+                            drawRect(
+                                color = regionColor,
+                                topLeft = Offset(center.x - searchRadius, center.y - searchRadius),
+                                size = Size(searchRadius * 2f, searchRadius * 2f),
+                                style = Stroke(
+                                    width = if (selected) 1.2f else 0.8f,
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
+                                )
+                            )
+                            val arm = (trackingPointSizeDp.coerceIn(2f, 5.5f) * 2.2f).dp.toPx()
+                            val centerGap = 2.dp.toPx()
+                            val thinStroke = if (selected) 0.75.dp.toPx() else 0.65.dp.toPx()
+                            val arms = listOf(
+                                Offset(center.x - arm, center.y) to Offset(center.x - centerGap, center.y),
+                                Offset(center.x + centerGap, center.y) to Offset(center.x + arm, center.y),
+                                Offset(center.x, center.y - arm) to Offset(center.x, center.y - centerGap),
+                                Offset(center.x, center.y + centerGap) to Offset(center.x, center.y + arm)
+                            )
+                            arms.forEach { (start, end) ->
+                                if (trackingPointOutline) drawLine(Color.Black.copy(alpha = 0.9f * markerOpacity), start, end, strokeWidth = thinStroke + 0.8.dp.toPx())
+                                drawLine(pointColor, start, end, strokeWidth = thinStroke)
+                            }
+                        }
                     }
                     trackingPoints.forEach { point ->
                         val x = imageLeft + point.x.toFloat() * coordinateScaleX * fitScale
