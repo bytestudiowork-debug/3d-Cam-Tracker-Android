@@ -355,6 +355,11 @@ fun ViewerScreen(
                             onNextFrame = viewModel::nextFrame,
                             onSeek = viewModel::seekTo,
                             onSpeedChanged = viewModel::setPlaybackSpeed,
+                            onUndo = viewModel::undo,
+                            onRedo = viewModel::redo,
+                            onTrimStartChanged = viewModel::setTimelineTrimStart,
+                            onTrimEndChanged = viewModel::setTimelineTrimEnd,
+                            onResetTrim = viewModel::resetTimelineTrim,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = if (fullscreen) 0.dp else gap)
