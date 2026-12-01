@@ -373,6 +373,8 @@ fun ViewerScreen(
                     motionSearchRadiusPx = radius
                     selectedMotionPointId?.let { viewModel.setMotionPointSearchRadius(it, radius) }
                 },
+                motionTrackEndFrame = motionTrackEndFrame,
+                onMotionTrackEndFrameChanged = { motionTrackEndFrame = it.coerceIn(state.playback.currentFrame, (state.playback.frameCount - 1).coerceAtLeast(0)) },
                 reconstructionMode = state.reconstructionMode,
                 onReconstructionModeChanged = viewModel::setReconstructionMode,
                 planarSelectionTool = planarSelectionTool,

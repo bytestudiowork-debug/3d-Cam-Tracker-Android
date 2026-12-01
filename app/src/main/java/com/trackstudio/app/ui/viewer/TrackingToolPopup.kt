@@ -80,6 +80,8 @@ internal fun TrackingToolPopup(
     onMotionSearchModeChanged: (MotionSearchMode) -> Unit,
     motionSearchRadiusPx: Float,
     onMotionSearchRadiusChanged: (Float) -> Unit,
+    motionTrackEndFrame: Int,
+    onMotionTrackEndFrameChanged: (Int) -> Unit,
     reconstructionMode: ReconstructionMode,
     onReconstructionModeChanged: (ReconstructionMode) -> Unit,
     planarSelectionTool: String,
@@ -252,6 +254,15 @@ internal fun TrackingToolPopup(
                         color = TextSecondary, fontSize = 11.sp
                     )
                     PopupSwitch("COLMAP SIFT recovery", colmapRecoveryEnabled, onColmapRecoveryChanged)
+                    Text("Tracking range · frame $currentFrame to ${motionTrackEndFrame + 1}", color = TextPrimary, fontSize = 12.sp)
+                    val rangeStart = currentFrame.coerceIn(1, frameCount.coerceAtLeast(1))
+                    val rangeEnd = frameCount.coerceAtLeast(rangeStart + 1)
+                    PopupSlider(
+                        value = (motionTrackEndFrame + 1).toFloat().coerceIn(rangeStart.toFloat(), rangeEnd.toFloat()),
+                        onValueChange = { onMotionTrackEndFrameChanged(it.roundToInt() - 1) },
+                        valueRange = rangeStart.toFloat()..rangeEnd.toFloat(),
+                        onDraggingChanged = onPopupTransparencyChanged
+                    )
                     Text("Search region radius · ${motionSearchRadiusPx.toInt()} px", color = TextPrimary, fontSize = 12.sp)
                     PopupSlider(
                         value = motionSearchRadiusPx.coerceIn(12f, 240f),
