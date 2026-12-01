@@ -399,8 +399,8 @@ private fun TimelineStrip(
                                 change.consume()
                                 if (size.width > 0 && lastFrame > 0) {
                                     val frame = (change.position.x / size.width * lastFrame).roundToInt().coerceIn(0, lastFrame)
-                                    if (draggingLeft) onTrimStartChanged(frame.coerceAtMost(latestTrimEnd))
-                                    else onTrimEndChanged(frame.coerceAtLeast(latestTrimStart))
+                                    if (draggingLeft) onTrimStartChanged(frame.coerceAtMost((latestTrimEnd - 1).coerceAtLeast(0)))
+                                    else onTrimEndChanged(frame.coerceAtLeast((latestTrimStart + 1).coerceAtMost(lastFrame)))
                                 }
                             }
                         )
