@@ -415,11 +415,15 @@ class PlanarTrackingEngine(
         maximumAreaRatio: Double
     ): Boolean {
         if (boundary.size < 3 || boundary.any { !it.x.isFinite() || !it.y.isFinite() }) return false
-        if (!isConvex(boundary)) return false
+        if (!isSimplePolygon(boundary)) return false
         val baseArea = polygonArea(baseBoundary)
         val nextArea = polygonArea(boundary)
         val ratio = nextArea / baseArea
         if (!ratio.isFinite() || ratio !in minimumAreaRatio..maximumAreaRatio) return false
+        if (minimumAreaRatio == MIN_FRAME_AREA_RATIO &&
+            meanCornerDistance(boundary, baseBoundary) >
+            hypot(frame.cols().toDouble(), frame.rows().toDouble()) * MAX_FRAME_CORNER_SHIFT_DIAGONAL_RATIO
+        ) return false
         return boundary.all { point ->
             point.x >= -frame.cols() * MAX_BOUNDARY_FRAME_MARGIN &&
                 point.x <= frame.cols() * (1.0 + MAX_BOUNDARY_FRAME_MARGIN) &&
@@ -428,18 +432,49 @@ class PlanarTrackingEngine(
         }
     }
 
-    private fun isConvex(points: List<PlanarPoint>): Boolean {
-        var sign = 0
+    private fun isSimplePolygon(points: List<PlanarPoint>): Boolean {
+        if (points.size < 3) return false
         for (index in points.indices) {
-            val a = points[index]
-            val b = points[(index + 1) % points.size]
-            val c = points[(index + 2) % points.size]
-            val cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)
-            if (abs(cross) < MINIMUM_CONVEX_CROSS) continue
-            val currentSign = if (cross > 0.0) 1 else -1
-            if (sign == 0) sign = currentSign else if (sign != currentSign) return false
+            val next = points[(index + 1) % points.size]
+            if (hypot(next.x - points[index].x, next.y - points[index].y) < MINIMUM_EDGE_LENGTH_PX) {
+                return false
+            }
         }
-        return sign != 0
+        for (firstIndex in points.indices) {
+            val firstNext = (firstIndex + 1) % points.size
+            for (secondIndex in firstIndex + 1 until points.size) {
+                val secondNext = (secondIndex + 1) % points.size
+                if (firstIndex == secondIndex || firstNext == secondIndex || secondNext == firstIndex) continue
+                if (segmentsIntersect(
+                    points[firstIndex], points[firstNext],
+                    points[secondIndex], points[secondNext]
+                )) return false
+            }
+        }
+        return true
+    }
+
+    private fun segmentsIntersect(
+        a: PlanarPoint, b: PlanarPoint, c: PlanarPoint, d: PlanarPoint
+    ): Boolean {
+        fun orientation(p: PlanarPoint, q: PlanarPoint, r: PlanarPoint): Double =
+            (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)
+        fun onSegment(p: PlanarPoint, q: PlanarPoint, r: PlanarPoint): Boolean =
+            q.x in minOf(p.x, r.x)..maxOf(p.x, r.x) &&
+                q.y in minOf(p.y, r.y)..maxOf(p.y, r.y)
+        val o1 = orientation(a, b, c)
+        val o2 = orientation(a, b, d)
+        val o3 = orientation(c, d, a)
+        val o4 = orientation(c, d, b)
+        if ((o1 > GEOMETRY_EPSILON && o2 < -GEOMETRY_EPSILON ||
+                o1 < -GEOMETRY_EPSILON && o2 > GEOMETRY_EPSILON) &&
+            (o3 > GEOMETRY_EPSILON && o4 < -GEOMETRY_EPSILON ||
+                o3 < -GEOMETRY_EPSILON && o4 > GEOMETRY_EPSILON)
+        ) return true
+        return (abs(o1) <= GEOMETRY_EPSILON && onSegment(a, c, b)) ||
+            (abs(o2) <= GEOMETRY_EPSILON && onSegment(a, d, b)) ||
+            (abs(o3) <= GEOMETRY_EPSILON && onSegment(c, a, d)) ||
+            (abs(o4) <= GEOMETRY_EPSILON && onSegment(c, b, d))
     }
 
     private fun polygonArea(points: List<PlanarPoint>): Double = abs(
@@ -595,7 +630,9 @@ class PlanarTrackingEngine(
         private const val MIN_REFERENCE_AREA_RATIO = 0.20
         private const val MAX_REFERENCE_AREA_RATIO = 5.0
         private const val MAX_BOUNDARY_FRAME_MARGIN = 0.50
-        private const val MINIMUM_CONVEX_CROSS = 1e-5
+        private const val MINIMUM_EDGE_LENGTH_PX = 1.0
+        private const val GEOMETRY_EPSILON = 1e-7
+        private const val MAX_FRAME_CORNER_SHIFT_DIAGONAL_RATIO = 0.18
         private const val LK_WINDOW_SIZE = 21
         private const val LK_PYRAMID_LEVELS = 3
         private const val MAX_LK_PATCH_ERROR = 45f
