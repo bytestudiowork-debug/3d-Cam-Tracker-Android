@@ -127,15 +127,16 @@ fun ViewerScreen(
     var zoom by remember { mutableFloatStateOf(1f) }
     var fullscreen by remember { mutableStateOf(false) }
     var panelOpen by remember { mutableStateOf(true) }
-    var showTrackPointsOverlay by remember { mutableStateOf(true) }
+    var showTrackPointsOverlay by remember { mutableStateOf(false) }
     var markerColorArgb by remember { mutableIntStateOf(0xFF00E5FF.toInt()) }
     var markerSizeDp by remember { mutableFloatStateOf(3f) }
     var markerOutline by remember { mutableStateOf(false) }
     var markerOpacity by remember { mutableFloatStateOf(0.78f) }
+    var motionPinRotationDegrees by remember { mutableFloatStateOf(0f) }
     var popupTransparency by remember { mutableFloatStateOf(0f) }
-    var showAnchorOverlay by remember { mutableStateOf(true) }
-    var showAnchorPin by remember { mutableStateOf(true) }
-    var colmapRecoveryEnabled by remember { mutableStateOf(true) }
+    var showAnchorOverlay by remember { mutableStateOf(false) }
+    var showAnchorPin by remember { mutableStateOf(false) }
+    var colmapRecoveryEnabled by remember { mutableStateOf(false) }
     var motionTrackEndFrame by remember { mutableIntStateOf(0) }
     LaunchedEffect(state.playback.frameCount) {
         motionTrackEndFrame = (state.playback.frameCount - 1).coerceAtLeast(0)
@@ -186,6 +187,7 @@ fun ViewerScreen(
     fun clearPlanarSelection() {
         planarDraftPoints = emptyList()
         planarSurface = null
+        viewModel.clearPlanarSurface()
     }
     fun finishPlanarPolygon() {
         if (planarSelectionTool == "Polygon" && planarDraftPoints.size >= 3) {
@@ -203,15 +205,7 @@ fun ViewerScreen(
     val previousMotionById = state.motionObservationsByFrame[(state.playback.currentFrame - 1).coerceAtLeast(0)]
         .orEmpty().associateBy { it.pointId }
     val motionPinAngles = currentMotionObservations.associate { observation ->
-        val previous = previousMotionById[observation.pointId]
-        val dx = observation.x - (previous?.x ?: observation.x)
-        val dy = observation.y - (previous?.y ?: observation.y)
-        val angle = if (previous != null &&
-            previous.status == com.trackstudio.app.motion.model.MotionTrackStatus.TRACKED &&
-            observation.status == com.trackstudio.app.motion.model.MotionTrackStatus.TRACKED &&
-            dx * dx + dy * dy > 0.01f
-        ) Math.toDegrees(Math.atan2(dy.toDouble(), dx.toDouble())).toFloat() - 90f else 0f
-        observation.pointId to angle
+        observation.pointId to motionPinRotationDegrees
     }
     val motionProgressFrames = (state.motionTrackingProgress * state.playback.frameCount).toInt().coerceIn(0, state.playback.frameCount)
     val activeTrackingProgress = if (state.isMotionTracking) CameraTrackingProgress(
@@ -545,6 +539,8 @@ fun ViewerScreen(
                 markerSizeDp = markerSizeDp,
                 markerOutline = markerOutline,
                 markerOpacity = markerOpacity,
+                motionPinRotationDegrees = motionPinRotationDegrees,
+                onMotionPinRotationChanged = { motionPinRotationDegrees = it },
                 popupTransparency = popupTransparency,
                 onPopupTransparencyChanged = { dragging -> popupTransparency = if (dragging) 1f else 0f },
                 onMarkerOpacityChanged = { markerOpacity = it },
