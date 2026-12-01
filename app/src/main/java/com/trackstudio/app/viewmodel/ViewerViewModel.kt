@@ -695,7 +695,6 @@ class ViewerViewModel(
     fun setMotionPointSearchMode(id: String, searchMode: MotionSearchMode) {
         if (_uiState.value.isMotionTracking) return
         if (_uiState.value.motionPoints.firstOrNull { it.id == id }?.searchMode == searchMode) return
-        recordEditorHistory("motion_settings:$id")
         _uiState.update { state ->
             state.copy(motionPoints = state.motionPoints.map { point ->
                 if (point.id == id) point.copy(searchMode = searchMode) else point
@@ -706,7 +705,6 @@ class ViewerViewModel(
     fun removeMotionPoint(id: String) {
         if (_uiState.value.isMotionTracking) return
         if (_uiState.value.motionPoints.none { it.id == id }) return
-        recordEditorHistory("motion_points")
         _uiState.update { state ->
             val remaining = state.motionPoints.filterNot { it.id == id }
             val observations = state.motionObservationsByFrame.mapValues { (_, values) -> values.filterNot { it.pointId == id } }
@@ -722,7 +720,6 @@ class ViewerViewModel(
 
     fun clearMotionPoints() {
         if (_uiState.value.isMotionTracking || _uiState.value.motionPoints.isEmpty()) return
-        recordEditorHistory("motion_points")
         _uiState.update { it.copy(motionPoints = emptyList(), motionObservationsByFrame = emptyMap(),
             motionStartFrame = it.playback.currentFrame, motionTrackingProgress = 0f, motionTrackingError = null) }
     }
