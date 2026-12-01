@@ -132,6 +132,7 @@ fun ViewerScreen(
     var markerSizeDp by remember { mutableFloatStateOf(3f) }
     var markerOutline by remember { mutableStateOf(false) }
     var markerOpacity by remember { mutableFloatStateOf(0.78f) }
+    var popupTransparency by remember { mutableFloatStateOf(0f) }
     var motionPinRotationDegrees by remember { mutableFloatStateOf(0f) }
     var showAnchorOverlay by remember { mutableStateOf(false) }
     var showAnchorPin by remember { mutableStateOf(false) }
@@ -560,6 +561,8 @@ fun ViewerScreen(
                 markerSizeDp = markerSizeDp,
                 markerOutline = markerOutline,
                 markerOpacity = markerOpacity,
+                popupTransparency = popupTransparency,
+                onPopupTransparencyChanged = { dragging -> popupTransparency = if (dragging) 1f else 0f },
                 motionPinRotationDegrees = motionPinRotationDegrees,
                 onMotionPinRotationChanged = { motionPinRotationDegrees = it },
                 onMarkerOpacityChanged = { markerOpacity = it },
