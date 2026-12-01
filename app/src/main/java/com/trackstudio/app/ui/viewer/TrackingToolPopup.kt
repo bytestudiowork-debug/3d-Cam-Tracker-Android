@@ -38,12 +38,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.unit.sp
 import com.trackstudio.app.motion.model.MotionSearchMode
 import com.trackstudio.app.tracking.ReconstructionMode
@@ -119,11 +122,12 @@ internal fun TrackingToolPopup(
     var zText by remember(title, anchorZ) { mutableStateOf(anchorZ.toString()) }
 
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.60f * (1f - popupTransparency.coerceIn(0f, 0.85f)))).clickable(onClick = onDismiss),
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.60f * (1f - popupTransparency.coerceIn(0f, 1f)))).clickable(onClick = onDismiss),
         contentAlignment = Alignment.Center
     ) {
         Column(
             Modifier.offset { IntOffset(dragOffset.x.roundToInt(), dragOffset.y.roundToInt()) }
+                .graphicsLayer { alpha = 1f - popupTransparency.coerceIn(0f, 1f) }
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
                 .fillMaxWidth(0.88f)
                 .clip(RoundedCornerShape(14.dp))
@@ -219,6 +223,7 @@ internal fun TrackingToolPopup(
                     Text("Anchor axis length · ${String.format(java.util.Locale.US, "%.3f", anchorAxisLength)} units",
                         color = TextPrimary, fontSize = 12.sp)
                     PopupSlider(
+                        label = "Anchor axis length",
                         value = anchorAxisLength.toFloat().coerceIn(0.001f, 1f),
                         onValueChange = { onAnchorAxisLengthChanged(it.toDouble()) },
                         valueRange = 0.001f..1f,
@@ -228,6 +233,7 @@ internal fun TrackingToolPopup(
                     Text("Anchor axis thickness · ${String.format(java.util.Locale.US, "%.1f", anchorLineWidthDp)} dp",
                         color = TextPrimary, fontSize = 12.sp)
                     PopupSlider(
+                        label = "Anchor axis thickness",
                         value = anchorLineWidthDp.coerceIn(1f, 5f),
                         onValueChange = { onAnchorLineWidthChanged(it) },
                         valueRange = 1f..5f,
@@ -301,6 +307,7 @@ internal fun TrackingToolPopup(
                     val rangeStart = currentFrame.coerceIn(1, frameCount.coerceAtLeast(1))
                     val rangeEnd = frameCount.coerceAtLeast(rangeStart + 1)
                     PopupSlider(
+                        label = "Motion tracking range end",
                         value = (motionTrackEndFrame + 1).toFloat().coerceIn(rangeStart.toFloat(), rangeEnd.toFloat()),
                         onValueChange = { onMotionTrackEndFrameChanged(it.roundToInt() - 1) },
                         valueRange = rangeStart.toFloat()..rangeEnd.toFloat(),
@@ -309,6 +316,7 @@ internal fun TrackingToolPopup(
                         onDraggingChanged = onPopupTransparencyChanged)
                     Text("Search region radius · ${motionSearchRadiusPx.toInt()} px", color = TextPrimary, fontSize = 12.sp)
                     PopupSlider(
+                        label = "Search region radius",
                         value = motionSearchRadiusPx.coerceIn(12f, 240f),
                         onValueChange = onMotionSearchRadiusChanged,
                         valueRange = 12f..240f,
@@ -356,6 +364,7 @@ internal fun TrackingToolPopup(
                     Text("Axis length · ${String.format(java.util.Locale.US, "%.3f", anchorAxisLength)} units",
                         color = TextPrimary, fontSize = 12.sp)
                     PopupSlider(
+                        label = "Axis length",
                         value = anchorAxisLength.toFloat().coerceIn(0.001f, 1f),
                         onValueChange = { onAnchorAxisLengthChanged(it.toDouble()) },
                         valueRange = 0.001f..1f,
@@ -365,6 +374,7 @@ internal fun TrackingToolPopup(
                     Text("Axis thickness · ${String.format(java.util.Locale.US, "%.1f", anchorLineWidthDp)} dp",
                         color = TextPrimary, fontSize = 12.sp)
                     PopupSlider(
+                        label = "Axis thickness",
                         value = anchorLineWidthDp.coerceIn(1f, 5f),
                         onValueChange = onAnchorLineWidthChanged,
                         valueRange = 1f..5f,
@@ -387,6 +397,7 @@ internal fun TrackingToolPopup(
                     )
                     Text("Marker opacity · ${(markerOpacity * 100).toInt()}%", color = TextPrimary, fontSize = 12.sp)
                     PopupSlider(
+                        label = "Marker opacity",
                         value = markerOpacity.coerceIn(0.15f, 1f),
                         onValueChange = onMarkerOpacityChanged,
                         valueRange = 0.15f..1f,
@@ -402,6 +413,7 @@ internal fun TrackingToolPopup(
                         Text("${String.format(java.util.Locale.US, "%.1f", markerSizeDp)} dp", color = AccentPrimary, fontSize = 11.sp)
                     }
                     PopupSlider(
+                        label = "Marker size",
                         value = markerSizeDp.coerceIn(2f, 5.5f),
                         onValueChange = onMarkerSizeChanged,
                         valueRange = 2f..5.5f,
@@ -465,6 +477,7 @@ internal fun TrackingToolPopup(
 
 @Composable
 private fun PopupSlider(
+    label: String,
     value: Float,
     onValueChange: (Float) -> Unit,
     valueRange: ClosedFloatingPointRange<Float>,
@@ -473,7 +486,36 @@ private fun PopupSlider(
     val interactionSource = remember { MutableInteractionSource() }
     val isDragged by interactionSource.collectIsDraggedAsState()
     LaunchedEffect(isDragged) { onDraggingChanged(isDragged) }
-    Slider(value = value, onValueChange = onValueChange, valueRange = valueRange, interactionSource = interactionSource)
+    Box(Modifier.fillMaxWidth()) {
+        Slider(value = value, onValueChange = onValueChange, valueRange = valueRange, interactionSource = interactionSource)
+        if (isDragged) {
+            Popup(
+                alignment = Alignment.Center,
+                properties = PopupProperties(focusable = false)
+            ) {
+                Column(
+                    Modifier.fillMaxWidth(0.84f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(PanelSurfaceRaised)
+                        .border(1.dp, PanelBorder, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
+                ) {
+                    Text(label, color = TextPrimary, fontSize = 14.sp)
+                    Slider(
+                        value = value,
+                        onValueChange = {},
+                        valueRange = valueRange,
+                        enabled = false
+                    )
+                    Text(
+                        String.format(java.util.Locale.US, "%.2f", value),
+                        color = AccentPrimary,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
