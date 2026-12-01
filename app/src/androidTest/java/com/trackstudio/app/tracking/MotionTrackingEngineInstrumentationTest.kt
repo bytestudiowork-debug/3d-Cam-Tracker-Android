@@ -117,6 +117,42 @@ class MotionTrackingEngineInstrumentationTest {
     }
 
     @Test
+    fun planarColmapSiftTracksASelectedSurfaceWithMultipleVertices() {
+        assertTrue("OpenCV runtime is unavailable", OpenCvRuntime.ensureLoaded())
+        val first = Mat(240, 320, CvType.CV_8UC1)
+        val second = Mat()
+        val transform = Mat(2, 3, CvType.CV_32F)
+        val engine = PlanarTrackingEngine(PlanarTrackingMode.OPENCV_COLMAP_SIFT, maximumFeatures = 600)
+        val surface = PlanarSurface(
+            listOf(
+                PlanarPoint(58.0, 46.0),
+                PlanarPoint(250.0, 54.0),
+                PlanarPoint(238.0, 190.0),
+                PlanarPoint(72.0, 182.0)
+            )
+        )
+        try {
+            Core.setRNGSeed(1931)
+            Core.randu(first, 0.0, 255.0)
+            transform.put(0, 0, 1.0, 0.0, 3.0, 0.0, 1.0, 2.0)
+            Imgproc.warpAffine(first, second, transform, Size(320.0, 240.0))
+
+            engine.initialize(first, surface, 0)
+            val result = engine.trackNext(second, 1)
+
+            assertTrue("Planar COLMAP SIFT should track the selected polygon", result.tracked)
+            assertEquals(4, result.boundary.size)
+            assertEquals(61.0, result.boundary[0].x, 3.0)
+            assertEquals(48.0, result.boundary[0].y, 3.0)
+        } finally {
+            engine.close()
+            first.release()
+            second.release()
+            transform.release()
+        }
+    }
+
+    @Test
     fun tracksTranslatedTexturedPointWithForwardBackwardValidation() {
         assertTrue("OpenCV runtime is unavailable", OpenCvRuntime.ensureLoaded())
         val first = Mat(180, 240, CvType.CV_8UC1)
