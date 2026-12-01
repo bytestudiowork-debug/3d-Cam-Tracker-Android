@@ -119,7 +119,21 @@ data class ViewerUiState(
     val planarBoundariesByFrame: Map<Int, List<PlanarPoint>> = emptyMap(),
     val isPlanarTracking: Boolean = false,
     val planarTrackingProgress: Float = 0f,
-    val planarTrackingError: String? = null
+    val planarTrackingError: String? = null,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false
+)
+
+private data class EditorSnapshot(
+    val anchorPositionX: Double,
+    val anchorPositionY: Double,
+    val anchorPositionZ: Double,
+    val anchorAxisLength: Double,
+    val motionPoints: List<MotionPoint>,
+    val motionObservationsByFrame: Map<Int, List<MotionTrackObservation>>,
+    val motionStartFrame: Int,
+    val trimStartFrame: Int,
+    val trimEndFrame: Int
 )
 
 class ViewerViewModel(
@@ -139,6 +153,11 @@ class ViewerViewModel(
 
     private val _uiState = MutableStateFlow(ViewerUiState())
     val uiState: StateFlow<ViewerUiState> = _uiState.asStateFlow()
+
+    private val undoHistory = java.util.ArrayDeque<EditorSnapshot>()
+    private val redoHistory = java.util.ArrayDeque<EditorSnapshot>()
+    private var lastHistoryGroup: String? = null
+    private var lastHistoryTimestamp = 0L
 
     private var frameUris: List<Uri> = emptyList()
     private var trackingFrameUris: List<Uri> = emptyList()
@@ -220,6 +239,9 @@ class ViewerViewModel(
         videoProxyQuality: Int = 85
     ) {
         resumeAutoTrack()
+        undoHistory.clear()
+        redoHistory.clear()
+        lastHistoryGroup = null
         trackingJob?.cancel()
         trackingJob = null
         motionTrackingJob?.cancel()
@@ -261,7 +283,9 @@ class ViewerViewModel(
             frameCount = if (videoUri != null) videoFrameCount else frameUris.size,
             fps = safeFps,
             currentFrame = 0,
-            speed = 1.0
+            speed = 1.0,
+            rangeStartFrame = 0,
+            rangeEndFrame = (if (videoUri != null) videoFrameCount else frameUris.size) - 1
         )
 
         val initialMode = if (videoUri != null) ReconstructionMode.GLOBAL else _uiState.value.reconstructionMode
@@ -272,7 +296,9 @@ class ViewerViewModel(
                 frameCount = if (videoUri != null) videoFrameCount else frameUris.size,
                 fps = safeFps,
                 speed = 1.0,
-                isPlaying = false
+                isPlaying = false,
+                trimStartFrame = 0,
+                trimEndFrame = (if (videoUri != null) videoFrameCount else frameUris.size) - 1
             ),
             reconstructionMode = initialMode
         )
@@ -394,6 +420,124 @@ class ViewerViewModel(
     fun lastFrame() = playbackController.lastFrame()
     fun seekTo(frame: Int) = playbackController.seekTo(frame)
 
+    private fun editorSnapshot(): EditorSnapshot {
+        val state = _uiState.value
+        return EditorSnapshot(
+            anchorPositionX = state.anchorPositionX,
+            anchorPositionY = state.anchorPositionY,
+            anchorPositionZ = state.anchorPositionZ,
+            anchorAxisLength = state.anchorAxisLength,
+            motionPoints = state.motionPoints,
+            motionObservationsByFrame = state.motionObservationsByFrame,
+            motionStartFrame = state.motionStartFrame,
+            trimStartFrame = state.playback.trimStartFrame,
+            trimEndFrame = if (state.playback.trimEndFrame >= 0) state.playback.trimEndFrame else (state.playback.frameCount - 1).coerceAtLeast(0)
+        )
+    }
+
+    private fun recordEditorHistory(group: String) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (lastHistoryGroup != group || now - lastHistoryTimestamp > 1500L) {
+            undoHistory.addLast(editorSnapshot())
+            while (undoHistory.size > 100) undoHistory.removeFirst()
+        }
+        lastHistoryGroup = group
+        lastHistoryTimestamp = now
+        redoHistory.clear()
+        _uiState.update { it.copy(canUndo = undoHistory.isNotEmpty(), canRedo = false) }
+    }
+
+    private fun applyEditorSnapshot(snapshot: EditorSnapshot) {
+        val state = _uiState.value
+        val lastFrame = (state.playback.frameCount - 1).coerceAtLeast(0)
+        val trimStart = snapshot.trimStartFrame.coerceIn(0, lastFrame)
+        val trimEnd = snapshot.trimEndFrame.coerceIn(trimStart, lastFrame)
+        val currentFrame = state.playback.currentFrame.coerceIn(trimStart, trimEnd)
+        playbackController.setRange(trimStart, trimEnd)
+        if (currentFrame != state.playback.currentFrame) playbackController.seekTo(currentFrame)
+        val segments = anchorProjectionContext?.let {
+            TrackingAnchorProjector.project(
+                it,
+                AnchorWorldPosition(snapshot.anchorPositionX, snapshot.anchorPositionY, snapshot.anchorPositionZ),
+                snapshot.anchorAxisLength
+            )
+        }.orEmpty()
+        _uiState.update {
+            it.copy(
+                playback = it.playback.copy(
+                    currentFrame = currentFrame,
+                    trimStartFrame = trimStart,
+                    trimEndFrame = trimEnd
+                ),
+                anchorPositionX = snapshot.anchorPositionX,
+                anchorPositionY = snapshot.anchorPositionY,
+                anchorPositionZ = snapshot.anchorPositionZ,
+                anchorAxisLength = snapshot.anchorAxisLength,
+                anchorSegmentsByFrame = segments,
+                motionPoints = snapshot.motionPoints,
+                motionObservationsByFrame = snapshot.motionObservationsByFrame,
+                motionStartFrame = snapshot.motionStartFrame,
+                canUndo = undoHistory.isNotEmpty(),
+                canRedo = redoHistory.isNotEmpty()
+            )
+        }
+    }
+
+    fun undo() {
+        if (undoHistory.isEmpty()) return
+        val current = editorSnapshot()
+        val previous = undoHistory.removeLast()
+        redoHistory.addLast(current)
+        lastHistoryGroup = null
+        applyEditorSnapshot(previous)
+    }
+
+    fun redo() {
+        if (redoHistory.isEmpty()) return
+        val current = editorSnapshot()
+        val next = redoHistory.removeLast()
+        undoHistory.addLast(current)
+        lastHistoryGroup = null
+        applyEditorSnapshot(next)
+    }
+
+    fun setTimelineTrimStart(frame: Int) {
+        val state = _uiState.value
+        if (state.playback.frameCount <= 0) return
+        val end = if (state.playback.trimEndFrame >= 0) state.playback.trimEndFrame else state.playback.frameCount - 1
+        val start = frame.coerceIn(0, end)
+        if (start == state.playback.trimStartFrame) return
+        recordEditorHistory("timeline_trim")
+        playbackController.setRange(start, end)
+        val current = state.playback.currentFrame.coerceIn(start, end)
+        if (current != state.playback.currentFrame) playbackController.seekTo(current)
+        _uiState.update { it.copy(playback = it.playback.copy(currentFrame = current, trimStartFrame = start, trimEndFrame = end)) }
+    }
+
+    fun setTimelineTrimEnd(frame: Int) {
+        val state = _uiState.value
+        if (state.playback.frameCount <= 0) return
+        val start = state.playback.trimStartFrame.coerceIn(0, state.playback.frameCount - 1)
+        val end = frame.coerceIn(start, state.playback.frameCount - 1)
+        if (end == state.playback.trimEndFrame) return
+        recordEditorHistory("timeline_trim")
+        playbackController.setRange(start, end)
+        val current = state.playback.currentFrame.coerceIn(start, end)
+        if (current != state.playback.currentFrame) playbackController.seekTo(current)
+        _uiState.update { it.copy(playback = it.playback.copy(currentFrame = current, trimStartFrame = start, trimEndFrame = end)) }
+    }
+
+    fun resetTimelineTrim() {
+        val state = _uiState.value
+        if (state.playback.frameCount <= 0) return
+        val end = state.playback.frameCount - 1
+        if (state.playback.trimStartFrame == 0 && state.playback.trimEndFrame == end) return
+        recordEditorHistory("timeline_trim")
+        playbackController.setRange(0, end)
+        _uiState.update { it.copy(playback = it.playback.copy(trimStartFrame = 0, trimEndFrame = end)) }
+    }
+
+
     fun setPlaybackSpeed(speed: Double) {
         val safeSpeed = speed.coerceIn(0.25, 2.0)
         playbackController.setSpeed(safeSpeed)
@@ -428,6 +572,8 @@ class ViewerViewModel(
 
     fun setAnchorPosition(x: Double, y: Double, z: Double) {
         if (!x.isFinite() || !y.isFinite() || !z.isFinite()) return
+        if (x == _uiState.value.anchorPositionX && y == _uiState.value.anchorPositionY && z == _uiState.value.anchorPositionZ) return
+        recordEditorHistory("anchor_position")
         val context = anchorProjectionContext
         val axisLength = _uiState.value.anchorAxisLength
         val segments = context?.let {
@@ -441,6 +587,8 @@ class ViewerViewModel(
     fun setAnchorAxisLength(length: Double) {
         if (!length.isFinite() || length <= 0.0) return
         val state = _uiState.value
+        if (length == state.anchorAxisLength) return
+        recordEditorHistory("anchor_axis_length")
         val segments = anchorProjectionContext?.let {
             TrackingAnchorProjector.project(it, AnchorWorldPosition(state.anchorPositionX, state.anchorPositionY, state.anchorPositionZ), length)
         }.orEmpty()
@@ -480,6 +628,7 @@ class ViewerViewModel(
         if (x < 0f || y < 0f || x >= bitmap.width || y >= bitmap.height) return
         val trackingWidth = if (sourceVideoUri != null) (sourceVideoWidth * sourceVideoTrackingScale).toInt().coerceAtLeast(1) else bitmap.width
         val trackingHeight = if (sourceVideoUri != null) (sourceVideoHeight * sourceVideoTrackingScale).toInt().coerceAtLeast(1) else bitmap.height
+        recordEditorHistory("motion_points")
         val point = MotionPoint(
             "motion-${java.util.UUID.randomUUID()}",
             x * trackingWidth / bitmap.width.toFloat(),
@@ -517,6 +666,9 @@ class ViewerViewModel(
         val trackingHeight = if (sourceVideoUri != null) (sourceVideoHeight * sourceVideoTrackingScale).toInt().coerceAtLeast(1) else bitmap.height
         if (x < 0f || y < 0f || x >= trackingWidth || y >= trackingHeight) return
         if (current.motionPoints.none { it.id == id }) return
+        val existing = current.motionPoints.first { it.id == id }
+        if (existing.x == x && existing.y == y) return
+        recordEditorHistory("motion_point:$id")
         _uiState.update { state ->
             state.copy(
                 motionPoints = state.motionPoints.map { point -> if (point.id == id) point.copy(x = x, y = y) else point },
@@ -543,6 +695,8 @@ class ViewerViewModel(
     fun setMotionPointSearchRadius(id: String, radiusPx: Float) {
         if (!radiusPx.isFinite() || _uiState.value.isMotionTracking) return
         val radius = radiusPx.coerceIn(12f, 240f)
+        if (_uiState.value.motionPoints.firstOrNull { it.id == id }?.searchRadiusPx == radius) return
+        recordEditorHistory("motion_settings:$id")
         _uiState.update { state ->
             state.copy(motionPoints = state.motionPoints.map { point ->
                 if (point.id == id) point.copy(searchRadiusPx = radius) else point
@@ -552,6 +706,8 @@ class ViewerViewModel(
 
     fun setMotionPointSearchMode(id: String, searchMode: MotionSearchMode) {
         if (_uiState.value.isMotionTracking) return
+        if (_uiState.value.motionPoints.firstOrNull { it.id == id }?.searchMode == searchMode) return
+        recordEditorHistory("motion_settings:$id")
         _uiState.update { state ->
             state.copy(motionPoints = state.motionPoints.map { point ->
                 if (point.id == id) point.copy(searchMode = searchMode) else point
@@ -561,6 +717,8 @@ class ViewerViewModel(
 
     fun removeMotionPoint(id: String) {
         if (_uiState.value.isMotionTracking) return
+        if (_uiState.value.motionPoints.none { it.id == id }) return
+        recordEditorHistory("motion_points")
         _uiState.update { state ->
             val remaining = state.motionPoints.filterNot { it.id == id }
             val observations = state.motionObservationsByFrame.mapValues { (_, values) -> values.filterNot { it.pointId == id } }
@@ -575,7 +733,8 @@ class ViewerViewModel(
     }
 
     fun clearMotionPoints() {
-        if (_uiState.value.isMotionTracking) return
+        if (_uiState.value.isMotionTracking || _uiState.value.motionPoints.isEmpty()) return
+        recordEditorHistory("motion_points")
         _uiState.update { it.copy(motionPoints = emptyList(), motionObservationsByFrame = emptyMap(),
             motionStartFrame = it.playback.currentFrame, motionTrackingProgress = 0f, motionTrackingError = null) }
     }
