@@ -89,7 +89,7 @@ class PlaybackController(
                 source.prefetchForward(currentFrame)
                 waitUntil(nextFrameDeadline)
 
-                if (!isActive || currentFrame >= frameCount - 1) break
+                if (!isActive || currentFrame >= rangeEndFrame) break
 
                 val target = currentFrame + 1
                 source.presentFrame(target)
