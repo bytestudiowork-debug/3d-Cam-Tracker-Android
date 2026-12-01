@@ -9,6 +9,7 @@ import org.opencv.core.MatOfKeyPoint
 import org.opencv.core.MatOfPoint
 import org.opencv.core.MatOfPoint2f
 import org.opencv.core.Point
+import org.opencv.core.Rect
 import org.opencv.core.Scalar
 import org.opencv.features2d.BFMatcher
 import org.opencv.features2d.ORB
@@ -81,7 +82,7 @@ class PlanarTrackingEngine(
     private val maximumFeatures: Int = DEFAULT_MAXIMUM_FEATURES,
     private val ransacThresholdPx: Double = DEFAULT_RANSAC_THRESHOLD_PX
 ) : AutoCloseable {
-    private val siftExtractor = AndroidSiftFeatureExtractor(maximumFeatures)
+    private val siftExtractor = AndroidSiftFeatureExtractor(maximumFeatures.coerceAtMost(MAXIMUM_SIFT_FEATURES))
     private val orb = ORB.create(maximumFeatures)
     private val matcher = BFMatcher.create(
         if (mode == PlanarTrackingMode.OPENCV_COLMAP_SIFT) Core.NORM_L2 else Core.NORM_HAMMING,
@@ -110,13 +111,10 @@ class PlanarTrackingEngine(
         }) { "The selected surface must lie inside the current frame." }
         releaseReference()
 
-        val mask = Mat.zeros(frame.rows(), frame.cols(), CvType.CV_8UC1)
-        val polygon = MatOfPoint(*surface.boundary.map { Point(it.x, it.y) }.toTypedArray())
         val keypoints = MatOfKeyPoint()
         val descriptors = Mat()
         try {
-            Imgproc.fillPoly(mask, listOf(polygon), Scalar(255.0))
-            detectAndCompute(frame, mask, keypoints, descriptors)
+            detectPlanarFeatures(frame, surface.boundary, keypoints, descriptors)
             require(keypoints.rows() >= MINIMUM_MATCHES && descriptors.rows() >= MINIMUM_MATCHES) {
                 "Not enough stable features were found inside the selected surface. Select a more textured area."
             }
@@ -128,8 +126,6 @@ class PlanarTrackingEngine(
             lastFrameIndex = frameIndex
             lastTrackedBoundary = surface.boundary.toList()
         } finally {
-            mask.release()
-            polygon.release()
             keypoints.release()
             descriptors.release()
         }
@@ -148,22 +144,15 @@ class PlanarTrackingEngine(
 
         val currentKeypoints = MatOfKeyPoint()
         val currentDescriptors = Mat()
-        // Restrict candidate features to the last reliable surface position. Detecting
-        // across the whole frame lets unrelated background corners dominate RANSAC.
-        val featureMask = Mat.zeros(frame.rows(), frame.cols(), CvType.CV_8UC1)
+        // Detect only within the current surface footprint so unrelated background
+        // features cannot dominate matching or consume the native SIFT feature budget.
         val rows = ArrayList<MatOfDMatch>()
         val sourcePoints = MatOfPoint2f()
         val targetPoints = MatOfPoint2f()
         val inlierMask = Mat()
         var homography: Mat? = null
         try {
-            val searchPolygon = MatOfPoint(*lastTrackedBoundary.map { Point(it.x, it.y) }.toTypedArray())
-            try {
-                Imgproc.fillPoly(featureMask, listOf(searchPolygon), Scalar(255.0))
-            } finally {
-                searchPolygon.release()
-            }
-            detectAndCompute(frame, featureMask, currentKeypoints, currentDescriptors)
+            detectPlanarFeatures(frame, lastTrackedBoundary, currentKeypoints, currentDescriptors)
             if (currentDescriptors.rows() < MINIMUM_MATCHES) {
                 lastFrameIndex = frameIndex
                 return lostResult(frameIndex, 0, emptyList())
@@ -250,7 +239,6 @@ class PlanarTrackingEngine(
             rows.forEach { it.release() }
             currentKeypoints.release()
             currentDescriptors.release()
-            featureMask.release()
             sourcePoints.release()
             targetPoints.release()
             inlierMask.release()
@@ -268,11 +256,56 @@ class PlanarTrackingEngine(
     private fun lostResult(frameIndex: Int, matches: Int, boundary: List<PlanarPoint>) =
         PlanarTrackingResult(frameIndex, lastTrackedBoundary.ifEmpty { boundary }, 0, matches, 0f, false)
 
-    private fun detectAndCompute(frame: Mat, mask: Mat, keypoints: MatOfKeyPoint, descriptors: Mat) {
-        if (mode == PlanarTrackingMode.OPENCV_COLMAP_SIFT) {
-            siftExtractor.detectAndCompute(frame, mask, keypoints, descriptors)
-        } else {
-            orb.detectAndCompute(frame, mask, keypoints, descriptors)
+    private fun detectPlanarFeatures(
+        frame: Mat,
+        boundary: List<PlanarPoint>,
+        keypoints: MatOfKeyPoint,
+        descriptors: Mat
+    ) {
+        val fullPolygon = MatOfPoint(*boundary.map { Point(it.x, it.y) }.toTypedArray())
+        try {
+            if (mode == PlanarTrackingMode.OPENCV_COLMAP_SIFT) {
+                val bounds = Imgproc.boundingRect(fullPolygon)
+                val left = bounds.x.coerceIn(0, frame.cols() - 1)
+                val top = bounds.y.coerceIn(0, frame.rows() - 1)
+                val right = (bounds.x + bounds.width).coerceIn(left + 1, frame.cols())
+                val bottom = (bounds.y + bounds.height).coerceIn(top + 1, frame.rows())
+                val region = frame.submat(Rect(left, top, right - left, bottom - top))
+                val localMask = Mat.zeros(region.rows(), region.cols(), CvType.CV_8UC1)
+                val localPolygon = MatOfPoint(*boundary.map {
+                    Point(it.x - left, it.y - top)
+                }.toTypedArray())
+                val localKeypoints = MatOfKeyPoint()
+                val localDescriptors = Mat()
+                try {
+                    Imgproc.fillPoly(localMask, listOf(localPolygon), Scalar(255.0))
+                    siftExtractor.detectAndCompute(region, localMask, localKeypoints, localDescriptors)
+                    val translated = localKeypoints.toArray().map { point ->
+                        org.opencv.core.KeyPoint(
+                            point.pt.x + left, point.pt.y + top, point.size,
+                            point.angle, point.response, point.octave, point.class_id
+                        )
+                    }
+                    keypoints.fromArray(*translated.toTypedArray())
+                    localDescriptors.copyTo(descriptors)
+                } finally {
+                    region.release()
+                    localMask.release()
+                    localPolygon.release()
+                    localKeypoints.release()
+                    localDescriptors.release()
+                }
+            } else {
+                val mask = Mat.zeros(frame.rows(), frame.cols(), CvType.CV_8UC1)
+                try {
+                    Imgproc.fillPoly(mask, listOf(fullPolygon), Scalar(255.0))
+                    orb.detectAndCompute(frame, mask, keypoints, descriptors)
+                } finally {
+                    mask.release()
+                }
+            }
+        } finally {
+            fullPolygon.release()
         }
     }
 
