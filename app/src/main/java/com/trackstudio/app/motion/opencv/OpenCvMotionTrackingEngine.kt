@@ -578,7 +578,7 @@ class OpenCvMotionTrackingEngine(
                 val candidate = candidates[index]
                 val dx = candidate.x - anchor.x
                 val dy = candidate.y - anchor.y
-                val maxDisplacement = (state.searchRadiusPx * 0.9f).coerceAtLeast(12f)
+                val maxDisplacement = (searchRadius * 0.9f).coerceAtLeast(12f)
                 if (kotlin.math.hypot(dx.toDouble(), dy.toDouble()) <= maxDisplacement.toDouble()) {
                     matched += anchor to candidate
                 }
