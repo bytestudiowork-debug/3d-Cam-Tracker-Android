@@ -138,7 +138,7 @@ class OpenCvMotionTrackingEngine(
                         val featureY = keypoint.pt.y.toFloat() + seedFeatures.originY
                         val dx = featureX - state.x
                         val dy = featureY - state.y
-                        if (dx * dx + dy * dy <= searchRadius * searchRadius) {
+                        if (dx * dx + dy * dy <= state.searchRadiusPx * state.searchRadiusPx) {
                             CircleFeatureAnchor(featureX, featureY, seedFeatures.descriptors[index].copyOf())
                         } else null
                     }.take(MAX_CIRCLE_FEATURES)
@@ -560,7 +560,7 @@ class OpenCvMotionTrackingEngine(
             val y = keypoint.pt.y.toFloat() + features.originY
             val dx = x - state.x
             val dy = y - state.y
-            if (dx * dx + dy * dy <= state.searchRadiusPx * state.searchRadiusPx) {
+            if (dx * dx + dy * dy <= searchRadius * searchRadius) {
                 FeatureCandidate(x, y, features.descriptors[index])
             } else null
         }
