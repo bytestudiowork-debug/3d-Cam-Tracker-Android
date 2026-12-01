@@ -285,7 +285,7 @@ fun ViewerScreen(
                             anchorSegments = if (selectedTrackingMode == "3D Cam Track" && showAnchorOverlay) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             showAnchorPin = showAnchorPin,
                             trackingMarkerStyle = trackingMarkerStyle,
-                            motionObservations = if (selectedTrackingMode == "Motion Tracking" && showTrackPointsOverlay) currentMotionObservations else emptyList(),
+                            motionObservations = if (selectedTrackingMode == "Motion Tracking") currentMotionObservations else emptyList(),
                             motionPoints = state.motionPoints,
                             motionPinAngles = motionPinAngles,
                             selectedMotionPointId = if (selectedTrackingMode == "Motion Tracking") selectedMotionPointId else null,
