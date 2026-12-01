@@ -448,7 +448,8 @@ fun ViewerCanvas(
                             val y = imageTop + point.y.toFloat() * coordinateScaleY * fitScale
                             if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
                             val planarCenter = Offset(x, y)
-                            val planarRadius = (trackingPointSizeDp * 0.42f).dp.toPx().coerceIn(1.dp.toPx(), 2.1.dp.toPx())
+                            val planarRadius = if (currentOnPlanarPointMoved != null) 3.2.dp.toPx()
+                                else (trackingPointSizeDp * 0.42f).dp.toPx().coerceIn(1.dp.toPx(), 2.1.dp.toPx())
                             if (trackingPointOutline) {
                                 drawCircle(Color.Black.copy(alpha = 0.85f * markerOpacity),
                                     planarRadius + 0.55.dp.toPx(), planarCenter, style = Stroke(width = 0.55.dp.toPx()))
