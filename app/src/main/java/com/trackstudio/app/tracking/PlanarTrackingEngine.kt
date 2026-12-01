@@ -282,7 +282,7 @@ class PlanarTrackingEngine(
                     siftExtractor.detectAndCompute(region, localMask, localKeypoints, localDescriptors)
                     val translated = localKeypoints.toArray().map { point ->
                         org.opencv.core.KeyPoint(
-                            point.pt.x + left, point.pt.y + top, point.size,
+                            (point.pt.x + left).toFloat(), (point.pt.y + top).toFloat(), point.size,
                             point.angle, point.response, point.octave, point.class_id
                         )
                     }
