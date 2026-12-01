@@ -57,7 +57,8 @@ class OpenCvMotionTrackingEngine(
         var featureOffsetY: Float = 0f,
         var lastTemplateUpdateFrame: Int = -1,
         var velocityX: Float = 0f,
-        var velocityY: Float = 0f
+        var velocityY: Float = 0f,
+        var circleAnchors: List<CircleFeatureAnchor> = emptyList()
     )
 
     private var previousFrame: Mat? = null
@@ -128,6 +129,12 @@ class OpenCvMotionTrackingEngine(
                     state.descriptor = seed.descriptor.copyOf()
                     state.featureOffsetX = state.x - seed.x
                     state.featureOffsetY = state.y - seed.y
+                }
+                if (state.searchMode == MotionSearchMode.CIRCLE && seedFeatures != null) {
+                    state.circleAnchors = state.supportFeatures.mapNotNull { feature ->
+                        nearestFeature(seedFeatures, feature.x.toFloat(), feature.y.toFloat(), CIRCLE_SIFT_SEED_RADIUS)
+                            ?.let { CircleFeatureAnchor(it.x, it.y, it.descriptor.copyOf()) }
+                    }.distinctBy { it.x.roundToInt().toString() + ":" + it.y.roundToInt() }
                 }
             }
         }
@@ -294,7 +301,7 @@ class OpenCvMotionTrackingEngine(
             }
         }
 
-        trackCircleRegions(previous, frame)
+        trackCircleRegions(previous, frame, frameIndex)
 
         // COLMAP mode periodically verifies healthy POINT-mode LK tracks with their SIFT
         // descriptor. Weak optical-flow estimates get an earlier check; strong tracks
@@ -387,8 +394,13 @@ class OpenCvMotionTrackingEngine(
      * displacement rejects individual mismatches and moves the selected centre with
      * the local object's dominant motion rather than following one centre pixel.
      */
-    private fun trackCircleRegions(previous: Mat, frame: Mat) {
+    private fun trackCircleRegions(previous: Mat, frame: Mat, frameIndex: Int) {
         points.filter { it.searchMode == MotionSearchMode.CIRCLE }.forEach { state ->
+            if (useColmapRecovery &&
+                (state.status == MotionTrackStatus.LOST || frameIndex % SIFT_VERIFY_INTERVAL_FRAMES == 0) &&
+                trackCircleWithSift(state, frame)
+            ) return@forEach
+
             if (state.status == MotionTrackStatus.LOST) {
                 // Reacquire the centre conservatively with its immutable seed patch,
                 // then rebuild the surrounding feature cloud at that recovered centre.
@@ -510,6 +522,77 @@ class OpenCvMotionTrackingEngine(
                 backwardErrors.release()
             }
         }
+    }
+
+    private data class CircleFeatureAnchor(
+        val x: Float,
+        val y: Float,
+        val descriptor: ByteArray
+    )
+
+    /**
+     * Descriptor-assisted consensus for Circle Search. Each stored SIFT feature is
+     * matched independently inside the current circle ROI; a median displacement
+     * from at least three unique matches updates the circle centre. LK remains the
+     * normal frame-to-frame path between these periodic SIFT checks.
+     */
+    private fun trackCircleWithSift(state: PointState, frame: Mat): Boolean {
+        val anchors = state.circleAnchors
+        if (anchors.size < MIN_CIRCLE_SIFT_MATCHES) return false
+        val features = runCatching {
+            extractSiftFeatures(frame, state.x, state.y, state.searchRadiusPx)
+        }.getOrNull() ?: return false
+        if (features.keypoints.size < 2) return false
+
+        val candidates = features.keypoints.mapIndexedNotNull { index, keypoint ->
+            val x = keypoint.pt.x.toFloat() + features.originX
+            val y = keypoint.pt.y.toFloat() + features.originY
+            val dx = x - state.x
+            val dy = y - state.y
+            if (dx * dx + dy * dy <= state.searchRadiusPx * state.searchRadiusPx) {
+                FeatureCandidate(x, y, features.descriptors[index])
+            } else null
+        }
+        if (candidates.size < 2) return false
+        val packed = ByteArray(candidates.size * DESCRIPTOR_LENGTH)
+        candidates.forEachIndexed { index, candidate ->
+            System.arraycopy(candidate.descriptor, 0, packed, index * DESCRIPTOR_LENGTH, DESCRIPTOR_LENGTH)
+        }
+
+        val used = HashSet<Int>()
+        val matched = ArrayList<Pair<CircleFeatureAnchor, FeatureCandidate>>()
+        anchors.forEach { anchor ->
+            val index = ColmapSiftMatcher.match(anchor.descriptor, packed, candidates.size)
+            if (index != null && index in candidates.indices && used.add(index)) {
+                val candidate = candidates[index]
+                val dx = candidate.x - anchor.x
+                val dy = candidate.y - anchor.y
+                val maxDisplacement = (state.searchRadiusPx * 0.9f).coerceAtLeast(12f)
+                if (kotlin.math.hypot(dx, dy) <= maxDisplacement) {
+                    matched += anchor to candidate
+                }
+            }
+        }
+        if (matched.size < MIN_CIRCLE_SIFT_MATCHES) return false
+
+        val moveX = median(matched.map { it.second.x - it.first.x })
+        val moveY = median(matched.map { it.second.y - it.first.y })
+        val nextX = state.x + moveX
+        val nextY = state.y + moveY
+        if (nextX < 0f || nextY < 0f || nextX >= frame.cols() || nextY >= frame.rows()) return false
+
+        state.x = nextX
+        state.y = nextY
+        state.velocityX = state.velocityX * VELOCITY_SMOOTHING + moveX * (1f - VELOCITY_SMOOTHING)
+        state.velocityY = state.velocityY * VELOCITY_SMOOTHING + moveY * (1f - VELOCITY_SMOOTHING)
+        state.circleAnchors = matched.map { (_, candidate) ->
+            CircleFeatureAnchor(candidate.x, candidate.y, candidate.descriptor.copyOf())
+        }
+        state.supportFeatures = matched.map { (_, candidate) -> Point(candidate.x.toDouble(), candidate.y.toDouble()) }
+        state.confidence = (matched.size.toFloat() / anchors.size.coerceAtLeast(1)).coerceIn(0f, 1f)
+        state.status = MotionTrackStatus.TRACKED
+        state.lostFrames = 0
+        return true
     }
 
     private fun extractCircleFeatures(frame: Mat, centerX: Float, centerY: Float, radius: Float): List<Point> {
@@ -815,6 +898,8 @@ class OpenCvMotionTrackingEngine(
 
     private companion object {
         const val MIN_CIRCLE_FEATURES = 3
+        const val MIN_CIRCLE_SIFT_MATCHES = 3
+        const val CIRCLE_SIFT_SEED_RADIUS = 6f
         const val MAX_CIRCLE_FEATURES = 48
         const val CIRCLE_FEATURE_QUALITY = 0.01
         const val CIRCLE_FEATURE_MIN_DISTANCE = 4.0
