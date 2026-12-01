@@ -133,10 +133,15 @@ class OpenCvMotionTrackingEngine(
                     state.featureOffsetY = state.y - seed.y
                 }
                 if (state.searchMode == MotionSearchMode.CIRCLE && seedFeatures != null) {
-                    state.circleAnchors = state.supportFeatures.mapNotNull { feature ->
-                        nearestFeature(seedFeatures, feature.x.toFloat(), feature.y.toFloat(), CIRCLE_SIFT_SEED_RADIUS)
-                            ?.let { CircleFeatureAnchor(it.x, it.y, it.descriptor.copyOf()) }
-                    }.distinctBy { it.x.roundToInt().toString() + ":" + it.y.roundToInt() }
+                    state.circleAnchors = seedFeatures.keypoints.mapIndexedNotNull { index, keypoint ->
+                        val featureX = keypoint.pt.x.toFloat() + seedFeatures.originX
+                        val featureY = keypoint.pt.y.toFloat() + seedFeatures.originY
+                        val dx = featureX - state.x
+                        val dy = featureY - state.y
+                        if (dx * dx + dy * dy <= searchRadius * searchRadius) {
+                            CircleFeatureAnchor(featureX, featureY, seedFeatures.descriptors[index].copyOf())
+                        } else null
+                    }.take(MAX_CIRCLE_FEATURES)
                     state.circleAnchorCenterX = state.x
                     state.circleAnchorCenterY = state.y
                 }
@@ -543,8 +548,10 @@ class OpenCvMotionTrackingEngine(
     private fun trackCircleWithSift(state: PointState, frame: Mat): Boolean {
         val anchors = state.circleAnchors
         if (anchors.size < MIN_CIRCLE_SIFT_MATCHES) return false
+        val searchRadius = (state.searchRadiusPx + state.lostFrames * REACQUIRE_RADIUS_STEP)
+            .coerceAtMost(MAX_REACQUIRE_RADIUS.toFloat())
         val features = runCatching {
-            extractSiftFeatures(frame, state.x, state.y, state.searchRadiusPx)
+            extractSiftFeatures(frame, state.x, state.y, searchRadius)
         }.getOrNull() ?: return false
         if (features.keypoints.size < 2) return false
 
