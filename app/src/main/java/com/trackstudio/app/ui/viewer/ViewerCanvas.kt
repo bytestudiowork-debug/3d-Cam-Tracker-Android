@@ -292,7 +292,12 @@ fun ViewerCanvas(
                     val vertex = boundary[nearest]
                     val dx = vertex.x.toFloat() * scaleX - imagePosition.x
                     val dy = vertex.y.toFloat() * scaleY - imagePosition.y
-                    if (dx * dx + dy * dy > motionHitRadiusPx * motionHitRadiusPx) return@awaitEachGesture
+                    val fitScale = min(
+                        containerSize.width.toFloat() / image.width,
+                        containerSize.height.toFloat() / image.height
+                    )
+                    val imageHitRadius = motionHitRadiusPx / (fitScale * transform.zoom).coerceAtLeast(0.001f)
+                    if (dx * dx + dy * dy > imageHitRadius * imageHitRadius) return@awaitEachGesture
                     down.consume()
                     val drag = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
                     if (drag != null) {
