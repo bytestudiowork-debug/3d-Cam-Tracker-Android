@@ -56,6 +56,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import com.trackstudio.app.playback.PlaybackState
@@ -95,6 +96,7 @@ fun PlaybackPanel(
     onResetTrim: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val compactLayout = compact || LocalConfiguration.current.screenWidthDp < 430
     val playback = state.playback
     val hasFrames = playback.frameCount > 0
 
@@ -107,13 +109,13 @@ fun PlaybackPanel(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
-                    horizontal = if (compact) 8.dp else 12.dp,
-                    vertical = if (compact) 2.dp else 6.dp
+                    horizontal = if (compactLayout) 8.dp else 12.dp,
+                    vertical = if (compactLayout) 2.dp else 6.dp
                 )
         ) {
             PlaybackHeader(
                 playback = playback,
-                compact = compact,
+                compact = compactLayout,
                 hasFrames = hasFrames,
                 isFullscreen = isFullscreen,
                 onToggleFullscreen = onToggleFullscreen,
@@ -133,7 +135,7 @@ fun PlaybackPanel(
                 frameCount = playback.frameCount,
                 currentFrame = playback.currentFrame,
                 fps = playback.fps,
-                compact = compact,
+                compact = compactLayout,
                 modifier = Modifier.weight(1f),
                 onSeek = onSeek,
                 trimStartFrame = playback.trimStartFrame,
