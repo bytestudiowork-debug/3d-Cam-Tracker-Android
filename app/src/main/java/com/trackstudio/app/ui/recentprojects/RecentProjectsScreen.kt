@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.trackstudio.app.data.model.ProjectSettings
 import com.trackstudio.app.ui.common.DesktopButton
 import com.trackstudio.app.ui.common.Panel
+import com.trackstudio.app.ui.theme.TextPrimary
 import com.trackstudio.app.ui.theme.TextSecondary
 import com.trackstudio.app.viewmodel.RecentProjectsViewModel
 
@@ -83,6 +84,7 @@ fun RecentProjectsScreen(
 
             Text(
                 text = "Recent Projects",
+                color = TextPrimary,
                 style =
                     MaterialTheme
                         .typography
@@ -265,7 +267,7 @@ private fun ProjectRow(
                     project.projectName.ifBlank {
                         "Untitled Project"
                     },
-
+                color = TextPrimary,
                 style =
                     MaterialTheme
                         .typography
