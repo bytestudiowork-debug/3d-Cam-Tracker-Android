@@ -7,7 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +34,8 @@ import androidx.compose.material.icons.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Undo
+import androidx.compose.material.icons.outlined.Redo
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -64,6 +66,7 @@ import com.trackstudio.app.ui.theme.TextSecondary
 import com.trackstudio.app.ui.theme.ViewerBackground
 import com.trackstudio.app.util.formatTimecode
 import com.trackstudio.app.viewmodel.ViewerUiState
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val SPEED_OPTIONS = listOf(0.25, 0.5, 1.0, 1.5, 2.0)
@@ -83,6 +86,11 @@ fun PlaybackPanel(
     onNextFrame: () -> Unit,
     onSeek: (Int) -> Unit,
     onSpeedChanged: (Double) -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onTrimStartChanged: (Int) -> Unit,
+    onTrimEndChanged: (Int) -> Unit,
+    onResetTrim: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val playback = state.playback
@@ -111,7 +119,11 @@ fun PlaybackPanel(
                 onFirstFrame = onFirstFrame,
                 onLastFrame = onLastFrame,
                 onPreviousFrame = onPreviousFrame,
-                onNextFrame = onNextFrame
+                onNextFrame = onNextFrame,
+                canUndo = state.canUndo,
+                canRedo = state.canRedo,
+                onUndo = onUndo,
+                onRedo = onRedo
             )
 
             TimelineStrip(
@@ -121,7 +133,12 @@ fun PlaybackPanel(
                 fps = playback.fps,
                 compact = compact,
                 modifier = Modifier.weight(1f),
-                onSeek = onSeek
+                onSeek = onSeek,
+                trimStartFrame = playback.trimStartFrame,
+                trimEndFrame = if (playback.trimEndFrame >= 0) playback.trimEndFrame else playback.frameCount - 1,
+                onTrimStartChanged = onTrimStartChanged,
+                onTrimEndChanged = onTrimEndChanged,
+                onResetTrim = onResetTrim
             )
         }
     }
@@ -138,7 +155,11 @@ private fun PlaybackHeader(
     onFirstFrame: () -> Unit,
     onLastFrame: () -> Unit,
     onPreviousFrame: () -> Unit,
-    onNextFrame: () -> Unit
+    onNextFrame: () -> Unit,
+    canUndo: Boolean,
+    canRedo: Boolean,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit
 ) {
     Box(
         modifier = Modifier
@@ -199,15 +220,24 @@ private fun PlaybackHeader(
             )
         }
 
-        ChromeIconButton(
-            icon = if (isFullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
-            contentDescription = if (isFullscreen) "Exit fullscreen" else "Fullscreen timeline",
-            onClick = onToggleFullscreen,
+        Row(
             modifier = Modifier.align(Alignment.CenterStart),
-            buttonSize = if (compact) 26.dp else 36.dp,
-            iconSize = if (compact) 16.dp else 20.dp,
-            tint = TextPrimary
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            ChromeIconButton(
+                icon = if (isFullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
+                contentDescription = if (isFullscreen) "Exit fullscreen" else "Fullscreen timeline",
+                onClick = onToggleFullscreen,
+                buttonSize = if (compact) 24.dp else 30.dp,
+                iconSize = if (compact) 15.dp else 18.dp,
+                tint = TextPrimary
+            )
+            ChromeIconButton(Icons.Outlined.Undo, "Undo edit", onUndo, enabled = canUndo,
+                buttonSize = if (compact) 24.dp else 30.dp, iconSize = if (compact) 15.dp else 18.dp, tint = TextPrimary)
+            ChromeIconButton(Icons.Outlined.Redo, "Redo edit", onRedo, enabled = canRedo,
+                buttonSize = if (compact) 24.dp else 30.dp, iconSize = if (compact) 15.dp else 18.dp, tint = TextPrimary)
+        }
 
         Text(
             text = formatTimecode(playback.currentFrame, playback.fps) +
@@ -292,11 +322,20 @@ private fun TimelineStrip(
     fps: Double,
     compact: Boolean,
     modifier: Modifier = Modifier,
-    onSeek: (Int) -> Unit
+    onSeek: (Int) -> Unit,
+    trimStartFrame: Int,
+    trimEndFrame: Int,
+    onTrimStartChanged: (Int) -> Unit,
+    onTrimEndChanged: (Int) -> Unit,
+    onResetTrim: () -> Unit
 ) {
     if (frameCount <= 0) return
 
+    var trimMode by remember(frameCount) { mutableStateOf(false) }
     val lastFrame = (frameCount - 1).coerceAtLeast(0)
+    val safeTrimStart = trimStartFrame.coerceIn(0, lastFrame)
+    val safeTrimEnd = trimEndFrame.coerceIn(safeTrimStart, lastFrame)
+    val isTrimmed = safeTrimStart > 0 || safeTrimEnd < lastFrame
     val progress = if (lastFrame > 0) {
         (currentFrame.toFloat() / lastFrame).coerceIn(0f, 1f)
     } else {
@@ -308,23 +347,20 @@ private fun TimelineStrip(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = formatTimecode(0, fps),
-                color = TextSecondary,
-                fontSize = if (compact) 8.sp else 9.sp
-            )
+            Text(formatTimecode(0, fps), color = TextSecondary, fontSize = if (compact) 8.sp else 9.sp)
             Spacer(Modifier.weight(1f))
-            Text(
-                text = formatTimecode(currentFrame, fps),
-                color = TextPrimary,
-                fontSize = if (compact) 8.sp else 9.sp
-            )
+            Text(formatTimecode(currentFrame, fps), color = TextPrimary, fontSize = if (compact) 8.sp else 9.sp)
             Spacer(Modifier.weight(1f))
-            Text(
-                text = formatTimecode(frameCount - 1, fps),
-                color = TextSecondary,
-                fontSize = if (compact) 8.sp else 9.sp
-            )
+            Text(formatTimecode(frameCount - 1, fps), color = TextSecondary, fontSize = if (compact) 8.sp else 9.sp)
+            Spacer(Modifier.width(8.dp))
+            Text(if (trimMode) "Done" else "Trim", color = AccentPrimary,
+                fontSize = if (compact) 9.sp else 10.sp,
+                modifier = Modifier.clickable { trimMode = !trimMode }.padding(horizontal = 3.dp, vertical = 2.dp))
+            if (isTrimmed) {
+                Text("Reset", color = TextSecondary, fontSize = if (compact) 9.sp else 10.sp,
+                    modifier = Modifier.clickable { onResetTrim(); trimMode = false }
+                        .padding(start = 4.dp, end = 2.dp, top = 2.dp, bottom = 2.dp))
+            }
         }
 
         Box(
@@ -334,30 +370,28 @@ private fun TimelineStrip(
                 .heightIn(min = if (compact) 28.dp else 48.dp)
                 .clip(RoundedCornerShape(5.dp))
                 .background(ViewerBackground)
-                .border(
-                    BorderStroke(1.dp, PanelBorder),
-                    RoundedCornerShape(5.dp)
-                )
-                .pointerInput(frameCount) {
-                    detectTapGestures { position ->
-                        if (size.width > 0) {
-                            onSeek(
-                                (position.x / size.width * lastFrame)
-                                    .roundToInt()
-                                    .coerceIn(0, lastFrame)
-                            )
-                        }
-                    }
-                }
-                .pointerInput(frameCount) {
-                    detectHorizontalDragGestures { change, _ ->
-                        change.consume()
-                        if (size.width > 0) {
-                            onSeek(
-                                (change.position.x / size.width * lastFrame)
-                                    .roundToInt()
-                                    .coerceIn(0, lastFrame)
-                            )
+                .border(BorderStroke(1.dp, PanelBorder), RoundedCornerShape(5.dp))
+                .pointerInput(frameCount, trimMode, safeTrimStart, safeTrimEnd) {
+                    if (trimMode) {
+                        var draggingLeft = true
+                        detectDragGestures(
+                            onDragStart = { position ->
+                                val leftX = if (lastFrame > 0) safeTrimStart.toFloat() / lastFrame * size.width else 0f
+                                val rightX = if (lastFrame > 0) safeTrimEnd.toFloat() / lastFrame * size.width else size.width.toFloat()
+                                draggingLeft = abs(position.x - leftX) <= abs(position.x - rightX)
+                            },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                if (size.width > 0 && lastFrame > 0) {
+                                    val frame = (change.position.x / size.width * lastFrame).roundToInt().coerceIn(0, lastFrame)
+                                    if (draggingLeft) onTrimStartChanged(frame.coerceAtMost(safeTrimEnd))
+                                    else onTrimEndChanged(frame.coerceAtLeast(safeTrimStart))
+                                }
+                            }
+                        )
+                    } else {
+                        detectTapGestures { position ->
+                            if (size.width > 0) onSeek((position.x / size.width * lastFrame).roundToInt().coerceIn(0, lastFrame))
                         }
                     }
                 }
@@ -376,6 +410,10 @@ private fun TimelineStrip(
             }
 
             Canvas(Modifier.fillMaxSize()) {
+                val leftTrimX = if (lastFrame > 0) safeTrimStart.toFloat() / lastFrame * size.width else 0f
+                val rightTrimX = if (lastFrame > 0) safeTrimEnd.toFloat() / lastFrame * size.width else size.width
+                if (leftTrimX > 0f) drawRect(Color.Black.copy(alpha = 0.62f), topLeft = Offset.Zero, size = androidx.compose.ui.geometry.Size(leftTrimX, size.height))
+                if (rightTrimX < size.width) drawRect(Color.Black.copy(alpha = 0.62f), topLeft = Offset(rightTrimX, 0f), size = androidx.compose.ui.geometry.Size(size.width - rightTrimX, size.height))
                 val baseY = size.height * 0.68f
                 val tickStep = size.width / 10f
 
@@ -389,6 +427,16 @@ private fun TimelineStrip(
                     )
                 }
 
+                if (isTrimmed || trimMode) {
+                    drawLine(AccentPrimary, Offset(leftTrimX, 0f), Offset(leftTrimX, size.height), strokeWidth = 3.dp.toPx())
+                    drawLine(AccentPrimary, Offset(rightTrimX, 0f), Offset(rightTrimX, size.height), strokeWidth = 3.dp.toPx())
+                    if (trimMode) {
+                        drawCircle(Color.White, radius = 7.dp.toPx(), center = Offset(leftTrimX, size.height * 0.5f))
+                        drawCircle(Color.White, radius = 7.dp.toPx(), center = Offset(rightTrimX, size.height * 0.5f))
+                        drawCircle(AccentPrimary, radius = 4.dp.toPx(), center = Offset(leftTrimX, size.height * 0.5f))
+                        drawCircle(AccentPrimary, radius = 4.dp.toPx(), center = Offset(rightTrimX, size.height * 0.5f))
+                    }
+                }
                 val playheadX = progress * size.width
                 drawLine(
                     color = AccentPrimary,
