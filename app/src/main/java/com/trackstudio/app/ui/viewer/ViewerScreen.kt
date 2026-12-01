@@ -307,7 +307,7 @@ fun ViewerScreen(
                             onImageCoordinateTap = if (selectedTrackingMode == "Motion Tracking") { x, y -> viewModel.addMotionPoint(x, y, motionSearchMode, motionSearchRadiusPx) } else null,
                             onPlanarCoordinateTap = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking) ::addPlanarSelectionPoint else null,
                             onPlanarPointMoved = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking) { index, x, y -> movePlanarSelectionPoint(index, x, y) } else null,
-                            planarBoundary = state.planarBoundariesByFrame[state.playback.currentFrame] ?: planarSurface?.boundary ?: planarDraftPoints,
+                            planarBoundary = if (selectedTrackingMode == "Planar Tracker") state.planarBoundariesByFrame[state.playback.currentFrame] ?: planarSurface?.boundary ?: planarDraftPoints else emptyList(),
                             allowPointEditing = selectedTrackingMode == "Motion Tracking" && !(state.isMotionTracking || state.isAutoTracking || state.isPlanarTracking),
                             // Video observations are measured in the smaller tracking
                             // proxy and projected onto the clearer viewer proxy.
@@ -650,7 +650,7 @@ private fun ViewerPanel(
             onImageCoordinateTap = onImageCoordinateTap,
             onPlanarCoordinateTap = onPlanarCoordinateTap,
             onPlanarPointMoved = onPlanarPointMoved,
-            planarBoundary = if (showTrackPointsOverlay) planarBoundary else emptyList(),
+            planarBoundary = planarBoundary,
             allowPointEditing = allowPointEditing,
             trackingCoordinateWidth = trackingCoordinateWidth,
             trackingCoordinateHeight = trackingCoordinateHeight,
