@@ -80,6 +80,7 @@ fun ViewerCanvas(
     trackingPointOpacity: Float = 0.78f,
     anchorSegments: List<TrackingAnchorSegment> = emptyList(),
     showAnchorPin: Boolean = false,
+    trackingMarkerStyle: String = "PIN",
     motionObservations: List<MotionTrackObservation> = emptyList(),
     motionPoints: List<MotionPoint> = emptyList(),
     selectedMotionPointId: String? = null,
@@ -599,30 +600,67 @@ fun ViewerCanvas(
                                 radius = w * 0.16f, center = head)
                         }
 
+                        fun drawTrackingLogo(center: Offset, color: Color) {
+                            // The app launcher mark is a teal crosshair inside a ring.
+                            // Reuse that mark as a compact, recognizable tracking badge.
+                            val radius = 5.2.dp.toPx() * pinScale
+                            val stroke = 1.05.dp.toPx()
+                            drawCircle(color, radius, center, style = Stroke(width = stroke))
+                            val arm = radius * 1.55f
+                            val gap = radius * 0.28f
+                            drawLine(color, Offset(center.x - arm, center.y), Offset(center.x - gap, center.y), strokeWidth = stroke)
+                            drawLine(color, Offset(center.x + gap, center.y), Offset(center.x + arm, center.y), strokeWidth = stroke)
+                            drawLine(color, Offset(center.x, center.y - arm), Offset(center.x, center.y - gap), strokeWidth = stroke)
+                            drawLine(color, Offset(center.x, center.y + gap), Offset(center.x, center.y + arm), strokeWidth = stroke)
+                        }
+                        fun drawTrackingMarker(tip: Offset, angleDegrees: Float, color: Color) {
+                            if (trackingMarkerStyle == "LOGO") drawTrackingLogo(tip, color)
+                            else drawTrackingPin(tip, angleDegrees, color)
+                        }
+
                         val trackedMotion = motionObservations.filter {
                             it.status == MotionTrackStatus.TRACKED
                         }
-                        if (trackedMotion.isNotEmpty()) {
-                            trackedMotion.forEach { observation ->
-                                val tip = Offset(
-                                    imageLeft + observation.x * coordinateScaleX * fitScale,
-                                    imageTop + observation.y * coordinateScaleY * fitScale
+                        trackedMotion.forEach { observation ->
+                            val tip = Offset(
+                                imageLeft + observation.x * coordinateScaleX * fitScale,
+                                imageTop + observation.y * coordinateScaleY * fitScale
+                            )
+                            val base = if (observation.pointId == selectedMotionPointId) {
+                                Color(0xFF36E0B5)
+                            } else trackingPointColor
+                            val markerColor = base.copy(alpha = base.alpha * markerOpacity)
+                            drawTrackingMarker(tip, motionPinAngles[observation.pointId] ?: 0f, markerColor)
+                        }
+
+                        // Put the selected marker at every planar polygon vertex, so the
+                        // user can compare the logo and pin while checking surface drift.
+                        planarBoundary.forEach { point ->
+                            val position = Offset(
+                                imageLeft + point.x.toFloat() * coordinateScaleX * fitScale,
+                                imageTop + point.y.toFloat() * coordinateScaleY * fitScale
+                            )
+                            drawTrackingMarker(position, 0f, visibleMarkerColor)
+                        }
+
+                        // Camera feature tracks are individual tracked observations too:
+                        // display a marker at every observation rather than only the first.
+                        trackingPoints.forEach { point ->
+                            val position = Offset(
+                                imageLeft + point.x.toFloat() * coordinateScaleX * fitScale,
+                                imageTop + point.y.toFloat() * coordinateScaleY * fitScale
+                            )
+                            drawTrackingMarker(position, 0f, visibleMarkerColor)
+                        }
+
+                        if (trackedMotion.isEmpty() && planarBoundary.isEmpty() && trackingPoints.isEmpty()) {
+                            anchorSegments.forEach { segment ->
+                                val position = Offset(
+                                    imageLeft + segment.startX * coordinateScaleX * fitScale,
+                                    imageTop + segment.startY * coordinateScaleY * fitScale
                                 )
-                                val base = if (observation.pointId == selectedMotionPointId) {
-                                    Color(0xFF36E0B5)
-                                } else trackingPointColor
-                                val pinColor = base.copy(alpha = base.alpha * markerOpacity)
-                                drawTrackingPin(tip, motionPinAngles[observation.pointId] ?: 0f, pinColor)
+                                drawTrackingMarker(position, 0f, Color(0xFFFFC857).copy(alpha = markerOpacity))
                             }
-                        } else {
-                            val pinTip = anchorSegments.firstOrNull()?.let { segment ->
-                                Offset(imageLeft + segment.startX * coordinateScaleX * fitScale,
-                                    imageTop + segment.startY * coordinateScaleY * fitScale)
-                            } ?: trackingPoints.firstOrNull()?.let { point ->
-                                Offset(imageLeft + point.x.toFloat() * coordinateScaleX * fitScale,
-                                    imageTop + point.y.toFloat() * coordinateScaleY * fitScale)
-                            }
-                            if (pinTip != null) drawTrackingPin(pinTip, 0f, Color(0xFFFFC857).copy(alpha = markerOpacity))
                         }
                     }
                 }
