@@ -747,6 +747,17 @@ class ViewerViewModel(
         } finally { rgba.release() }
     }
 
+    fun clearPlanarSurface() {
+        planarTrackingJob?.cancel()
+        planarTrackingJob = null
+        _uiState.update { it.copy(
+            isPlanarTracking = false,
+            planarTrackingProgress = 0f,
+            planarTrackingError = null,
+            planarBoundariesByFrame = emptyMap()
+        ) }
+    }
+
     fun startPlanarAutoTrack(surface: PlanarSurface, mode: PlanarTrackingMode) {
         val initial = _uiState.value
         if (initial.isPlanarTracking || initial.isMotionTracking || initial.isAutoTracking) return
