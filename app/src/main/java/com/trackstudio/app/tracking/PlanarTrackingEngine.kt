@@ -148,13 +148,21 @@ class PlanarTrackingEngine(
 
         val currentKeypoints = MatOfKeyPoint()
         val currentDescriptors = Mat()
-        val featureMask = Mat()
+        // Restrict candidate features to the last reliable surface position. Detecting
+        // across the whole frame lets unrelated background corners dominate RANSAC.
+        val featureMask = Mat.zeros(frame.rows(), frame.cols(), CvType.CV_8UC1)
         val rows = ArrayList<MatOfDMatch>()
         val sourcePoints = MatOfPoint2f()
         val targetPoints = MatOfPoint2f()
         val inlierMask = Mat()
         var homography: Mat? = null
         try {
+            val searchPolygon = MatOfPoint(*lastTrackedBoundary.map { Point(it.x, it.y) }.toTypedArray())
+            try {
+                Imgproc.fillPoly(featureMask, listOf(searchPolygon), Scalar(255.0))
+            } finally {
+                searchPolygon.release()
+            }
             detectAndCompute(frame, featureMask, currentKeypoints, currentDescriptors)
             if (currentDescriptors.rows() < MINIMUM_MATCHES) {
                 lastFrameIndex = frameIndex
@@ -214,8 +222,25 @@ class PlanarTrackingEngine(
 
             val trackedBoundary = checkNotNull(selectedSurface).boundary.map { point ->
                 val projected = HomographyGeometryMath.project(transform, point.x, point.y)
-                    ?: return@map point
+                    ?: run {
+                        lastFrameIndex = frameIndex
+                        return lostResult(frameIndex, matches.size, emptyList())
+                    }
                 PlanarPoint(projected[0], projected[1])
+            }
+            // Reject mathematically valid but physically implausible homographies. These
+            // commonly occur when a repeated background texture wins the descriptor match.
+            val originalArea = polygonArea(checkNotNull(selectedSurface).boundary)
+            val projectedArea = polygonArea(trackedBoundary)
+            val areaRatio = projectedArea / originalArea
+            val withinFrame = trackedBoundary.all { point ->
+                point.x.isFinite() && point.y.isFinite() &&
+                    point.x >= -frame.cols() * 0.25 && point.x <= frame.cols() * 1.25 &&
+                    point.y >= -frame.rows() * 0.25 && point.y <= frame.rows() * 1.25
+            }
+            if (!withinFrame || !areaRatio.isFinite() || areaRatio !in MIN_AREA_SCALE..MAX_AREA_SCALE) {
+                lastFrameIndex = frameIndex
+                return lostResult(frameIndex, matches.size, emptyList())
             }
             val confidence = (inliers.size.toFloat() / matches.size).coerceIn(0f, 1f)
             lastFrameIndex = frameIndex
@@ -232,6 +257,13 @@ class PlanarTrackingEngine(
             homography?.release()
         }
     }
+
+    private fun polygonArea(points: List<PlanarPoint>): Double = abs(
+        points.indices.sumOf { index ->
+            val next = points[(index + 1) % points.size]
+            points[index].x * next.y - next.x * points[index].y
+        } * 0.5
+    )
 
     private fun lostResult(frameIndex: Int, matches: Int, boundary: List<PlanarPoint>) =
         PlanarTrackingResult(frameIndex, lastTrackedBoundary.ifEmpty { boundary }, 0, matches, 0f, false)
