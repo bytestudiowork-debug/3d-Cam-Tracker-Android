@@ -4,7 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource\nimport androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +28,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Composable\nimport androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -115,7 +115,7 @@ internal fun TrackingToolPopup(
     var zText by remember(title, anchorZ) { mutableStateOf(anchorZ.toString()) }
 
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.60f)).clickable(onClick = onDismiss),
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.60f * (1f - popupTransparency.coerceIn(0f, 0.85f)))).clickable(onClick = onDismiss),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -219,7 +219,7 @@ internal fun TrackingToolPopup(
                         onValueChange = { onAnchorAxisLengthChanged(it.toDouble()) },
                         valueRange = 0.001f..1f,
 
-                    )
+                    ,\n                        onDraggingChanged = onPopupTransparencyChanged)
                     Text("Anchor axis thickness · ${String.format(java.util.Locale.US, "%.1f", anchorLineWidthDp)} dp",
                         color = TextPrimary, fontSize = 12.sp)
                     PopupSlider(
@@ -227,7 +227,7 @@ internal fun TrackingToolPopup(
                         onValueChange = { onAnchorLineWidthChanged(it) },
                         valueRange = 1f..5f,
 
-                    )
+                    ,\n                        onDraggingChanged = onPopupTransparencyChanged)
                 } else if (title == "Motion Tracker") {
                     Text("MOTION SEARCH METHOD", color = AccentPrimary, fontSize = 11.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -299,14 +299,14 @@ internal fun TrackingToolPopup(
                         onValueChange = { onMotionTrackEndFrameChanged(it.roundToInt() - 1) },
                         valueRange = rangeStart.toFloat()..rangeEnd.toFloat(),
 
-                    )
+                    ,\n                        onDraggingChanged = onPopupTransparencyChanged)
                     Text("Search region radius · ${motionSearchRadiusPx.toInt()} px", color = TextPrimary, fontSize = 12.sp)
                     PopupSlider(
                         value = motionSearchRadiusPx.coerceIn(12f, 240f),
                         onValueChange = onMotionSearchRadiusChanged,
                         valueRange = 12f..240f,
 
-                    )
+                    ,\n                        onDraggingChanged = onPopupTransparencyChanged)
                 } else if (title == "Anchor") {
                     PopupSwitch("Show world anchor", showAnchor, onAnchorChanged)
                     Text("WORLD POSITION", color = TextSecondary, fontSize = 11.sp)
@@ -352,7 +352,7 @@ internal fun TrackingToolPopup(
                         onValueChange = { onAnchorAxisLengthChanged(it.toDouble()) },
                         valueRange = 0.001f..1f,
 
-                    )
+                    ,\n                        onDraggingChanged = onPopupTransparencyChanged)
                     Text("Axis thickness · ${String.format(java.util.Locale.US, "%.1f", anchorLineWidthDp)} dp",
                         color = TextPrimary, fontSize = 12.sp)
                     PopupSlider(
@@ -360,7 +360,7 @@ internal fun TrackingToolPopup(
                         onValueChange = onAnchorLineWidthChanged,
                         valueRange = 1f..5f,
 
-                    )
+                    ,\n                        onDraggingChanged = onPopupTransparencyChanged)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("X red · Y green · Z blue", color = TextSecondary, fontSize = 11.sp, modifier = Modifier.weight(1f))
                         Text("$anchorSegmentCount axes", color = AccentPrimary, fontSize = 11.sp)
@@ -381,7 +381,7 @@ internal fun TrackingToolPopup(
                         onValueChange = onMarkerOpacityChanged,
                         valueRange = 0.15f..1f,
 
-                    )
+                    ,\n                        onDraggingChanged = onPopupTransparencyChanged)
                 } else {
                     PopupSwitch("Show feature tracks", showTracks, onTracksChanged)
                     Text("Marker colour", color = TextPrimary, fontSize = 13.sp)
@@ -395,7 +395,7 @@ internal fun TrackingToolPopup(
                         onValueChange = onMarkerSizeChanged,
                         valueRange = 2f..5.5f,
 
-                    )
+                    ,\n                        onDraggingChanged = onPopupTransparencyChanged)
                     PopupSwitch("Dark outline", markerOutline, onMarkerOutlineChanged)
                     Text("Overlay opacity · ${(markerOpacity * 100).toInt()}%", color = TextPrimary, fontSize = 12.sp)
                     PopupSlider(
@@ -403,7 +403,7 @@ internal fun TrackingToolPopup(
                         onValueChange = onMarkerOpacityChanged,
                         valueRange = 0.15f..1f,
 
-                    )
+                    ,\n                        onDraggingChanged = onPopupTransparencyChanged)
                     PopupMetric("Frame", "$currentFrame / $frameCount")
                     PopupMetric("Tracked observations on frame", trackPointCount.toString())
                     Text(
@@ -437,7 +437,7 @@ internal fun TrackingToolPopup(
                             onValueChange = onMotionPinRotationChanged,
                             valueRange = -180f..180f,
 
-                        )
+                        ,\n                        onDraggingChanged = onPopupTransparencyChanged)
                     } else {
                         Text("Uses the TrackStudio launcher mark as the tracking overlay.", color = TextSecondary, fontSize = 10.sp)
                     }
@@ -453,9 +453,13 @@ internal fun TrackingToolPopup(
 private fun PopupSlider(
     value: Float,
     onValueChange: (Float) -> Unit,
-    valueRange: ClosedFloatingPointRange<Float>
+    valueRange: ClosedFloatingPointRange<Float>,
+    onDraggingChanged: (Boolean) -> Unit
 ) {
-    Slider(value = value, onValueChange = onValueChange, valueRange = valueRange)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isDragged by interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(isDragged) { onDraggingChanged(isDragged) }
+    Slider(value = value, onValueChange = onValueChange, valueRange = valueRange, interactionSource = interactionSource)
 }
 
 @Composable
