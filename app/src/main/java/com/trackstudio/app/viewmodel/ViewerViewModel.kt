@@ -437,7 +437,7 @@ class ViewerViewModel(
 
     private fun recordEditorHistory(group: String) {
         val now = android.os.SystemClock.uptimeMillis()
-        if (lastHistoryGroup != group || now - lastHistoryTimestamp > 1500L) {
+        if (lastHistoryGroup != group || now - lastHistoryTimestamp > 10000L) {
             undoHistory.addLast(editorSnapshot())
             while (undoHistory.size > 100) undoHistory.removeFirst()
         }
@@ -505,7 +505,7 @@ class ViewerViewModel(
         val state = _uiState.value
         if (state.playback.frameCount <= 0) return
         val end = if (state.playback.trimEndFrame >= 0) state.playback.trimEndFrame else state.playback.frameCount - 1
-        val start = frame.coerceIn(0, end)
+        val start = frame.coerceIn(0, (end - 1).coerceAtLeast(0))
         if (start == state.playback.trimStartFrame) return
         recordEditorHistory("timeline_trim")
         playbackController.setRange(start, end)
@@ -518,7 +518,7 @@ class ViewerViewModel(
         val state = _uiState.value
         if (state.playback.frameCount <= 0) return
         val start = state.playback.trimStartFrame.coerceIn(0, state.playback.frameCount - 1)
-        val end = frame.coerceIn(start, state.playback.frameCount - 1)
+        val end = frame.coerceIn((start + 1).coerceAtMost(state.playback.frameCount - 1), state.playback.frameCount - 1)
         if (end == state.playback.trimEndFrame) return
         recordEditorHistory("timeline_trim")
         playbackController.setRange(start, end)
