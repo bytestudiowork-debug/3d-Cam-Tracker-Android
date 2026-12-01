@@ -30,6 +30,8 @@ class PlaybackController(
     private var fps = 24.0
     private var speed = 1.0
     private var currentFrame = 0
+    private var rangeStartFrame = 0
+    private var rangeEndFrame = -1
 
     val isPlaying: Boolean
         get() = playbackJob?.isActive == true
@@ -41,14 +43,29 @@ class PlaybackController(
         frameCount: Int,
         fps: Double,
         currentFrame: Int = 0,
-        speed: Double = 1.0
+        speed: Double = 1.0,
+        rangeStartFrame: Int = 0,
+        rangeEndFrame: Int = frameCount - 1
     ) {
         stop()
         this.frameCount = frameCount.coerceAtLeast(0)
         this.fps = fps.coerceIn(1.0, 240.0)
         this.speed = speed.coerceIn(0.25, 2.0)
+        this.rangeStartFrame = if (this.frameCount > 0) rangeStartFrame.coerceIn(0, this.frameCount - 1) else 0
+        this.rangeEndFrame = if (this.frameCount > 0) rangeEndFrame.coerceIn(this.rangeStartFrame, this.frameCount - 1) else -1
         this.currentFrame =
-            if (this.frameCount > 0) currentFrame.coerceIn(0, this.frameCount - 1) else 0
+            if (this.frameCount > 0) currentFrame.coerceIn(this.rangeStartFrame, this.rangeEndFrame) else 0
+    }
+
+    fun setRange(startFrame: Int, endFrame: Int) {
+        if (frameCount <= 0) return
+        stop()
+        rangeStartFrame = startFrame.coerceIn(0, frameCount - 1)
+        rangeEndFrame = endFrame.coerceIn(rangeStartFrame, frameCount - 1)
+        if (currentFrame !in rangeStartFrame..rangeEndFrame) {
+            currentFrame = currentFrame.coerceIn(rangeStartFrame, rangeEndFrame)
+            source.requestFrame(currentFrame)
+        }
     }
 
     fun setSpeed(value: Double) {
@@ -58,9 +75,9 @@ class PlaybackController(
     fun play() {
         if (frameCount <= 0 || isPlaying) return
 
-        if (currentFrame >= frameCount - 1) {
-            currentFrame = 0
-            source.requestFrame(0)
+        if (currentFrame >= rangeEndFrame) {
+            currentFrame = rangeStartFrame
+            source.requestFrame(rangeStartFrame)
         }
 
         onPlayingChanged(true)
@@ -68,7 +85,7 @@ class PlaybackController(
         playbackJob = scope.launch {
             var nextFrameDeadline = System.nanoTime() + frameIntervalNanos()
 
-            while (isActive && currentFrame < frameCount - 1) {
+            while (isActive && currentFrame < rangeEndFrame) {
                 source.prefetchForward(currentFrame)
                 waitUntil(nextFrameDeadline)
 
@@ -105,14 +122,14 @@ class PlaybackController(
 
     fun nextFrame() = jumpTo(currentFrame + 1)
     fun previousFrame() = jumpTo(currentFrame - 1)
-    fun firstFrame() = jumpTo(0)
-    fun lastFrame() = jumpTo(frameCount - 1)
+    fun firstFrame() = jumpTo(rangeStartFrame)
+    fun lastFrame() = jumpTo(rangeEndFrame)
     fun seekTo(frame: Int) = jumpTo(frame)
 
     private fun jumpTo(frame: Int) {
         stop()
         if (frameCount <= 0) return
-        currentFrame = frame.coerceIn(0, frameCount - 1)
+        currentFrame = frame.coerceIn(rangeStartFrame, rangeEndFrame)
         source.requestFrame(currentFrame)
     }
 
