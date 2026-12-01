@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -336,6 +337,8 @@ private fun TimelineStrip(
     val lastFrame = (frameCount - 1).coerceAtLeast(0)
     val safeTrimStart = trimStartFrame.coerceIn(0, lastFrame)
     val safeTrimEnd = trimEndFrame.coerceIn(safeTrimStart, lastFrame)
+    val latestTrimStart by rememberUpdatedState(safeTrimStart)
+    val latestTrimEnd by rememberUpdatedState(safeTrimEnd)
     val isTrimmed = safeTrimStart > 0 || safeTrimEnd < lastFrame
     val progress = if (lastFrame > 0) {
         (currentFrame.toFloat() / lastFrame).coerceIn(0f, 1f)
@@ -372,28 +375,30 @@ private fun TimelineStrip(
                 .clip(RoundedCornerShape(5.dp))
                 .background(ViewerBackground)
                 .border(BorderStroke(1.dp, PanelBorder), RoundedCornerShape(5.dp))
-                .pointerInput(frameCount, trimMode) {
-                    detectTapGestures { position ->
-                        if (!trimMode && size.width > 0) {
-                            onSeek((position.x / size.width * lastFrame).roundToInt().coerceIn(0, lastFrame))
+                .then(
+                    if (!trimMode) {
+                        Modifier.pointerInput(frameCount) {
+                            detectTapGestures { position ->
+                                if (size.width > 0) onSeek((position.x / size.width * lastFrame).roundToInt().coerceIn(0, lastFrame))
+                            }
                         }
-                    }
-                }
-                .pointerInput(frameCount, trimMode, safeTrimStart, safeTrimEnd) {
+                    } else Modifier
+                )
+                .pointerInput(frameCount, trimMode) {
                     if (trimMode) {
                         var draggingLeft = true
                         detectDragGestures(
                             onDragStart = { position ->
-                                val leftX = if (lastFrame > 0) safeTrimStart.toFloat() / lastFrame * size.width else 0f
-                                val rightX = if (lastFrame > 0) safeTrimEnd.toFloat() / lastFrame * size.width else size.width.toFloat()
+                                val leftX = if (lastFrame > 0) latestTrimStart.toFloat() / lastFrame * size.width else 0f
+                                val rightX = if (lastFrame > 0) latestTrimEnd.toFloat() / lastFrame * size.width else size.width.toFloat()
                                 draggingLeft = abs(position.x - leftX) <= abs(position.x - rightX)
                             },
                             onDrag = { change, _ ->
                                 change.consume()
                                 if (size.width > 0 && lastFrame > 0) {
                                     val frame = (change.position.x / size.width * lastFrame).roundToInt().coerceIn(0, lastFrame)
-                                    if (draggingLeft) onTrimStartChanged(frame.coerceAtMost(safeTrimEnd))
-                                    else onTrimEndChanged(frame.coerceAtLeast(safeTrimStart))
+                                    if (draggingLeft) onTrimStartChanged(frame.coerceAtMost(latestTrimEnd))
+                                    else onTrimEndChanged(frame.coerceAtLeast(latestTrimStart))
                                 }
                             }
                         )
