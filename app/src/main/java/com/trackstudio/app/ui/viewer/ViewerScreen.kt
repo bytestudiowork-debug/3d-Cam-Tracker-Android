@@ -136,6 +136,7 @@ fun ViewerScreen(
     var popupTransparency by remember { mutableFloatStateOf(0f) }
     var showAnchorOverlay by remember { mutableStateOf(false) }
     var showAnchorPin by remember { mutableStateOf(false) }
+    var trackingMarkerStyle by remember { mutableStateOf("PIN") }
     var colmapRecoveryEnabled by remember { mutableStateOf(false) }
     var motionTrackEndFrame by remember { mutableIntStateOf(0) }
     LaunchedEffect(state.playback.frameCount) {
@@ -280,9 +281,10 @@ fun ViewerScreen(
                     ) {
                         ViewerPanel(
                             bitmap = state.currentBitmap,
-                            trackingPoints = state.trackingPointsByFrame[state.playback.currentFrame].orEmpty(),
-                            anchorSegments = if (showAnchorOverlay) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
+                            trackingPoints = if (selectedTrackingMode == "3D Cam Track" && showTrackPointsOverlay) state.trackingPointsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
+                            anchorSegments = if (selectedTrackingMode == "3D Cam Track" && showAnchorOverlay) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             showAnchorPin = showAnchorPin,
+                            trackingMarkerStyle = trackingMarkerStyle,
                             motionObservations = if (selectedTrackingMode == "Motion Tracking" && showTrackPointsOverlay) currentMotionObservations else emptyList(),
                             motionPoints = state.motionPoints,
                             motionPinAngles = motionPinAngles,
@@ -515,6 +517,8 @@ fun ViewerScreen(
                 anchorSegmentCount = state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty().size,
                 showAnchor = showAnchorOverlay,
                 showAnchorPin = showAnchorPin,
+                trackingMarkerStyle = trackingMarkerStyle,
+                onTrackingMarkerStyleChanged = { trackingMarkerStyle = it },
                 colmapRecoveryEnabled = colmapRecoveryEnabled,
                 motionSearchMode = state.motionPoints.firstOrNull { it.id == selectedMotionPointId }?.searchMode ?: motionSearchMode,
                 onMotionSearchModeChanged = { mode ->
@@ -578,6 +582,7 @@ private fun ViewerPanel(
     trackingPoints: List<com.trackstudio.app.tracking.CameraFeatureObservation>,
     anchorSegments: List<TrackingAnchorSegment>,
     showAnchorPin: Boolean,
+    trackingMarkerStyle: String,
     motionObservations: List<com.trackstudio.app.motion.model.MotionTrackObservation>,
     motionPoints: List<com.trackstudio.app.motion.model.MotionPoint>,
     motionPinAngles: Map<String, Float>,
@@ -634,6 +639,7 @@ private fun ViewerPanel(
             trackingPointOpacity = markerOpacity,
             anchorSegments = anchorSegments,
             showAnchorPin = showAnchorPin,
+            trackingMarkerStyle = trackingMarkerStyle,
             motionObservations = motionObservations,
             motionPoints = motionPoints,
             motionPinAngles = motionPinAngles,
