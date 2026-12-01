@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -371,6 +372,13 @@ private fun TimelineStrip(
                 .clip(RoundedCornerShape(5.dp))
                 .background(ViewerBackground)
                 .border(BorderStroke(1.dp, PanelBorder), RoundedCornerShape(5.dp))
+                .pointerInput(frameCount, trimMode) {
+                    detectTapGestures { position ->
+                        if (!trimMode && size.width > 0) {
+                            onSeek((position.x / size.width * lastFrame).roundToInt().coerceIn(0, lastFrame))
+                        }
+                    }
+                }
                 .pointerInput(frameCount, trimMode, safeTrimStart, safeTrimEnd) {
                     if (trimMode) {
                         var draggingLeft = true
@@ -390,8 +398,9 @@ private fun TimelineStrip(
                             }
                         )
                     } else {
-                        detectTapGestures { position ->
-                            if (size.width > 0) onSeek((position.x / size.width * lastFrame).roundToInt().coerceIn(0, lastFrame))
+                        detectHorizontalDragGestures { change, _ ->
+                            change.consume()
+                            if (size.width > 0) onSeek((change.position.x / size.width * lastFrame).roundToInt().coerceIn(0, lastFrame))
                         }
                     }
                 }
