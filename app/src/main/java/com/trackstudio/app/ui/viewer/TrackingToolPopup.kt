@@ -253,7 +253,10 @@ internal fun TrackingToolPopup(
                         else "Tracks the selected centre point using local optical flow with optional descriptor recovery.",
                         color = TextSecondary, fontSize = 11.sp
                     )
-                    PopupSwitch("COLMAP SIFT recovery", colmapRecoveryEnabled, onColmapRecoveryChanged)
+                    PopupSwitch("COLMAP SIFT recovery (Point Search)", colmapRecoveryEnabled, onColmapRecoveryChanged)
+                    if (motionSearchMode == MotionSearchMode.CIRCLE) {
+                        Text("Circle Search uses multi-feature optical-flow consensus and the centre patch for conservative reacquisition.", color = TextSecondary, fontSize = 10.sp)
+                    }
                     Text("Tracking range · frame $currentFrame to ${motionTrackEndFrame + 1}", color = TextPrimary, fontSize = 12.sp)
                     val rangeStart = currentFrame.coerceIn(1, frameCount.coerceAtLeast(1))
                     val rangeEnd = frameCount.coerceAtLeast(rangeStart + 1)

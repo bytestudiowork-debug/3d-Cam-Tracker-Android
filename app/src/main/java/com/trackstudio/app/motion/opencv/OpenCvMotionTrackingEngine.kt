@@ -390,14 +390,21 @@ class OpenCvMotionTrackingEngine(
     private fun trackCircleRegions(previous: Mat, frame: Mat) {
         points.filter { it.searchMode == MotionSearchMode.CIRCLE }.forEach { state ->
             if (state.status == MotionTrackStatus.LOST) {
-                val recoveryRadius = (state.searchRadiusPx + state.lostFrames * REACQUIRE_RADIUS_STEP)
-                    .coerceAtMost(MAX_REACQUIRE_RADIUS.toFloat())
-                val recovered = extractCircleFeatures(frame, state.x, state.y, recoveryRadius)
-                if (recovered.size >= MIN_CIRCLE_FEATURES) {
-                    state.supportFeatures = recovered
-                    state.status = MotionTrackStatus.TRACKED
-                    state.confidence = 0.25f
-                    state.lostFrames = 0
+                // Reacquire the centre conservatively with its immutable seed patch,
+                // then rebuild the surrounding feature cloud at that recovered centre.
+                // Never declare a circle recovered merely because background corners
+                // happen to exist near its old location.
+                if (tryReacquire(state, frame)) {
+                    val recovered = extractCircleFeatures(frame, state.x, state.y, state.searchRadiusPx)
+                    if (recovered.size >= MIN_CIRCLE_FEATURES) {
+                        state.supportFeatures = recovered
+                        state.status = MotionTrackStatus.TRACKED
+                        state.confidence = 0.35f
+                        state.lostFrames = 0
+                    } else {
+                        state.confidence = 0f
+                        state.lostFrames += 1
+                    }
                 } else {
                     state.lostFrames += 1
                 }
