@@ -119,19 +119,34 @@ fun WorkspaceRightPanel(
         PanelCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("ACTIVE TRACKER", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("3D Cam Track", "Motion Tracking", "Planar Tracker").forEach { mode ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf(
+                        "3D Cam Track" to "AUTO TRACK",
+                        "Motion Tracking" to "MOTION",
+                        "Planar Tracker" to "PLANAR TRACK"
+                    ).forEach { (mode, label) ->
                         val selected = selectedTrackingMode == mode
                         Box(
-                            Modifier.clip(RoundedCornerShape(7.dp))
-                                .background(if (selected) AccentPrimary.copy(alpha = 0.18f) else PanelSurfaceRaised)
-                                .clickable { onTrackingModeSelected(mode) }
-                                .padding(horizontal = 9.dp, vertical = 8.dp)
+                            Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
+                                .background(if (selected) AccentPrimary.copy(alpha = 0.20f) else PanelSurfaceRaised)
+                                .border(1.dp, if (selected) AccentPrimary else PanelBorder, RoundedCornerShape(7.dp))
+                                .clickable(enabled = !isAutoTracking) { onTrackingModeSelected(mode) }
+                                .padding(horizontal = 4.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(mode, color = if (selected) AccentPrimary else TextSecondary, fontSize = 10.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+                            Text(
+                                if (selected) "✓ $label" else label,
+                                color = if (selected) AccentPrimary else TextSecondary,
+                                fontSize = 9.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
+                }
+                if (isAutoTracking) {
+                    Text("Tracker selection is locked until the current run is cancelled.", color = TextSecondary, fontSize = 9.sp)
                 }
             }
         }
