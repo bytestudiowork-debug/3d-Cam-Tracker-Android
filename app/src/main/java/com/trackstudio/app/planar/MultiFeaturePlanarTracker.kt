@@ -55,6 +55,12 @@ data class MultiFeaturePlanarResult(
     val tracked: Boolean
 )
 
+/** Selects the recovery implementation without changing either Motion Tracker engine. */
+enum class PlanarTrackingVariant {
+    OPENCV_ONLY,
+    OPENCV_COLMAP
+}
+
 /**
  * Independent multi-feature planar tracker.
  *
@@ -69,7 +75,8 @@ class MultiFeaturePlanarTracker(
     private val maximumFeatures: Int = DEFAULT_MAX_FEATURES,
     private val minimumFeatures: Int = DEFAULT_MINIMUM_FEATURES,
     private val minimumDistancePx: Double = DEFAULT_MINIMUM_DISTANCE_PX,
-    private val ransacThresholdPx: Double = DEFAULT_RANSAC_THRESHOLD_PX
+    private val ransacThresholdPx: Double = DEFAULT_RANSAC_THRESHOLD_PX,
+    private val variant: PlanarTrackingVariant = PlanarTrackingVariant.OPENCV_ONLY
 ) : AutoCloseable {
     private var previousFrame: Mat? = null
     private var activePoints: List<Point> = emptyList()
@@ -79,6 +86,7 @@ class MultiFeaturePlanarTracker(
     private var lastFrameIndex = -1
     private var initialized = false
     private var lost = false
+    private var colmapRecovery: ColmapSiftPlanarRecovery? = null
 
     init {
         require(maximumFeatures >= 4)
@@ -139,6 +147,11 @@ class MultiFeaturePlanarTracker(
             previousFrame = frame.clone()
             initialized = true
             lost = false
+            if (variant == PlanarTrackingVariant.OPENCV_COLMAP) {
+                colmapRecovery = ColmapSiftPlanarRecovery().also { recovery ->
+                    recovery.initialize(frame, region)
+                }
+            }
         } finally {
             mask.release()
             polygonMat.release()
@@ -157,9 +170,7 @@ class MultiFeaturePlanarTracker(
         lastFrameIndex = frameIndex
         val surface = checkNotNull(currentSurface)
         if (lost || activePoints.size < minimumFeatures) {
-            advanceFrame(frame)
-            lost = true
-            return lostResult(frameIndex, surface)
+            return recoverOrLose(frame, frameIndex, surface)
         }
 
         val previous = checkNotNull(previousFrame)
@@ -195,10 +206,7 @@ class MultiFeaturePlanarTracker(
                 ) oldPoints[index] to next else null
             }
             if (candidates.size < minimumFeatures) {
-                advanceFrame(frame)
-                lost = true
-                activePoints = emptyList()
-                return lostResult(frameIndex, surface)
+                return recoverOrLose(frame, frameIndex, surface)
             }
 
             backwardInput.fromArray(*candidates.map { it.second }.toTypedArray())
@@ -214,10 +222,7 @@ class MultiFeaturePlanarTracker(
                     distance(back, pair.first) <= MAX_FORWARD_BACKWARD_ERROR_PX
             }
             if (verified.size < minimumFeatures) {
-                advanceFrame(frame)
-                lost = true
-                activePoints = emptyList()
-                return lostResult(frameIndex, surface)
+                return recoverOrLose(frame, frameIndex, surface)
             }
 
             source.fromArray(*verified.map { it.first }.toTypedArray())
@@ -227,34 +232,22 @@ class MultiFeaturePlanarTracker(
                 inlierMask, RANSAC_MAX_ITERATIONS, RANSAC_CONFIDENCE
             )
             if (homography == null || homography.empty()) {
-                advanceFrame(frame)
-                lost = true
-                activePoints = emptyList()
-                return lostResult(frameIndex, surface)
+                return recoverOrLose(frame, frameIndex, surface)
             }
 
             val inlierBytes = ByteArray(inlierMask.total().toInt())
             if (inlierMask.get(0, 0, inlierBytes) <= 0) {
-                advanceFrame(frame)
-                lost = true
-                activePoints = emptyList()
-                return lostResult(frameIndex, surface)
+                return recoverOrLose(frame, frameIndex, surface)
             }
             val inlierIndices = inlierBytes.indices.filter { (inlierBytes[it].toInt() and 0xff) != 0 }
             val minimumInliers = maxOf(minimumFeatures, (verified.size * MINIMUM_INLIER_RATIO).toInt())
             if (inlierIndices.size < minimumInliers) {
-                advanceFrame(frame)
-                lost = true
-                activePoints = emptyList()
-                return lostResult(frameIndex, surface)
+                return recoverOrLose(frame, frameIndex, surface)
             }
 
             val projected = projectSurface(surface, homography)
             if (projected == null || !isPlausibleSurface(surface, projected)) {
-                advanceFrame(frame)
-                lost = true
-                activePoints = emptyList()
-                return lostResult(frameIndex, surface)
+                return recoverOrLose(frame, frameIndex, surface)
             }
 
             val inlierPoints = inlierIndices.mapNotNull { verified.getOrNull(it)?.second }
@@ -284,6 +277,40 @@ class MultiFeaturePlanarTracker(
             target.release()
             inlierMask.release()
             homography?.release()
+        }
+    }
+
+    /**
+     * COLMAP recovery is attempted only after LK/RANSAC loses the surface. It matches the
+     * immutable first-frame SIFT bank to the current frame, then estimates a fresh homography.
+     * OpenCV-only mode deliberately reports loss instead of silently switching algorithms.
+     */
+    private fun recoverOrLose(
+        frame: Mat,
+        frameIndex: Int,
+        fallbackSurface: SurfaceRegion
+    ): MultiFeaturePlanarResult {
+        val recovered = colmapRecovery?.recover(frame)
+        advanceFrame(frame)
+        if (recovered == null) {
+            lost = true
+            activePoints = emptyList()
+            return lostResult(frameIndex, fallbackSurface)
+        }
+        currentSurface = recovered.surface
+        activePoints = recovered.trackedPoints
+        lost = activePoints.size < minimumFeatures
+        return if (lost) {
+            lostResult(frameIndex, recovered.surface)
+        } else {
+            MultiFeaturePlanarResult(
+                frameIndex = frameIndex,
+                surface = recovered.surface,
+                trackedFeatureCount = recovered.trackedPoints.size,
+                detectedFeatureCount = recovered.trackedPoints.size,
+                confidence = recovered.confidence,
+                tracked = true
+            )
         }
     }
 
@@ -359,6 +386,8 @@ class MultiFeaturePlanarTracker(
     fun reset() {
         previousFrame?.release()
         previousFrame = null
+        colmapRecovery?.close()
+        colmapRecovery = null
         activePoints = emptyList()
         currentSurface = null
         width = 0
