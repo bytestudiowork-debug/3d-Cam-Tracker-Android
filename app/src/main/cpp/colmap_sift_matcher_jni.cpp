@@ -113,3 +113,65 @@ Java_com_trackstudio_app_motion_opencv_ColmapSiftMatcher_nativeMatch(
   env->SetIntArrayRegion(output, 0, 2, pair);
   return output;
 }
+
+
+// Batch counterpart used by the independent planar tracker. This calls the same
+// COLMAP FindBestMatchesBruteForce implementation and preserves its ratio,
+// angular-distance, and mutual cross-check policy.
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_trackstudio_app_planar_ColmapSiftBatchMatcher_nativeMatchMany(
+    JNIEnv* env, jobject, jbyteArray query, jint query_count,
+    jbyteArray candidates, jint candidate_count) {
+  constexpr jint kMaximumQueries = 512;
+  constexpr jint kMaximumCandidates = 2048;
+  if (query == nullptr || candidates == nullptr ||
+      query_count < 2 || query_count > kMaximumQueries ||
+      candidate_count < 2 || candidate_count > kMaximumCandidates ||
+      env->GetArrayLength(query) != query_count * kDescriptorLength ||
+      env->GetArrayLength(candidates) != candidate_count * kDescriptorLength) {
+    return nullptr;
+  }
+
+  const std::size_t query_size =
+      static_cast<std::size_t>(query_count) * kDescriptorLength;
+  const std::size_t candidate_size =
+      static_cast<std::size_t>(candidate_count) * kDescriptorLength;
+  std::vector<jbyte> query_bytes(query_size);
+  std::vector<jbyte> candidate_bytes(candidate_size);
+  env->GetByteArrayRegion(query, 0, static_cast<jsize>(query_size), query_bytes.data());
+  env->GetByteArrayRegion(candidates, 0, static_cast<jsize>(candidate_size),
+                          candidate_bytes.data());
+  if (env->ExceptionCheck()) return nullptr;
+
+  RowMajorMatrixXf dot_products(query_count, candidate_count);
+  for (int q = 0; q < query_count; ++q) {
+    const std::size_t query_offset =
+        static_cast<std::size_t>(q) * kDescriptorLength;
+    for (int c = 0; c < candidate_count; ++c) {
+      const std::size_t candidate_offset =
+          static_cast<std::size_t>(c) * kDescriptorLength;
+      float dot = 0.0f;
+      for (int d = 0; d < kDescriptorLength; ++d) {
+        const int a = static_cast<unsigned char>(query_bytes[query_offset + d]);
+        const int b = static_cast<unsigned char>(candidate_bytes[candidate_offset + d]);
+        dot += static_cast<float>(a * b);
+      }
+      dot_products(q, c) = dot;
+    }
+  }
+
+  std::vector<std::pair<int, int>> matches;
+  FindBestMatchesBruteForce(dot_products, 0.8f, 0.7f, true, &matches);
+  if (matches.empty()) return nullptr;
+  std::vector<jint> flattened;
+  flattened.reserve(matches.size() * 2);
+  for (const auto& match : matches) {
+    flattened.push_back(static_cast<jint>(match.first));
+    flattened.push_back(static_cast<jint>(match.second));
+  }
+  jintArray output = env->NewIntArray(static_cast<jsize>(flattened.size()));
+  if (output == nullptr) return nullptr;
+  env->SetIntArrayRegion(output, 0, static_cast<jsize>(flattened.size()),
+                         flattened.data());
+  return output;
+}
