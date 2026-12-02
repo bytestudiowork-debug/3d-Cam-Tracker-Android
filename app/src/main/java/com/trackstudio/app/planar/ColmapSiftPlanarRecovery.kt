@@ -10,7 +10,6 @@ import org.opencv.core.MatOfPoint2f
 import org.opencv.core.Point
 import org.opencv.core.Scalar
 import org.opencv.imgproc.Imgproc
-import kotlin.math.abs
 
 /** A validated recovery estimate from the immutable first-frame feature bank. */
 internal data class PlanarSiftRecoveryResult(
@@ -91,6 +90,7 @@ internal class ColmapSiftPlanarRecovery(
 
         val keypoints = MatOfKeyPoint()
         val descriptors = Mat()
+        val emptyMask = Mat()
         val source = MatOfPoint2f()
         val target = MatOfPoint2f()
         val inlierMask = Mat()
@@ -98,7 +98,7 @@ internal class ColmapSiftPlanarRecovery(
         try {
             // Full-frame extraction is intentional for recovery after a large jump or
             // temporary occlusion. It runs only on the COLMAP recovery path, not each LK frame.
-            extractor.detectAndCompute(frame, Mat(), keypoints, descriptors)
+            extractor.detectAndCompute(frame, emptyMask, keypoints, descriptors)
             val candidatePoints = keypoints.toArray().map { Point(it.pt.x, it.pt.y) }
             if (candidatePoints.size < minimumInliers || descriptors.rows() != candidatePoints.size) return null
             val candidateBytes = ByteArray(descriptors.rows() * DESCRIPTOR_LENGTH)
@@ -158,6 +158,7 @@ internal class ColmapSiftPlanarRecovery(
         } finally {
             keypoints.release()
             descriptors.release()
+            emptyMask.release()
             source.release()
             target.release()
             inlierMask.release()
