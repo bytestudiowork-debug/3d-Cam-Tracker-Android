@@ -98,6 +98,7 @@ fun ViewerCanvas(
     onImageCoordinateTap: ((x: Float, y: Float) -> Unit)? = null,
     allowPointEditing: Boolean = true,
     planarBoundary: List<PlanarPoint> = emptyList(),
+    planarManualPoints: List<PlanarPoint> = emptyList(),
     onPlanarCoordinateTap: ((Float, Float) -> Unit)? = null,
     onPlanarPointMoved: ((Int, Float, Float) -> Unit)? = null,
     backgroundColor: Color = PanelSurface,
@@ -113,6 +114,7 @@ fun ViewerCanvas(
     val currentOnImageCoordinateTap by rememberUpdatedState(onImageCoordinateTap)
     val currentOnPlanarCoordinateTap by rememberUpdatedState(onPlanarCoordinateTap)
     val currentPlanarBoundary by rememberUpdatedState(planarBoundary)
+    val currentPlanarManualPoints by rememberUpdatedState(planarManualPoints)
     val currentOnPlanarPointMoved by rememberUpdatedState(onPlanarPointMoved)
     val currentAllowPointEditing by rememberUpdatedState(allowPointEditing)
     val motionHitRadiusPx = with(LocalDensity.current) { 28.dp.toPx() }
@@ -421,7 +423,7 @@ fun ViewerCanvas(
                 }
             }
 
-            if (trackingPoints.isNotEmpty() || anchorSegments.isNotEmpty() || motionObservations.isNotEmpty() || planarBoundary.isNotEmpty()) {
+            if (trackingPoints.isNotEmpty() || anchorSegments.isNotEmpty() || motionObservations.isNotEmpty() || planarBoundary.isNotEmpty() || planarManualPoints.isNotEmpty()) {
                 // Compact 3DEqualizer-inspired track reticle: fine arms, a
                 // clear center gap and a tiny center target. Keep dimensions in
                 // screen-independent dp so markers stay unobtrusive on phones.
@@ -465,6 +467,16 @@ fun ViewerCanvas(
                         }
                         if (planarBoundary.size >= 3) path.close()
                         drawPath(path, visibleMarkerColor, style = Stroke(width = 0.8.dp.toPx()))
+                    }
+                    planarManualPoints.forEach { point ->
+                        val center = Offset(
+                            imageLeft + point.x.toFloat() * coordinateScaleX * fitScale,
+                            imageTop + point.y.toFloat() * coordinateScaleY * fitScale
+                        )
+                        val radius = 3.2.dp.toPx()
+                        drawCircle(Color.Black.copy(alpha = 0.9f), radius + 1.dp.toPx(), center)
+                        drawCircle(Color(0xFF42E6A4), radius, center)
+                        drawCircle(Color.White, 1.dp.toPx(), center)
                     }
                     anchorSegments.forEach { segment ->
                         val startPoint = Offset(
@@ -644,6 +656,14 @@ fun ViewerCanvas(
                             drawTrackingMarker(position, 0f, visibleMarkerColor)
                         }
 
+                        planarManualPoints.forEach { point ->
+                            val position = Offset(
+                                imageLeft + point.x.toFloat() * coordinateScaleX * fitScale,
+                                imageTop + point.y.toFloat() * coordinateScaleY * fitScale
+                            )
+                            drawTrackingMarker(position, 0f, Color(0xFF42E6A4))
+                        }
+
                         // Camera feature tracks are individual tracked observations too:
                         // display a marker at every observation rather than only the first.
                         trackingPoints.forEach { point ->
@@ -654,7 +674,7 @@ fun ViewerCanvas(
                             drawTrackingMarker(position, 0f, visibleMarkerColor)
                         }
 
-                        if (trackedMotion.isEmpty() && planarBoundary.isEmpty() && trackingPoints.isEmpty()) {
+                        if (trackedMotion.isEmpty() && planarBoundary.isEmpty() && planarManualPoints.isEmpty() && trackingPoints.isEmpty()) {
                             anchorSegments.forEach { segment ->
                                 val position = Offset(
                                     imageLeft + segment.startX * coordinateScaleX * fitScale,
