@@ -40,6 +40,10 @@ import com.trackstudio.app.motion.model.MotionTrackObservation
 import com.trackstudio.app.motion.model.MotionTrackHistory
 import com.trackstudio.app.motion.model.MotionTrackStatus
 import com.trackstudio.app.motion.opencv.OpenCvMotionTrackingEngine
+import com.trackstudio.app.planar.MultiFeaturePlanarTracker
+import com.trackstudio.app.planar.PlanarTrackingVariant
+import com.trackstudio.app.planar.SurfaceFeaturePoint
+import com.trackstudio.app.planar.SurfaceRegion
 import java.io.File
 import kotlinx.coroutines.withContext
 import org.opencv.android.Utils
@@ -758,7 +762,11 @@ class ViewerViewModel(
         ) }
     }
 
-    fun startPlanarAutoTrack(surface: PlanarSurface, mode: PlanarTrackingMode) {
+    fun startPlanarAutoTrack(
+        surface: PlanarSurface,
+        mode: PlanarTrackingMode,
+        manualPoints: List<PlanarPoint> = emptyList()
+    ) {
         val initial = _uiState.value
         if (initial.isPlanarTracking || initial.isMotionTracking || initial.isAutoTracking) return
         val startFrame = initial.playback.currentFrame
@@ -775,6 +783,13 @@ class ViewerViewModel(
         planarTrackingJob?.cancel()
         val videoUri = sourceVideoUri
         val generation = sequenceGeneration
+        val variant = if (mode == PlanarTrackingMode.OPENCV_COLMAP_SIFT) {
+            PlanarTrackingVariant.OPENCV_COLMAP
+        } else {
+            PlanarTrackingVariant.OPENCV_ONLY
+        }
+        val region = SurfaceRegion(surface.boundary.map { SurfaceFeaturePoint(it.x, it.y) })
+        val manualSeeds = manualPoints.map { SurfaceFeaturePoint(it.x, it.y) }
         _uiState.update { state ->
             state.copy(
                 isPlanarTracking = true,
@@ -786,11 +801,11 @@ class ViewerViewModel(
         }
         planarTrackingJob = viewModelScope.launch {
             var decoder: SequentialVideoFrameDecoder? = null
-            var engine: PlanarTrackingEngine? = null
+            var engine: MultiFeaturePlanarTracker? = null
             var previousPreview: Bitmap? = null
             try {
                 check(OpenCvRuntime.ensureLoaded()) { "OpenCV could not be initialized on this device." }
-                engine = PlanarTrackingEngine(mode)
+                engine = MultiFeaturePlanarTracker(variant = variant)
                 val firstBitmap = if (videoUri != null) {
                     decoder = withContext(Dispatchers.IO) {
                         SequentialVideoFrameDecoder(appContext, videoUri, sourceVideoRotation, sourceVideoTrackingScale)
@@ -809,7 +824,7 @@ class ViewerViewModel(
                 } ?: error("Unable to decode the selected Planar Tracking frame.")
                 val firstGray = bitmapToGrayMat(firstBitmap)
                 try {
-                    engine.initialize(firstGray, surface, startFrame)
+                    engine.initialize(firstGray, region, manualSeeds, startFrame)
                 } finally {
                     firstGray.release()
                     firstBitmap.recycle()
@@ -832,13 +847,14 @@ class ViewerViewModel(
                         val result = engine.trackNext(gray, frameIndex)
                         val oldPreview = previousPreview
                         previousPreview = bitmap
+                        val boundary = result.surface.vertices.map { PlanarPoint(it.x, it.y) }
                         _uiState.update { state ->
                             state.copy(
                                 playback = state.playback.copy(currentFrame = frameIndex),
                                 currentBitmap = bitmap,
                                 isLoadingFrame = false,
                                 planarBoundariesByFrame = state.planarBoundariesByFrame +
-                                    (frameIndex to result.boundary),
+                                    (frameIndex to boundary),
                                 planarTrackingProgress = (frameIndex - startFrame).toFloat() /
                                     (totalFrames - startFrame - 1).coerceAtLeast(1)
                             )
