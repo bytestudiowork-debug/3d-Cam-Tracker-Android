@@ -24,7 +24,7 @@ class PlanarSurfaceValidatorTest {
     @Test fun rejectsSelfIntersectingBoundary() {
         val bowTie = SurfaceRegion(listOf(
             SurfaceFeaturePoint(100.0,100.0), SurfaceFeaturePoint(300.0,250.0),
-            SurfaceFeaturePoint(250.0,100.0), SurfaceFeaturePoint(100.0,250.0)
+            SurfaceFeaturePoint(250.0,100.0), SurfaceFeaturePoint(100.0,200.0)
         ))
         assertFalse(PlanarSurfaceValidator.isPlausible(rectangle(100.0,100.0,300.0,250.0), bowTie, 640, 480))
     }
