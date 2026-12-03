@@ -51,6 +51,7 @@ import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.imgproc.Imgproc
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -639,9 +640,9 @@ class ViewerViewModel(
         persistEditorTrackingResults()
     }
 
-    private fun persistEditorTrackingResults() {
+    private fun persistEditorTrackingResults(): Job? {
         val projectId = activeProjectId
-        if (projectId.isBlank()) return
+        if (projectId.isBlank()) return null
         val state = _uiState.value
         val snapshot = EditorTrackingResultStore.Snapshot(
             motionPoints = state.motionPoints,
@@ -659,10 +660,12 @@ class ViewerViewModel(
             planarObjectRotationY = state.planarObjectRotationY
         )
         val previousSave = editorPersistenceJob
-        editorPersistenceJob = viewModelScope.launch(Dispatchers.IO) {
+        val saveJob = viewModelScope.launch(Dispatchers.IO) {
             previousSave?.join()
             runCatching { EditorTrackingResultStore.save(appContext, projectId, snapshot) }
         }
+        editorPersistenceJob = saveJob
+        return saveJob
     }
 
     fun exportCameraSolve(destination: Uri) {
@@ -984,8 +987,9 @@ class ViewerViewModel(
                         throw failure
                     } finally { gray.release() }
                 }
-                _uiState.update { it.copy(isMotionTracking = false, motionTrackingProgress = 1f, lastCompletedTrackingMode = "Motion Tracking") }
-                persistEditorTrackingResults()
+                _uiState.update { it.copy(motionTrackingProgress = 1f, lastCompletedTrackingMode = "Motion Tracking") }
+                persistEditorTrackingResults()?.join()
+                _uiState.update { it.copy(isMotionTracking = false) }
             } catch (cancelled: CancellationException) {
                 _uiState.update { it.copy(isMotionTracking = false) }
                 throw cancelled
@@ -1166,8 +1170,9 @@ class ViewerViewModel(
                         gray.release()
                     }
                 }
-                _uiState.update { it.copy(isPlanarTracking = false, planarTrackingProgress = 1f, lastCompletedTrackingMode = "Planar Tracker") }
-                persistEditorTrackingResults()
+                _uiState.update { it.copy(planarTrackingProgress = 1f, lastCompletedTrackingMode = "Planar Tracker") }
+                persistEditorTrackingResults()?.join()
+                _uiState.update { it.copy(isPlanarTracking = false) }
             } catch (cancelled: CancellationException) {
                 _uiState.update { it.copy(isPlanarTracking = false) }
                 throw cancelled
@@ -1376,9 +1381,8 @@ class ViewerViewModel(
                         anchorAxisLength = defaultAxisLength,
                         trackingError = if (result.registeredCameraCount < 3) "Only ${result.registeredCameraCount} cameras registered. The solve may be incomplete; try footage with stronger parallax." else null
                 )
-                _uiState.value = completedState
                 if (trackingProjectId.isNotBlank()) {
-                    withContext(Dispatchers.IO) {
+                    withContext(NonCancellable + Dispatchers.IO) {
                         TrackingResultStore.save(
                             appContext, trackingProjectId,
                             TrackingResultStore.Snapshot(
@@ -1400,6 +1404,7 @@ class ViewerViewModel(
                         _uiState.update { it.copy(cameraSolveAvailable = true) }
                     }
                 }
+                _uiState.value = completedState
                 // The viewer initially opens on frame 0, which can be before the
                 // selected initialization pair. Jump to the frame with the densest
                 // verified observations so the user sees the solved feature overlay.
