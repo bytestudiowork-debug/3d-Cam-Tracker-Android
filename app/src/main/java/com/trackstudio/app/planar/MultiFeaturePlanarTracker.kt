@@ -86,6 +86,7 @@ class MultiFeaturePlanarTracker(
     private var lastFrameIndex = -1
     private var initialized = false
     private var lost = false
+    private var lastColmapRecoveryFrame = -1
     private var colmapRecovery: ColmapSiftPlanarRecovery? = null
 
     init {
@@ -292,8 +293,13 @@ class MultiFeaturePlanarTracker(
         frameIndex: Int,
         fallbackSurface: SurfaceRegion
     ): MultiFeaturePlanarResult {
-        val recovered = colmapRecovery?.recover(frame)
-            ?.takeIf { isPlausibleSurface(fallbackSurface, it.surface) }
+        val shouldAttemptRecovery = colmapRecovery != null &&
+            (lastColmapRecoveryFrame < 0 ||
+                frameIndex - lastColmapRecoveryFrame >= COLMAP_RECOVERY_RETRY_INTERVAL_FRAMES)
+        val recovered = if (shouldAttemptRecovery) {
+            lastColmapRecoveryFrame = frameIndex
+            colmapRecovery?.recover(frame)?.takeIf { isPlausibleSurface(fallbackSurface, it.surface) }
+        } else null
         advanceFrame(frame)
         if (recovered == null) {
             lost = true
@@ -411,6 +417,7 @@ class MultiFeaturePlanarTracker(
         lastFrameIndex = -1
         initialized = false
         lost = false
+        lastColmapRecoveryFrame = -1
     }
 
     override fun close() = reset()
@@ -454,5 +461,6 @@ class MultiFeaturePlanarTracker(
         const val RANSAC_CONFIDENCE = 0.995
         const val MINIMUM_INLIER_RATIO = 0.35
         const val MINIMUM_INLIER_SPREAD_RATIO = 0.18
+        const val COLMAP_RECOVERY_RETRY_INTERVAL_FRAMES = 5
     }
 }
