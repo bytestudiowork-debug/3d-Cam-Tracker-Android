@@ -371,6 +371,7 @@ class ViewerViewModel(
             }
             viewModelScope.launch(Dispatchers.IO) {
                 val saved = TrackingResultStore.load(appContext, projectId) ?: return@launch
+                if (activeProjectId != projectId) return@launch
                 _uiState.update { state ->
                     state.copy(
                         trackingSummary = saved.summary,
