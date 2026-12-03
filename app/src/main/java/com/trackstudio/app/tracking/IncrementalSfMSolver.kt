@@ -123,7 +123,18 @@ internal class IncrementalSfMSolver(
         }
         val cache = linkedMapOf<Int, CachedFrame>()
         val coarseDescriptorCache = linkedMapOf<Int, Mat>()
-        val featureExtractor = AndroidSiftFeatureExtractor(maxFeatures.coerceIn(400, 5000))
+        // SIFT extraction is the dominant per-frame CPU cost on the incremental
+        // mobile path. Adapt its feature budget to clip length and available heap:
+        // short clips retain the caller's full quality setting, while long clips
+        // avoid spending the same extraction cost on hundreds of frames.
+        val availableHeapMb = Runtime.getRuntime().maxMemory() / (1024L * 1024L)
+        val featureBudget = when {
+            frameCount >= 500 -> if (availableHeapMb <= 256L) 750 else 1_000
+            frameCount >= 250 -> if (availableHeapMb <= 256L) 900 else 1_200
+            frameCount >= 120 -> if (availableHeapMb <= 256L) 1_150 else 1_450
+            else -> maxFeatures.coerceIn(400, 5_000)
+        }
+        val featureExtractor = AndroidSiftFeatureExtractor(featureBudget)
         val matcher = SiftDescriptorMatcher(ratioThreshold)
         var referenceFrameSize: Pair<Int, Int>? = null
         val originalCameraMatrix = cameraMatrix.clone()
