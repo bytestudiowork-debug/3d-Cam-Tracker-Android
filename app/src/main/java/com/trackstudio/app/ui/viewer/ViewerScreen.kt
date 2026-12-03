@@ -148,6 +148,12 @@ fun ViewerScreen(
     var activeToolPopup by remember { mutableStateOf<String?>(null) }
     var showReconstructionViewport by remember { mutableStateOf(false) }
     var selectedTrackingMode by remember { mutableStateOf("3D Cam Track") }
+    LaunchedEffect(state.lastCompletedTrackingMode) {
+        state.lastCompletedTrackingMode?.let { completedMode ->
+            selectedTrackingMode = completedMode
+            showAnchorPin = true
+        }
+    }
     var motionSearchMode by remember { mutableStateOf(com.trackstudio.app.motion.model.MotionSearchMode.POINT) }
     var motionSearchRadiusPx by remember { mutableFloatStateOf(36f) }
     var selectedMotionPointId by remember { mutableStateOf<String?>(null) }

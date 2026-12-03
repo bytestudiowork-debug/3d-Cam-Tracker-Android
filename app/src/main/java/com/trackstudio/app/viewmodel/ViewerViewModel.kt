@@ -129,6 +129,7 @@ data class ViewerUiState(
     val planarObjectRotationY: Float = 0f,
     val isPlanarTracking: Boolean = false,
     val planarTrackingProgress: Float = 0f,
+    val lastCompletedTrackingMode: String? = null,
     val planarTrackingError: String? = null,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false
@@ -353,7 +354,8 @@ class ViewerViewModel(
                             planarObjectOffsetYDp = savedEditor.planarObjectOffsetYDp,
                             planarObjectRotationX = savedEditor.planarObjectRotationX,
                             planarObjectRotationY = savedEditor.planarObjectRotationY,
-                            planarTrackingProgress = savedEditor.planarTrackingProgress
+                            planarTrackingProgress = savedEditor.planarTrackingProgress,
+                            lastCompletedTrackingMode = savedEditor.lastCompletedTrackingMode
                         )
                     }
                 }
@@ -628,6 +630,7 @@ class ViewerViewModel(
             motionStartFrame = state.motionStartFrame,
             motionTrackingProgress = state.motionTrackingProgress,
             planarTrackingProgress = state.planarTrackingProgress,
+            lastCompletedTrackingMode = state.lastCompletedTrackingMode,
             planarBoundariesByFrame = state.planarBoundariesByFrame,
             planarDraftPoints = state.planarDraftPoints,
             planarManualPoints = state.planarManualPoints,
@@ -960,7 +963,7 @@ class ViewerViewModel(
                         throw failure
                     } finally { gray.release() }
                 }
-                _uiState.update { it.copy(isMotionTracking = false, motionTrackingProgress = 1f) }
+                _uiState.update { it.copy(isMotionTracking = false, motionTrackingProgress = 1f, lastCompletedTrackingMode = "Motion Tracking") }
                 persistEditorTrackingResults()
             } catch (cancelled: CancellationException) {
                 _uiState.update { it.copy(isMotionTracking = false) }
@@ -1142,7 +1145,7 @@ class ViewerViewModel(
                         gray.release()
                     }
                 }
-                _uiState.update { it.copy(isPlanarTracking = false, planarTrackingProgress = 1f) }
+                _uiState.update { it.copy(isPlanarTracking = false, planarTrackingProgress = 1f, lastCompletedTrackingMode = "Planar Tracker") }
                 persistEditorTrackingResults()
             } catch (cancelled: CancellationException) {
                 _uiState.update { it.copy(isPlanarTracking = false) }

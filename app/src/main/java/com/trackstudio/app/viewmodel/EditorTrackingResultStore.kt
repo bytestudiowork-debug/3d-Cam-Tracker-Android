@@ -19,6 +19,7 @@ internal object EditorTrackingResultStore {
         val motionStartFrame: Int,
         val motionTrackingProgress: Float,
         val planarTrackingProgress: Float,
+        val lastCompletedTrackingMode: String?,
         val planarBoundariesByFrame: Map<Int, List<PlanarPoint>>,
         val planarDraftPoints: List<PlanarPoint>,
         val planarManualPoints: List<PlanarPoint>,
@@ -39,6 +40,7 @@ internal object EditorTrackingResultStore {
             put("motionStartFrame", snapshot.motionStartFrame)
             put("motionTrackingProgress", snapshot.motionTrackingProgress.toDouble())
             put("planarTrackingProgress", snapshot.planarTrackingProgress.toDouble())
+            put("lastCompletedTrackingMode", snapshot.lastCompletedTrackingMode ?: JSONObject.NULL)
             put("motionPoints", JSONArray().apply {
                 snapshot.motionPoints.forEach { point ->
                     put(JSONObject().apply {
@@ -154,6 +156,7 @@ internal object EditorTrackingResultStore {
                 motionStartFrame = json.optInt("motionStartFrame", 0),
                 motionTrackingProgress = json.optDouble("motionTrackingProgress", 0.0).toFloat().coerceIn(0f, 1f),
                 planarTrackingProgress = json.optDouble("planarTrackingProgress", 0.0).toFloat().coerceIn(0f, 1f),
+                lastCompletedTrackingMode = json.optString("lastCompletedTrackingMode").takeIf { it.isNotBlank() && it != "null" },
                 planarBoundariesByFrame = boundaries,
                 planarDraftPoints = readPoints(json.optJSONArray("planarDraft")),
                 planarManualPoints = readPoints(json.optJSONArray("planarManual")),
