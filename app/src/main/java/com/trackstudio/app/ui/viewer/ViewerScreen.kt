@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -118,6 +119,7 @@ fun ViewerScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 viewModel.pause()
+                viewModel.saveEditorTrackingResults()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -308,13 +310,22 @@ fun ViewerScreen(
                             bitmap = state.currentBitmap,
                             trackingPoints = if (selectedTrackingMode == "3D Cam Track" && showTrackPointsOverlay) state.trackingPointsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             anchorSegments = if (selectedTrackingMode == "3D Cam Track" && showAnchorOverlay) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
-                            showAnchorPin = showAnchorPin && !state.isMotionTracking && !state.isPlanarTracking && !state.isAutoTracking &&
-                                (trackingMarkerStyle != "LOGO" || (selectedTrackingMode == "Planar Tracker" && state.planarTrackingProgress >= 1f)),
+                            showAnchorPin = showAnchorPin && if (trackingMarkerStyle == "LOGO") {
+                                !state.isMotionTracking && !state.isPlanarTracking && !state.isAutoTracking &&
+                                    ((selectedTrackingMode == "Planar Tracker" && state.planarTrackingProgress >= 1f) ||
+                                     (selectedTrackingMode == "Motion Tracking" && state.motionTrackingProgress >= 1f))
+                            } else {
+                                !state.isMotionTracking && !state.isPlanarTracking && !state.isAutoTracking
+                            },
                             trackingMarkerStyle = trackingMarkerStyle,
                             planarObjectOffsetXDp = state.planarObjectOffsetXDp,
                             planarObjectOffsetYDp = state.planarObjectOffsetYDp,
                             planarObjectRotationX = state.planarObjectRotationX,
                             planarObjectRotationY = state.planarObjectRotationY,
+                            showObjectTransformControls = showAnchorPin && trackingMarkerStyle == "LOGO" &&
+                                selectedTrackingMode in setOf("Motion Tracking", "Planar Tracker") &&
+                                !state.isMotionTracking && !state.isPlanarTracking,
+                            onObjectTransformChanged = viewModel::setPlanarObjectTransform,
                             motionObservations = if (selectedTrackingMode == "Motion Tracking") currentMotionObservations else emptyList(),
                             motionPoints = state.motionPoints,
                             motionPinAngles = motionPinAngles,
@@ -632,6 +643,8 @@ private fun ViewerPanel(
     planarObjectOffsetYDp: Float,
     planarObjectRotationX: Float,
     planarObjectRotationY: Float,
+    showObjectTransformControls: Boolean,
+    onObjectTransformChanged: (Float, Float, Float, Float) -> Unit,
     motionObservations: List<com.trackstudio.app.motion.model.MotionTrackObservation>,
     motionPoints: List<com.trackstudio.app.motion.model.MotionPoint>,
     motionPinAngles: Map<String, Float>,
@@ -719,6 +732,17 @@ private fun ViewerPanel(
         )
 
 
+
+        if (showObjectTransformControls) {
+            ObjectTransformControls(
+                modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
+                offsetX = planarObjectOffsetXDp,
+                offsetY = planarObjectOffsetYDp,
+                rotationX = planarObjectRotationX,
+                rotationY = planarObjectRotationY,
+                onChanged = onObjectTransformChanged
+            )
+        }
 
         if (selectedMotionPointId != null && motionObservations.any { it.pointId == selectedMotionPointId }) {
             val pointNumber = motionObservations.indexOfFirst { it.pointId == selectedMotionPointId } + 1
@@ -845,4 +869,72 @@ private fun AxisLabel(
         color = color,
         fontSize = if (compact) 11.sp else 12.sp
     )
+}
+
+
+@Composable
+private fun ObjectTransformControls(
+    modifier: Modifier = Modifier,
+    offsetX: Float,
+    offsetY: Float,
+    rotationX: Float,
+    rotationY: Float,
+    onChanged: (Float, Float, Float, Float) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(
+        modifier.clip(RoundedCornerShape(10.dp))
+            .background(Color(0xE6101820))
+            .border(BorderStroke(1.dp, Color(0x6636E0B5)), RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp)
+    ) {
+        Text(
+            if (expanded) "OBJECT TRANSFORM  ▾" else "OBJECT TRANSFORM  ▸",
+            color = Color(0xFFB8F8E7),
+            fontSize = 10.sp,
+            modifier = Modifier.clickable { expanded = !expanded }
+        )
+        if (expanded) {
+            TransformSlider("X MOVE", offsetX, -250f..250f) {
+                onChanged(it, offsetY, rotationX, rotationY)
+            }
+            TransformSlider("Y MOVE", offsetY, -250f..250f) {
+                onChanged(offsetX, it, rotationX, rotationY)
+            }
+            TransformSlider("VERTICAL", rotationX, -80f..80f) {
+                onChanged(offsetX, offsetY, it, rotationY)
+            }
+            TransformSlider("HORIZONTAL", rotationY, -80f..80f) {
+                onChanged(offsetX, offsetY, rotationX, it)
+            }
+            Text(
+                "RESET",
+                color = Color.White,
+                fontSize = 9.sp,
+                modifier = Modifier.align(Alignment.End).clickable {
+                    onChanged(0f, 0f, 0f, 0f)
+                }.padding(4.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TransformSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = Color.White, fontSize = 9.sp, modifier = Modifier.weight(1f))
+            Text(value.toInt().toString(), color = Color(0xFFB8F8E7), fontSize = 9.sp)
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = range
+        )
+    }
 }

@@ -464,7 +464,7 @@ fun ViewerCanvas(
                             imageTop + point.y.toFloat() * coordinateScaleY * fitScale
                         )
                         val origin = planarCentroid
-                        if (trackingMarkerStyle != "LOGO" || !showAnchorPin || origin == null) return base
+                        if (!showAnchorPin || origin == null) return base
                         val center = Offset(
                             imageLeft + origin.x * coordinateScaleX * fitScale + planarObjectOffsetXDp * density,
                             imageTop + origin.y * coordinateScaleY * fitScale + planarObjectOffsetYDp * density
@@ -479,7 +479,9 @@ fun ViewerCanvas(
                         val depthAfterX = localY * sx
                         val rotatedX = localX * cy + depthAfterX * sy
                         val depth = -localX * sy + depthAfterX * cy
-                        val perspective = 240f / (240f + depth).coerceAtLeast(80f)
+                        val perspectiveDistance = max(bitmap.width, bitmap.height).toFloat() * 1.75f
+                        val perspective = perspectiveDistance /
+                            (perspectiveDistance + depth).coerceAtLeast(perspectiveDistance * 0.25f)
                         return Offset(center.x + rotatedX * perspective, center.y + rotatedY * perspective)
                     }
                     if (planarBoundary.isNotEmpty()) {
@@ -678,7 +680,9 @@ fun ViewerCanvas(
                                 fun project(px: Float, py: Float): Offset {
                                     val yy = py * cx; val depthX = py * sx
                                     val xx = px * cy + depthX * sy; val depth = -px * sy + depthX * cy
-                                    val perspective = 240f / (240f + depth).coerceAtLeast(80f)
+                                    val perspectiveDistance = max(bitmap.width, bitmap.height).toFloat() * 1.75f
+                                    val perspective = perspectiveDistance /
+                                        (perspectiveDistance + depth).coerceAtLeast(perspectiveDistance * 0.25f)
                                     return Offset(center.x + xx * perspective, center.y + yy * perspective)
                                 }
                                 val ring = Path()

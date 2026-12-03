@@ -338,6 +338,27 @@ class ViewerViewModel(
 
         if (projectId.isNotBlank()) {
             viewModelScope.launch(Dispatchers.IO) {
+                val savedEditor = EditorTrackingResultStore.load(appContext, projectId)
+                if (savedEditor != null && activeProjectId == projectId) {
+                    _uiState.update { state ->
+                        state.copy(
+                            motionPoints = savedEditor.motionPoints,
+                            motionObservationsByFrame = savedEditor.motionObservationsByFrame,
+                            motionStartFrame = savedEditor.motionStartFrame,
+                            motionTrackingProgress = if (savedEditor.motionObservationsByFrame.isNotEmpty()) 1f else 0f,
+                            planarBoundariesByFrame = savedEditor.planarBoundariesByFrame,
+                            planarDraftPoints = savedEditor.planarDraftPoints,
+                            planarManualPoints = savedEditor.planarManualPoints,
+                            planarObjectOffsetXDp = savedEditor.planarObjectOffsetXDp,
+                            planarObjectOffsetYDp = savedEditor.planarObjectOffsetYDp,
+                            planarObjectRotationX = savedEditor.planarObjectRotationX,
+                            planarObjectRotationY = savedEditor.planarObjectRotationY,
+                            planarTrackingProgress = if (savedEditor.planarBoundariesByFrame.isNotEmpty()) 1f else 0f
+                        )
+                    }
+                }
+            }
+            viewModelScope.launch(Dispatchers.IO) {
                 val saved = TrackingResultStore.load(appContext, projectId) ?: return@launch
                 _uiState.update { state ->
                     state.copy(
@@ -591,6 +612,31 @@ class ViewerViewModel(
 
     fun clearError() {
         _uiState.update { it.copy(errorMessage = null, trackingError = null) }
+    }
+
+    fun saveEditorTrackingResults() {
+        persistEditorTrackingResults()
+    }
+
+    private fun persistEditorTrackingResults() {
+        val projectId = activeProjectId
+        if (projectId.isBlank()) return
+        val state = _uiState.value
+        val snapshot = EditorTrackingResultStore.Snapshot(
+            motionPoints = state.motionPoints,
+            motionObservationsByFrame = state.motionObservationsByFrame,
+            motionStartFrame = state.motionStartFrame,
+            planarBoundariesByFrame = state.planarBoundariesByFrame,
+            planarDraftPoints = state.planarDraftPoints,
+            planarManualPoints = state.planarManualPoints,
+            planarObjectOffsetXDp = state.planarObjectOffsetXDp,
+            planarObjectOffsetYDp = state.planarObjectOffsetYDp,
+            planarObjectRotationX = state.planarObjectRotationX,
+            planarObjectRotationY = state.planarObjectRotationY
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { EditorTrackingResultStore.save(appContext, projectId, snapshot) }
+        }
     }
 
     fun exportCameraSolve(destination: Uri) {
@@ -913,6 +959,7 @@ class ViewerViewModel(
                     } finally { gray.release() }
                 }
                 _uiState.update { it.copy(isMotionTracking = false, motionTrackingProgress = 1f) }
+                persistEditorTrackingResults()
             } catch (cancelled: CancellationException) {
                 _uiState.update { it.copy(isMotionTracking = false) }
                 throw cancelled
@@ -1094,6 +1141,7 @@ class ViewerViewModel(
                     }
                 }
                 _uiState.update { it.copy(isPlanarTracking = false, planarTrackingProgress = 1f) }
+                persistEditorTrackingResults()
             } catch (cancelled: CancellationException) {
                 _uiState.update { it.copy(isPlanarTracking = false) }
                 throw cancelled

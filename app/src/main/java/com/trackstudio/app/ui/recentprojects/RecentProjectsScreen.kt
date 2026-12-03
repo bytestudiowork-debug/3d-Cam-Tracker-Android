@@ -303,7 +303,8 @@ private fun ProjectRow(
                         Icons.Default.MoreVert,
 
                     contentDescription =
-                        "Project actions"
+                        "Project actions",
+                    tint = TextPrimary
                 )
             }
 
