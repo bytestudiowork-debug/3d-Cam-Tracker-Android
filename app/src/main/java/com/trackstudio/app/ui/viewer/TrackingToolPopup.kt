@@ -94,6 +94,7 @@ internal fun TrackingToolPopup(
     planarFeatureMode: String,
     onPlanarFeatureModeChanged: (String) -> Unit,
     planarPointCount: Int,
+    planarManualPointCount: Int,
     onPlanarFinishPolygon: () -> Unit,
     onPlanarClearSurface: () -> Unit,
     onAnchorPositionChanged: (Double, Double, Double) -> Unit,
@@ -155,7 +156,7 @@ internal fun TrackingToolPopup(
                 if (title == "Planar Tracker") {
                     Text("SURFACE SELECTION", color = AccentPrimary, fontSize = 11.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Rectangle", "Polygon").forEach { tool ->
+                        listOf("Rectangle", "Polygon", "Manual Points").forEach { tool ->
                             val selected = planarSelectionTool == tool
                             Box(
                                 Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
@@ -171,11 +172,15 @@ internal fun TrackingToolPopup(
                         }
                     }
                     Text(
-                        if (planarSelectionTool == "Rectangle") "Tap two opposite corners on the footage."
-                        else "Tap three or more corners, then finish the polygon.",
+                        when (planarSelectionTool) {
+                            "Rectangle" -> "Tap two opposite corners on the footage."
+                            "Manual Points" -> "Select a surface first, then tap inside it to add manual seed points."
+                            else -> "Tap three or more corners, then finish the polygon."
+                        },
                         color = TextSecondary, fontSize = 11.sp
                     )
                     Text("Surface boundary points · $planarPointCount", color = TextPrimary, fontSize = 12.sp)
+                    Text("Manual seed points · $planarManualPointCount", color = Color(0xFF42E6A4), fontSize = 12.sp)
                     Text("PLANAR TRACKING ENGINE", color = AccentPrimary, fontSize = 11.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("OpenCV", "OpenCV + COLMAP SIFT").forEach { engine ->
