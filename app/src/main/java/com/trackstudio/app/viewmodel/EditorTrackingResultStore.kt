@@ -17,6 +17,8 @@ internal object EditorTrackingResultStore {
         val motionPoints: List<MotionPoint>,
         val motionObservationsByFrame: Map<Int, List<MotionTrackObservation>>,
         val motionStartFrame: Int,
+        val motionTrackingProgress: Float,
+        val planarTrackingProgress: Float,
         val planarBoundariesByFrame: Map<Int, List<PlanarPoint>>,
         val planarDraftPoints: List<PlanarPoint>,
         val planarManualPoints: List<PlanarPoint>,
@@ -35,6 +37,8 @@ internal object EditorTrackingResultStore {
         val json = JSONObject().apply {
             put("version", 1)
             put("motionStartFrame", snapshot.motionStartFrame)
+            put("motionTrackingProgress", snapshot.motionTrackingProgress.toDouble())
+            put("planarTrackingProgress", snapshot.planarTrackingProgress.toDouble())
             put("motionPoints", JSONArray().apply {
                 snapshot.motionPoints.forEach { point ->
                     put(JSONObject().apply {
@@ -148,6 +152,8 @@ internal object EditorTrackingResultStore {
                 motionPoints = motionPoints,
                 motionObservationsByFrame = observations.mapValues { it.value.toList() },
                 motionStartFrame = json.optInt("motionStartFrame", 0),
+                motionTrackingProgress = json.optDouble("motionTrackingProgress", 0.0).toFloat().coerceIn(0f, 1f),
+                planarTrackingProgress = json.optDouble("planarTrackingProgress", 0.0).toFloat().coerceIn(0f, 1f),
                 planarBoundariesByFrame = boundaries,
                 planarDraftPoints = readPoints(json.optJSONArray("planarDraft")),
                 planarManualPoints = readPoints(json.optJSONArray("planarManual")),

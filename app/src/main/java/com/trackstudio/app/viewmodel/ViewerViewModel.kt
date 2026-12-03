@@ -345,7 +345,7 @@ class ViewerViewModel(
                             motionPoints = savedEditor.motionPoints,
                             motionObservationsByFrame = savedEditor.motionObservationsByFrame,
                             motionStartFrame = savedEditor.motionStartFrame,
-                            motionTrackingProgress = if (savedEditor.motionObservationsByFrame.isNotEmpty()) 1f else 0f,
+                            motionTrackingProgress = savedEditor.motionTrackingProgress,
                             planarBoundariesByFrame = savedEditor.planarBoundariesByFrame,
                             planarDraftPoints = savedEditor.planarDraftPoints,
                             planarManualPoints = savedEditor.planarManualPoints,
@@ -353,7 +353,7 @@ class ViewerViewModel(
                             planarObjectOffsetYDp = savedEditor.planarObjectOffsetYDp,
                             planarObjectRotationX = savedEditor.planarObjectRotationX,
                             planarObjectRotationY = savedEditor.planarObjectRotationY,
-                            planarTrackingProgress = if (savedEditor.planarBoundariesByFrame.isNotEmpty()) 1f else 0f
+                            planarTrackingProgress = savedEditor.planarTrackingProgress
                         )
                     }
                 }
@@ -626,6 +626,8 @@ class ViewerViewModel(
             motionPoints = state.motionPoints,
             motionObservationsByFrame = state.motionObservationsByFrame,
             motionStartFrame = state.motionStartFrame,
+            motionTrackingProgress = state.motionTrackingProgress,
+            planarTrackingProgress = state.planarTrackingProgress,
             planarBoundariesByFrame = state.planarBoundariesByFrame,
             planarDraftPoints = state.planarDraftPoints,
             planarManualPoints = state.planarManualPoints,
