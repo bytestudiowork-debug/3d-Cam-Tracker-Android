@@ -81,10 +81,6 @@ fun ViewerCanvas(
     anchorSegments: List<TrackingAnchorSegment> = emptyList(),
     showAnchorPin: Boolean = false,
     trackingMarkerStyle: String = "PIN",
-    planarObjectOffsetXDp: Float = 0f,
-    planarObjectOffsetYDp: Float = 0f,
-    planarObjectRotationX: Float = 0f,
-    planarObjectRotationY: Float = 0f,
     motionObservations: List<MotionTrackObservation> = emptyList(),
     motionPoints: List<MotionPoint> = emptyList(),
     selectedMotionPointId: String? = null,
@@ -454,36 +450,10 @@ fun ViewerCanvas(
                     val imageTop = (size.height - bitmap.height * fitScale) * 0.5f
                     val coordinateScaleX = if (trackingCoordinateWidth > 0) bitmap.width.toFloat() / trackingCoordinateWidth else 1f
                     val coordinateScaleY = if (trackingCoordinateHeight > 0) bitmap.height.toFloat() / trackingCoordinateHeight else 1f
-                    val planarCentroid = if (planarBoundary.isNotEmpty()) {
-                        Offset(planarBoundary.map { it.x.toFloat() }.average().toFloat(),
-                            planarBoundary.map { it.y.toFloat() }.average().toFloat())
-                    } else null
-                    fun projectSurfacePoint(point: PlanarPoint): Offset {
-                        val base = Offset(
-                            imageLeft + point.x.toFloat() * coordinateScaleX * fitScale,
-                            imageTop + point.y.toFloat() * coordinateScaleY * fitScale
-                        )
-                        val origin = planarCentroid
-                        if (!showAnchorPin || origin == null) return base
-                        val center = Offset(
-                            imageLeft + origin.x * coordinateScaleX * fitScale + planarObjectOffsetXDp * density,
-                            imageTop + origin.y * coordinateScaleY * fitScale + planarObjectOffsetYDp * density
-                        )
-                        val localX = (point.x.toFloat() - origin.x) * coordinateScaleX * fitScale
-                        val localY = (point.y.toFloat() - origin.y) * coordinateScaleY * fitScale
-                        val rx = Math.toRadians(planarObjectRotationX.toDouble())
-                        val ry = Math.toRadians(planarObjectRotationY.toDouble())
-                        val cx = kotlin.math.cos(rx).toFloat(); val sx = kotlin.math.sin(rx).toFloat()
-                        val cy = kotlin.math.cos(ry).toFloat(); val sy = kotlin.math.sin(ry).toFloat()
-                        val rotatedY = localY * cx
-                        val depthAfterX = localY * sx
-                        val rotatedX = localX * cy + depthAfterX * sy
-                        val depth = -localX * sy + depthAfterX * cy
-                        val perspectiveDistance = max(bitmap.width, bitmap.height).toFloat() * 1.75f
-                        val perspective = perspectiveDistance /
-                            (perspectiveDistance + depth).coerceAtLeast(perspectiveDistance * 0.25f)
-                        return Offset(center.x + rotatedX * perspective, center.y + rotatedY * perspective)
-                    }
+                    fun projectSurfacePoint(point: PlanarPoint): Offset = Offset(
+                        imageLeft + point.x.toFloat() * coordinateScaleX * fitScale,
+                        imageTop + point.y.toFloat() * coordinateScaleY * fitScale
+                    )
                     if (planarBoundary.isNotEmpty()) {
                         val path = Path()
                         planarBoundary.forEachIndexed { index, point ->
@@ -670,34 +640,11 @@ fun ViewerCanvas(
                             else if (trackingPoints.isNotEmpty()) Offset(trackingPoints.first().x.toFloat(), trackingPoints.first().y.toFloat())
                             else anchorSegments.firstOrNull()?.let { Offset(it.startX, it.startY) }
                             objectCenter?.let { point ->
-                                val center = Offset(imageLeft + point.x * coordinateScaleX * fitScale + planarObjectOffsetXDp * density,
-                                    imageTop + point.y * coordinateScaleY * fitScale + planarObjectOffsetYDp * density)
-                                val radius = 7.5.dp.toPx() * pinScale
-                                val rx = Math.toRadians(planarObjectRotationX.toDouble())
-                                val ry = Math.toRadians(planarObjectRotationY.toDouble())
-                                val cx = kotlin.math.cos(rx).toFloat(); val sx = kotlin.math.sin(rx).toFloat()
-                                val cy = kotlin.math.cos(ry).toFloat(); val sy = kotlin.math.sin(ry).toFloat()
-                                fun project(px: Float, py: Float): Offset {
-                                    val yy = py * cx; val depthX = py * sx
-                                    val xx = px * cy + depthX * sy; val depth = -px * sy + depthX * cy
-                                    val perspectiveDistance = max(bitmap.width, bitmap.height).toFloat() * 1.75f
-                                    val perspective = perspectiveDistance /
-                                        (perspectiveDistance + depth).coerceAtLeast(perspectiveDistance * 0.25f)
-                                    return Offset(center.x + xx * perspective, center.y + yy * perspective)
-                                }
-                                val ring = Path()
-                                for (step in 0..48) {
-                                    val angle = step / 48f * (Math.PI.toFloat() * 2f)
-                                    val p = project(kotlin.math.cos(angle) * radius, kotlin.math.sin(angle) * radius)
-                                    if (step == 0) ring.moveTo(p.x, p.y) else ring.lineTo(p.x, p.y)
-                                }
-                                ring.close()
-                                drawPath(ring, visibleMarkerColor, style = Stroke(1.15.dp.toPx()))
-                                val arm = radius * 1.55f; val gap = radius * 0.28f
-                                drawLine(visibleMarkerColor, project(-arm, 0f), project(-gap, 0f), 1.05.dp.toPx())
-                                drawLine(visibleMarkerColor, project(gap, 0f), project(arm, 0f), 1.05.dp.toPx())
-                                drawLine(visibleMarkerColor, project(0f, -arm), project(0f, -gap), 1.05.dp.toPx())
-                                drawLine(visibleMarkerColor, project(0f, gap), project(0f, arm), 1.05.dp.toPx())
+                                val center = Offset(
+                                    imageLeft + point.x * coordinateScaleX * fitScale,
+                                    imageTop + point.y * coordinateScaleY * fitScale
+                                )
+                                drawTrackingLogo(center, visibleMarkerColor)
                             }
                         } else {
                             trackedMotion.forEach { o ->

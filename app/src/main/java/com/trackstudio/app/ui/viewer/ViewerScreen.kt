@@ -148,16 +148,25 @@ fun ViewerScreen(
     var activeToolPopup by remember { mutableStateOf<String?>(null) }
     var showReconstructionViewport by remember { mutableStateOf(false) }
     var selectedTrackingMode by remember { mutableStateOf("3D Cam Track") }
-    LaunchedEffect(state.lastCompletedTrackingMode) {
-        state.lastCompletedTrackingMode?.let { completedMode ->
-            selectedTrackingMode = completedMode
-            showAnchorPin = true
+    LaunchedEffect(state.lastCompletedTrackingMode, state.planarTrackingProgress, state.motionTrackingProgress) {
+        when (state.lastCompletedTrackingMode) {
+            "Planar Tracker" -> if (state.planarTrackingProgress >= 1f) {
+                selectedTrackingMode = "Planar Tracker"
+                trackingMarkerStyle = "LOGO"
+                showAnchorPin = true
+            }
+            "Motion Tracking" -> if (state.motionTrackingProgress >= 1f) {
+                selectedTrackingMode = "Motion Tracking"
+                showAnchorPin = true
+            }
         }
     }
     var motionSearchMode by remember { mutableStateOf(com.trackstudio.app.motion.model.MotionSearchMode.POINT) }
     var motionSearchRadiusPx by remember { mutableFloatStateOf(36f) }
     var selectedMotionPointId by remember { mutableStateOf<String?>(null) }
     var planarSelectionTool by remember { mutableStateOf("Rectangle") }
+    var planarDragHistoryGroup by remember { mutableStateOf("") }
+    var planarLastDragAt by remember { mutableStateOf(0L) }
     var planarFeatureMode by remember { mutableStateOf("OpenCV") }
     var planarSurface by remember { mutableStateOf<PlanarSurface?>(null) }
     LaunchedEffect(state.planarDraftPoints) {
@@ -214,12 +223,18 @@ fun ViewerScreen(
         }
     }
     fun clearPlanarSelection() {
-        viewModel.setPlanarDraftPoints(emptyList(), "planar_clear_${java.util.UUID.randomUUID()}")
-        viewModel.setPlanarManualPoints(emptyList(), "planar_clear_manual_${java.util.UUID.randomUUID()}")
+        val historyGroup = "planar_clear_${java.util.UUID.randomUUID()}"
+        viewModel.setPlanarDraftPoints(emptyList(), historyGroup)
+        viewModel.setPlanarManualPoints(emptyList(), historyGroup)
         planarSurface = null
         viewModel.clearPlanarSurface()
     }
     fun movePlanarSelectionPoint(index: Int, x: Float, y: Float) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (planarDragHistoryGroup.isBlank() || now - planarLastDragAt > 500L) {
+            planarDragHistoryGroup = "planar_boundary_drag_${java.util.UUID.randomUUID()}"
+        }
+        planarLastDragAt = now
         val bitmap = state.currentBitmap ?: return
         // If a tracked surface is being adjusted on a later frame, use the visible
         // frame's boundary as the new reference instead of the old first-frame polygon.
@@ -232,7 +247,7 @@ fun ViewerScreen(
             x.toDouble().coerceIn(0.0, (trackingWidth - 1).toDouble()),
             y.toDouble().coerceIn(0.0, (trackingHeight - 1).toDouble())
         )
-        viewModel.setPlanarDraftPoints(updated, "planar_boundary_drag")
+        viewModel.setPlanarDraftPoints(updated, planarDragHistoryGroup)
         planarSurface = runCatching { PlanarSurface(updated) }.getOrNull()
         viewModel.clearPlanarSurface()
     }
@@ -324,14 +339,6 @@ fun ViewerScreen(
                                 !state.isMotionTracking && !state.isPlanarTracking && !state.isAutoTracking
                             },
                             trackingMarkerStyle = trackingMarkerStyle,
-                            planarObjectOffsetXDp = state.planarObjectOffsetXDp,
-                            planarObjectOffsetYDp = state.planarObjectOffsetYDp,
-                            planarObjectRotationX = state.planarObjectRotationX,
-                            planarObjectRotationY = state.planarObjectRotationY,
-                            showObjectTransformControls = showAnchorPin && trackingMarkerStyle == "LOGO" &&
-                                selectedTrackingMode in setOf("Motion Tracking", "Planar Tracker") &&
-                                !state.isMotionTracking && !state.isPlanarTracking,
-                            onObjectTransformChanged = viewModel::setPlanarObjectTransform,
                             motionObservations = if (selectedTrackingMode == "Motion Tracking") currentMotionObservations else emptyList(),
                             motionPoints = state.motionPoints,
                             motionPinAngles = motionPinAngles,
@@ -572,14 +579,6 @@ fun ViewerScreen(
                 showAnchorPin = showAnchorPin,
                 trackingMarkerStyle = trackingMarkerStyle,
                 onTrackingMarkerStyleChanged = { trackingMarkerStyle = it },
-                planarObjectOffsetXDp = state.planarObjectOffsetXDp,
-                onPlanarObjectOffsetXDpChanged = { viewModel.setPlanarObjectTransform(it, state.planarObjectOffsetYDp, state.planarObjectRotationX, state.planarObjectRotationY) },
-                planarObjectOffsetYDp = state.planarObjectOffsetYDp,
-                onPlanarObjectOffsetYDpChanged = { viewModel.setPlanarObjectTransform(state.planarObjectOffsetXDp, it, state.planarObjectRotationX, state.planarObjectRotationY) },
-                planarObjectRotationX = state.planarObjectRotationX,
-                onPlanarObjectRotationXChanged = { viewModel.setPlanarObjectTransform(state.planarObjectOffsetXDp, state.planarObjectOffsetYDp, it, state.planarObjectRotationY) },
-                planarObjectRotationY = state.planarObjectRotationY,
-                onPlanarObjectRotationYChanged = { viewModel.setPlanarObjectTransform(state.planarObjectOffsetXDp, state.planarObjectOffsetYDp, state.planarObjectRotationX, it) },
                 colmapRecoveryEnabled = colmapRecoveryEnabled,
                 motionSearchMode = state.motionPoints.firstOrNull { it.id == selectedMotionPointId }?.searchMode ?: motionSearchMode,
                 onMotionSearchModeChanged = { mode ->
@@ -645,12 +644,6 @@ private fun ViewerPanel(
     anchorSegments: List<TrackingAnchorSegment>,
     showAnchorPin: Boolean,
     trackingMarkerStyle: String,
-    planarObjectOffsetXDp: Float,
-    planarObjectOffsetYDp: Float,
-    planarObjectRotationX: Float,
-    planarObjectRotationY: Float,
-    showObjectTransformControls: Boolean,
-    onObjectTransformChanged: (Float, Float, Float, Float) -> Unit,
     motionObservations: List<com.trackstudio.app.motion.model.MotionTrackObservation>,
     motionPoints: List<com.trackstudio.app.motion.model.MotionPoint>,
     motionPinAngles: Map<String, Float>,
@@ -709,10 +702,6 @@ private fun ViewerPanel(
             anchorSegments = anchorSegments,
             showAnchorPin = showAnchorPin,
             trackingMarkerStyle = trackingMarkerStyle,
-            planarObjectOffsetXDp = planarObjectOffsetXDp,
-            planarObjectOffsetYDp = planarObjectOffsetYDp,
-            planarObjectRotationX = planarObjectRotationX,
-            planarObjectRotationY = planarObjectRotationY,
             motionObservations = motionObservations,
             motionPoints = motionPoints,
             motionPinAngles = motionPinAngles,
@@ -738,17 +727,6 @@ private fun ViewerPanel(
         )
 
 
-
-        if (showObjectTransformControls) {
-            ObjectTransformControls(
-                modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
-                offsetX = planarObjectOffsetXDp,
-                offsetY = planarObjectOffsetYDp,
-                rotationX = planarObjectRotationX,
-                rotationY = planarObjectRotationY,
-                onChanged = onObjectTransformChanged
-            )
-        }
 
         if (selectedMotionPointId != null && motionObservations.any { it.pointId == selectedMotionPointId }) {
             val pointNumber = motionObservations.indexOfFirst { it.pointId == selectedMotionPointId } + 1
@@ -875,72 +853,4 @@ private fun AxisLabel(
         color = color,
         fontSize = if (compact) 11.sp else 12.sp
     )
-}
-
-
-@Composable
-private fun ObjectTransformControls(
-    modifier: Modifier = Modifier,
-    offsetX: Float,
-    offsetY: Float,
-    rotationX: Float,
-    rotationY: Float,
-    onChanged: (Float, Float, Float, Float) -> Unit
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Column(
-        modifier.width(220.dp).clip(RoundedCornerShape(10.dp))
-            .background(Color(0xE6101820))
-            .border(BorderStroke(1.dp, Color(0x6636E0B5)), RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp, vertical = 7.dp)
-    ) {
-        Text(
-            if (expanded) "OBJECT TRANSFORM  ▾" else "OBJECT TRANSFORM  ▸",
-            color = Color(0xFFB8F8E7),
-            fontSize = 10.sp,
-            modifier = Modifier.clickable { expanded = !expanded }
-        )
-        if (expanded) {
-            TransformSlider("X MOVE", offsetX, -250f..250f) {
-                onChanged(it, offsetY, rotationX, rotationY)
-            }
-            TransformSlider("Y MOVE", offsetY, -250f..250f) {
-                onChanged(offsetX, it, rotationX, rotationY)
-            }
-            TransformSlider("VERTICAL", rotationX, -80f..80f) {
-                onChanged(offsetX, offsetY, it, rotationY)
-            }
-            TransformSlider("HORIZONTAL", rotationY, -80f..80f) {
-                onChanged(offsetX, offsetY, rotationX, it)
-            }
-            Text(
-                "RESET",
-                color = Color.White,
-                fontSize = 9.sp,
-                modifier = Modifier.align(Alignment.End).clickable {
-                    onChanged(0f, 0f, 0f, 0f)
-                }.padding(4.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun TransformSlider(
-    label: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    onValueChange: (Float) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = Color.White, fontSize = 9.sp, modifier = Modifier.weight(1f))
-            Text(value.toInt().toString(), color = Color(0xFFB8F8E7), fontSize = 9.sp)
-        }
-        Slider(
-            value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onValueChange,
-            valueRange = range
-        )
-    }
 }

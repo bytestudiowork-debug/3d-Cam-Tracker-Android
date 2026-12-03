@@ -241,7 +241,9 @@ class MultiFeaturePlanarTracker(
             }
             val inlierIndices = inlierBytes.indices.filter { (inlierBytes[it].toInt() and 0xff) != 0 }
             val minimumInliers = maxOf(minimumFeatures, (verified.size * MINIMUM_INLIER_RATIO).toInt())
-            if (inlierIndices.size < minimumInliers) {
+            if (inlierIndices.size < minimumInliers ||
+                !hasDistributedInliers(verified, inlierIndices, surface)
+            ) {
                 return recoverOrLose(frame, frameIndex, surface)
             }
 
@@ -291,6 +293,7 @@ class MultiFeaturePlanarTracker(
         fallbackSurface: SurfaceRegion
     ): MultiFeaturePlanarResult {
         val recovered = colmapRecovery?.recover(frame)
+            ?.takeIf { isPlausibleSurface(fallbackSurface, it.surface) }
         advanceFrame(frame)
         if (recovered == null) {
             lost = true
@@ -351,15 +354,28 @@ class MultiFeaturePlanarTracker(
         }
     }
 
-    private fun isPlausibleSurface(previous: SurfaceRegion, next: SurfaceRegion): Boolean {
-        val oldArea = SurfaceRegion.area(previous.vertices)
-        val newArea = SurfaceRegion.area(next.vertices)
-        val ratio = newArea / oldArea
-        if (!ratio.isFinite() || ratio !in MINIMUM_AREA_RATIO..MAXIMUM_AREA_RATIO) return false
-        return next.vertices.all {
-            it.x >= -width * FRAME_MARGIN && it.x <= width * (1.0 + FRAME_MARGIN) &&
-                it.y >= -height * FRAME_MARGIN && it.y <= height * (1.0 + FRAME_MARGIN)
-        }
+    private fun isPlausibleSurface(previous: SurfaceRegion, next: SurfaceRegion): Boolean =
+        PlanarSurfaceValidator.isPlausible(previous, next, width, height)
+
+    private fun hasDistributedInliers(
+        matches: List<Pair<Point, Point>>,
+        inlierIndices: List<Int>,
+        region: SurfaceRegion
+    ): Boolean {
+        val inliers = inlierIndices.mapNotNull { matches.getOrNull(it)?.first }
+        if (inliers.size < minimumFeatures) return false
+        val minX = region.vertices.minOf { it.x }
+        val maxX = region.vertices.maxOf { it.x }
+        val minY = region.vertices.minOf { it.y }
+        val maxY = region.vertices.maxOf { it.y }
+        val inlierMinX = inliers.minOf { it.x }
+        val inlierMaxX = inliers.maxOf { it.x }
+        val inlierMinY = inliers.minOf { it.y }
+        val inlierMaxY = inliers.maxOf { it.y }
+        val roiWidth = (maxX - minX).coerceAtLeast(1.0)
+        val roiHeight = (maxY - minY).coerceAtLeast(1.0)
+        return inlierMaxX - inlierMinX >= roiWidth * MINIMUM_INLIER_SPREAD_RATIO &&
+            inlierMaxY - inlierMinY >= roiHeight * MINIMUM_INLIER_SPREAD_RATIO
     }
 
     private fun lostResult(frameIndex: Int, surface: SurfaceRegion) = MultiFeaturePlanarResult(
@@ -437,8 +453,6 @@ class MultiFeaturePlanarTracker(
         const val RANSAC_MAX_ITERATIONS = 2000
         const val RANSAC_CONFIDENCE = 0.995
         const val MINIMUM_INLIER_RATIO = 0.35
-        const val MINIMUM_AREA_RATIO = 0.12
-        const val MAXIMUM_AREA_RATIO = 8.0
-        const val FRAME_MARGIN = 0.25
+        const val MINIMUM_INLIER_SPREAD_RATIO = 0.18
     }
 }

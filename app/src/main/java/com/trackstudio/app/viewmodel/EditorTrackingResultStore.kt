@@ -86,20 +86,30 @@ internal object EditorTrackingResultStore {
         val destination = file(context, projectId)
         destination.parentFile?.mkdirs()
         val temporary = File(destination.parentFile, destination.name + ".tmp")
+        val backup = File(destination.parentFile, destination.name + ".bak")
         temporary.writeText(json.toString())
-        if (destination.exists() && !destination.delete()) {
+        if (backup.exists() && !backup.delete()) {
             temporary.delete()
-            error("Could not replace the previous editor tracking data.")
+            error("Could not clear the previous editor tracking backup.")
+        }
+        if (destination.exists() && !destination.renameTo(backup)) {
+            temporary.delete()
+            error("Could not preserve the previous editor tracking data.")
         }
         if (!temporary.renameTo(destination)) {
             temporary.delete()
+            if (backup.exists()) backup.renameTo(destination)
             error("Could not save editor tracking data.")
         }
+        backup.delete()
     }
 
+    @Synchronized
     fun load(context: Context, projectId: String): Snapshot? {
         if (projectId.isBlank()) return null
         val source = file(context, projectId)
+        val backup = File(source.parentFile, source.name + ".bak")
+        if (!source.isFile && backup.isFile) backup.renameTo(source)
         if (!source.isFile) return null
         return runCatching {
             val json = JSONObject(source.readText())

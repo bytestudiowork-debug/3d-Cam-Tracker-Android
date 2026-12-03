@@ -293,6 +293,7 @@ class ViewerViewModel(
         sourceVideoWidth = sourceWidth
         sourceVideoHeight = sourceHeight
         sourceVideoTrackingScale = videoTrackingScale.coerceIn(0.125f, 1f)
+        if (activeProjectId.isNotBlank() && activeProjectId != projectId) persistEditorTrackingResults()
         activeProjectId = projectId
         if (videoUri != null && uris.isEmpty()) videoPreviewDecoder = VideoPreviewDecoder(appContext, videoUri, videoRotationDegrees)
         frameUris = uris.toList()
@@ -568,6 +569,7 @@ class ViewerViewModel(
         redoHistory.addLast(current)
         lastHistoryGroup = null
         applyEditorSnapshot(previous)
+        persistEditorTrackingResults()
     }
 
     fun redo() {
@@ -575,8 +577,10 @@ class ViewerViewModel(
         val current = editorSnapshot()
         val next = redoHistory.removeLast()
         undoHistory.addLast(current)
+        while (undoHistory.size > 100) undoHistory.removeFirst()
         lastHistoryGroup = null
         applyEditorSnapshot(next)
+        persistEditorTrackingResults()
     }
 
     fun setTimelineTrimStart(frame: Int) {

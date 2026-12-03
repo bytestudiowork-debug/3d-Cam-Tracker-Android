@@ -69,14 +69,6 @@ internal fun TrackingToolPopup(
     showAnchorPin: Boolean,
     trackingMarkerStyle: String,
     onTrackingMarkerStyleChanged: (String) -> Unit,
-    planarObjectOffsetXDp: Float,
-    onPlanarObjectOffsetXDpChanged: (Float) -> Unit,
-    planarObjectOffsetYDp: Float,
-    onPlanarObjectOffsetYDpChanged: (Float) -> Unit,
-    planarObjectRotationX: Float,
-    onPlanarObjectRotationXChanged: (Float) -> Unit,
-    planarObjectRotationY: Float,
-    onPlanarObjectRotationYChanged: (Float) -> Unit,
     colmapRecoveryEnabled: Boolean,
     anchorX: Double,
     anchorY: Double,
@@ -481,16 +473,6 @@ internal fun TrackingToolPopup(
                         onDraggingChanged = onPopupTransparencyChanged)
                     } else {
                         Text("The single TrackStudio object follows the planar surface and stays hidden while tracking.", color = TextSecondary, fontSize = 10.sp)
-                    }
-                    if (title == "Planar Tracker" && trackingMarkerStyle == "LOGO") {
-                        Text("SURFACE X · ${planarObjectOffsetXDp.toInt()} dp", color = TextPrimary, fontSize = 12.sp)
-                        PopupSlider("Surface X", planarObjectOffsetXDp, onPlanarObjectOffsetXDpChanged, -120f..120f, onPopupTransparencyChanged)
-                        Text("SURFACE Y · ${planarObjectOffsetYDp.toInt()} dp", color = TextPrimary, fontSize = 12.sp)
-                        PopupSlider("Surface Y", planarObjectOffsetYDp, onPlanarObjectOffsetYDpChanged, -120f..120f, onPopupTransparencyChanged)
-                        Text("HORIZONTAL ROTATION · ${planarObjectRotationY.toInt()}°", color = TextPrimary, fontSize = 12.sp)
-                        PopupSlider("Horizontal rotation", planarObjectRotationY, onPlanarObjectRotationYChanged, -80f..80f, onPopupTransparencyChanged)
-                        Text("VERTICAL ROTATION · ${planarObjectRotationX.toInt()}°", color = TextPrimary, fontSize = 12.sp)
-                        PopupSlider("Vertical rotation", planarObjectRotationX, onPlanarObjectRotationXChanged, -80f..80f, onPopupTransparencyChanged)
                     }
                 }
 
