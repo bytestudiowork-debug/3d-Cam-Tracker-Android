@@ -148,14 +148,16 @@ fun ViewerScreen(
     var activeToolPopup by remember { mutableStateOf<String?>(null) }
     var showReconstructionViewport by remember { mutableStateOf(false) }
     var selectedTrackingMode by remember { mutableStateOf("3D Cam Track") }
-    LaunchedEffect(state.lastCompletedTrackingMode, state.planarTrackingProgress, state.motionTrackingProgress) {
+    // Restore the last-used editor mode only when the completed mode changes.
+    // Progress updates from another tracker must never steal the user's selection.
+    LaunchedEffect(state.lastCompletedTrackingMode) {
         when (state.lastCompletedTrackingMode) {
-            "Planar Tracker" -> if (state.planarTrackingProgress >= 1f) {
+            "Planar Tracker" -> {
                 selectedTrackingMode = "Planar Tracker"
                 trackingMarkerStyle = "LOGO"
                 showAnchorPin = true
             }
-            "Motion Tracking" -> if (state.motionTrackingProgress >= 1f) {
+            "Motion Tracking" -> {
                 selectedTrackingMode = "Motion Tracking"
                 showAnchorPin = true
             }
