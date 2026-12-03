@@ -58,16 +58,28 @@ internal class ColmapSiftPlanarRecovery(
         val descriptors = Mat()
         try {
             Imgproc.fillPoly(mask, listOf(polygon), Scalar(255.0))
-            AndroidSiftFeatureExtractor(maximumReferenceFeatures).detectAndCompute(
-                frame, mask, keypoints, descriptors
-            )
-            val points = keypoints.toArray().map { Point(it.pt.x, it.pt.y) }
-            require(points.size >= minimumInliers && descriptors.rows() == points.size) {
+            // Extract a larger frame-wide candidate set, then apply the polygon mask.
+            // Limiting native SIFT to 512 before masking can discard most features when
+            // the selected surface occupies only a small part of the frame.
+            extractor.detectAndCompute(frame, mask, keypoints, descriptors)
+            val allPoints = keypoints.toArray().map { Point(it.pt.x, it.pt.y) }
+            require(descriptors.rows() == allPoints.size) {
+                "The reference SIFT keypoints and descriptors do not match."
+            }
+            val referenceCount = minOf(allPoints.size, maximumReferenceFeatures)
+            require(referenceCount >= minimumInliers) {
                 "COLMAP recovery needs at least $minimumInliers SIFT features inside the selected surface."
             }
-            val packed = ByteArray(descriptors.rows() * DESCRIPTOR_LENGTH)
-            require(descriptors.get(0, 0, packed) == packed.size) {
-                "Could not read the reference SIFT descriptors."
+            val points = allPoints.take(referenceCount)
+            val selectedDescriptors = descriptors.rowRange(0, referenceCount)
+            val packed = try {
+                ByteArray(referenceCount * DESCRIPTOR_LENGTH).also { output ->
+                    require(selectedDescriptors.get(0, 0, output) == output.size) {
+                        "Could not read the reference SIFT descriptors."
+                    }
+                }
+            } finally {
+                selectedDescriptors.release()
             }
             referencePoints = points
             referenceDescriptors = packed
