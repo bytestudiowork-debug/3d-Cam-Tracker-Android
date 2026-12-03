@@ -10,10 +10,11 @@ internal object PlanarSurfaceValidator {
     private const val MAXIMUM_AREA_RATIO = 4.0
     private const val MINIMUM_EDGE_SCALE = 0.30
     private const val MAXIMUM_EDGE_SCALE = 3.30
-    private const val MAXIMUM_FRAME_SHIFT_RATIO = 0.06
-    private const val MAXIMUM_SURFACE_SHIFT_RATIO = 0.50
+    private const val MAXIMUM_FRAME_SHIFT_RATIO = 0.10
+    private const val MINIMUM_FRAME_SHIFT_RATIO = 0.025
+    private const val MAXIMUM_SURFACE_SHIFT_RATIO = 0.25
     private const val MAXIMUM_CORNER_SHIFT_MULTIPLIER = 1.75
-    private const val FRAME_MARGIN = 0.08
+    private const val FRAME_MARGIN = 0.05
     private const val EPSILON = 1e-7
 
     fun isPlausible(previous: SurfaceRegion, next: SurfaceRegion, frameWidth: Int, frameHeight: Int): Boolean {
@@ -28,7 +29,10 @@ internal object PlanarSurfaceValidator {
         if (!areaRatio.isFinite() || areaRatio !in MINIMUM_AREA_RATIO..MAXIMUM_AREA_RATIO) return false
 
         val frameDiagonal = hypot(frameWidth.toDouble(), frameHeight.toDouble())
-        val maximumCenterShift = max(frameDiagonal * MAXIMUM_FRAME_SHIFT_RATIO, boundsDiagonal(old) * MAXIMUM_SURFACE_SHIFT_RATIO)
+        val maximumCenterShift = minOf(
+            frameDiagonal * MAXIMUM_FRAME_SHIFT_RATIO,
+            max(frameDiagonal * MINIMUM_FRAME_SHIFT_RATIO, boundsDiagonal(old) * MAXIMUM_SURFACE_SHIFT_RATIO)
+        )
         if (distance(centroid(old), centroid(current)) > maximumCenterShift) return false
 
         for (index in old.indices) {

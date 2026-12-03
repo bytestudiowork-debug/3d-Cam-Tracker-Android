@@ -230,6 +230,7 @@ class ViewerViewModel(
     private var trackingJob: Job? = null
     private var motionTrackingJob: Job? = null
     private var planarTrackingJob: Job? = null
+    private var editorPersistenceJob: Job? = null
     @Volatile private var trackingResumeSignal = CompletableDeferred(Unit)
     private var thumbnailCount = 0
 
@@ -343,7 +344,9 @@ class ViewerViewModel(
         }
 
         if (projectId.isNotBlank()) {
+            val pendingEditorSave = editorPersistenceJob
             viewModelScope.launch(Dispatchers.IO) {
+                pendingEditorSave?.join()
                 val savedEditor = EditorTrackingResultStore.load(appContext, projectId)
                 if (savedEditor != null && activeProjectId == projectId) {
                     _uiState.update { state ->
@@ -655,7 +658,9 @@ class ViewerViewModel(
             planarObjectRotationX = state.planarObjectRotationX,
             planarObjectRotationY = state.planarObjectRotationY
         )
-        viewModelScope.launch(Dispatchers.IO) {
+        val previousSave = editorPersistenceJob
+        editorPersistenceJob = viewModelScope.launch(Dispatchers.IO) {
+            previousSave?.join()
             runCatching { EditorTrackingResultStore.save(appContext, projectId, snapshot) }
         }
     }

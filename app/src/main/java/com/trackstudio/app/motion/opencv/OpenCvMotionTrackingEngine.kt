@@ -611,7 +611,7 @@ class OpenCvMotionTrackingEngine(
         val correctionLimit = if (state.status == MotionTrackStatus.LOST) {
             searchRadius
         } else {
-            maxOf(CIRCLE_SIFT_MAX_CORRECTION_PX, state.searchRadiusPx * 0.5f)
+            maxOf(12f, minOf(CIRCLE_SIFT_MAX_CORRECTION_PX, state.searchRadiusPx * 0.5f))
         }
         if (kotlin.math.hypot((nextX - state.x).toDouble(), (nextY - state.y).toDouble()) > correctionLimit) return false
 
