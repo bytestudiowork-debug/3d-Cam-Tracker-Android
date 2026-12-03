@@ -121,6 +121,12 @@ data class ViewerUiState(
     val isMotionTracking: Boolean = false,
     val motionTrackingError: String? = null,
     val planarBoundariesByFrame: Map<Int, List<PlanarPoint>> = emptyMap(),
+    val planarDraftPoints: List<PlanarPoint> = emptyList(),
+    val planarManualPoints: List<PlanarPoint> = emptyList(),
+    val planarObjectOffsetXDp: Float = 0f,
+    val planarObjectOffsetYDp: Float = 0f,
+    val planarObjectRotationX: Float = 0f,
+    val planarObjectRotationY: Float = 0f,
     val isPlanarTracking: Boolean = false,
     val planarTrackingProgress: Float = 0f,
     val planarTrackingError: String? = null,
@@ -134,7 +140,21 @@ private data class EditorSnapshot(
     val anchorPositionZ: Double,
     val anchorAxisLength: Double,
     val trimStartFrame: Int,
-    val trimEndFrame: Int
+    val trimEndFrame: Int,
+    val motionPoints: List<MotionPoint>,
+    val motionObservationsByFrame: Map<Int, List<MotionTrackObservation>>,
+    val planarBoundariesByFrame: Map<Int, List<PlanarPoint>>,
+    val planarDraftPoints: List<PlanarPoint>,
+    val planarManualPoints: List<PlanarPoint>,
+    val planarObjectOffsetXDp: Float,
+    val planarObjectOffsetYDp: Float,
+    val planarObjectRotationX: Float,
+    val planarObjectRotationY: Float,
+    val trackingPointsByFrame: Map<Int, List<com.trackstudio.app.tracking.CameraFeatureObservation>>,
+    val cameraPoses: List<CameraPose>,
+    val cameraLandmarks: List<CameraLandmark>,
+    val trackingSummary: CameraTrackingSummary?,
+    val cameraSolveAvailable: Boolean
 )
 
 class ViewerViewModel(
@@ -429,7 +449,21 @@ class ViewerViewModel(
             anchorPositionZ = state.anchorPositionZ,
             anchorAxisLength = state.anchorAxisLength,
             trimStartFrame = state.playback.trimStartFrame,
-            trimEndFrame = if (state.playback.trimEndFrame >= 0) state.playback.trimEndFrame else (state.playback.frameCount - 1).coerceAtLeast(0)
+            trimEndFrame = if (state.playback.trimEndFrame >= 0) state.playback.trimEndFrame else (state.playback.frameCount - 1).coerceAtLeast(0),
+            motionPoints = state.motionPoints,
+            motionObservationsByFrame = state.motionObservationsByFrame,
+            planarBoundariesByFrame = state.planarBoundariesByFrame,
+            planarDraftPoints = state.planarDraftPoints,
+            planarManualPoints = state.planarManualPoints,
+            planarObjectOffsetXDp = state.planarObjectOffsetXDp,
+            planarObjectOffsetYDp = state.planarObjectOffsetYDp,
+            planarObjectRotationX = state.planarObjectRotationX,
+            planarObjectRotationY = state.planarObjectRotationY,
+            trackingPointsByFrame = state.trackingPointsByFrame,
+            cameraPoses = state.cameraPoses,
+            cameraLandmarks = state.cameraLandmarks,
+            trackingSummary = state.trackingSummary,
+            cameraSolveAvailable = state.cameraSolveAvailable
         )
     }
 
@@ -472,6 +506,20 @@ class ViewerViewModel(
                 anchorPositionZ = snapshot.anchorPositionZ,
                 anchorAxisLength = snapshot.anchorAxisLength,
                 anchorSegmentsByFrame = segments,
+                motionPoints = snapshot.motionPoints,
+                motionObservationsByFrame = snapshot.motionObservationsByFrame,
+                planarBoundariesByFrame = snapshot.planarBoundariesByFrame,
+                planarDraftPoints = snapshot.planarDraftPoints,
+                planarManualPoints = snapshot.planarManualPoints,
+                planarObjectOffsetXDp = snapshot.planarObjectOffsetXDp,
+                planarObjectOffsetYDp = snapshot.planarObjectOffsetYDp,
+                planarObjectRotationX = snapshot.planarObjectRotationX,
+                planarObjectRotationY = snapshot.planarObjectRotationY,
+                trackingPointsByFrame = snapshot.trackingPointsByFrame,
+                cameraPoses = snapshot.cameraPoses,
+                cameraLandmarks = snapshot.cameraLandmarks,
+                trackingSummary = snapshot.trackingSummary,
+                cameraSolveAvailable = snapshot.cameraSolveAvailable,
                 canUndo = undoHistory.isNotEmpty(),
                 canRedo = redoHistory.isNotEmpty()
             )
@@ -620,6 +668,7 @@ class ViewerViewModel(
     fun addMotionPoint(x: Float, y: Float, searchMode: MotionSearchMode = MotionSearchMode.POINT, searchRadiusPx: Float = 36f) {
         val bitmap = _uiState.value.currentBitmap ?: return
         if (_uiState.value.isMotionTracking || !x.isFinite() || !y.isFinite()) return
+        recordEditorHistory("motion_add_${java.util.UUID.randomUUID()}")
         if (x < 0f || y < 0f || x >= bitmap.width || y >= bitmap.height) return
         val trackingWidth = if (sourceVideoUri != null) (sourceVideoWidth * sourceVideoTrackingScale).toInt().coerceAtLeast(1) else bitmap.width
         val trackingHeight = if (sourceVideoUri != null) (sourceVideoHeight * sourceVideoTrackingScale).toInt().coerceAtLeast(1) else bitmap.height
@@ -662,6 +711,7 @@ class ViewerViewModel(
         if (current.motionPoints.none { it.id == id }) return
         val existing = current.motionPoints.first { it.id == id }
         if (existing.x == x && existing.y == y) return
+        recordEditorHistory("motion_move_$id")
         _uiState.update { state ->
             state.copy(
                 motionPoints = state.motionPoints.map { point -> if (point.id == id) point.copy(x = x, y = y) else point },
@@ -689,6 +739,7 @@ class ViewerViewModel(
         if (!radiusPx.isFinite() || _uiState.value.isMotionTracking) return
         val radius = radiusPx.coerceIn(12f, 240f)
         if (_uiState.value.motionPoints.firstOrNull { it.id == id }?.searchRadiusPx == radius) return
+        recordEditorHistory("motion_radius_$id")
         _uiState.update { state ->
             state.copy(motionPoints = state.motionPoints.map { point ->
                 if (point.id == id) point.copy(searchRadiusPx = radius) else point
@@ -699,6 +750,7 @@ class ViewerViewModel(
     fun setMotionPointSearchMode(id: String, searchMode: MotionSearchMode) {
         if (_uiState.value.isMotionTracking) return
         if (_uiState.value.motionPoints.firstOrNull { it.id == id }?.searchMode == searchMode) return
+        recordEditorHistory("motion_mode_$id")
         _uiState.update { state ->
             state.copy(motionPoints = state.motionPoints.map { point ->
                 if (point.id == id) point.copy(searchMode = searchMode) else point
@@ -709,6 +761,7 @@ class ViewerViewModel(
     fun removeMotionPoint(id: String) {
         if (_uiState.value.isMotionTracking) return
         if (_uiState.value.motionPoints.none { it.id == id }) return
+        recordEditorHistory("motion_remove_${java.util.UUID.randomUUID()}")
         _uiState.update { state ->
             val remaining = state.motionPoints.filterNot { it.id == id }
             val observations = state.motionObservationsByFrame.mapValues { (_, values) -> values.filterNot { it.pointId == id } }
@@ -724,6 +777,7 @@ class ViewerViewModel(
 
     fun clearMotionPoints() {
         if (_uiState.value.isMotionTracking || _uiState.value.motionPoints.isEmpty()) return
+        recordEditorHistory("motion_clear_${java.util.UUID.randomUUID()}")
         _uiState.update { it.copy(motionPoints = emptyList(), motionObservationsByFrame = emptyMap(),
             motionStartFrame = it.playback.currentFrame, motionTrackingProgress = 0f, motionTrackingError = null) }
     }
@@ -751,6 +805,7 @@ class ViewerViewModel(
             return
         }
         playbackController.pause()
+        recordEditorHistory("motion_tracking_${java.util.UUID.randomUUID()}")
         motionTrackingJob?.cancel()
         val startObservations = initial.motionObservationsByFrame[startFrame].orEmpty()
         val requestedPoints = initial.motionPoints.filter { pointId == null || it.id == pointId }
@@ -895,6 +950,28 @@ class ViewerViewModel(
         } finally { rgba.release() }
     }
 
+    fun setPlanarDraftPoints(points: List<PlanarPoint>, historyGroup: String = "planar_draft") {
+        if (_uiState.value.planarDraftPoints == points) return
+        recordEditorHistory(historyGroup)
+        _uiState.update { it.copy(planarDraftPoints = points) }
+    }
+
+    fun setPlanarManualPoints(points: List<PlanarPoint>, historyGroup: String = "planar_manual") {
+        if (_uiState.value.planarManualPoints == points) return
+        recordEditorHistory(historyGroup)
+        _uiState.update { it.copy(planarManualPoints = points) }
+    }
+
+    fun setPlanarObjectTransform(xDp: Float, yDp: Float, rotationX: Float, rotationY: Float) {
+        if (!xDp.isFinite() || !yDp.isFinite() || !rotationX.isFinite() || !rotationY.isFinite()) return
+        val state = _uiState.value
+        if (state.planarObjectOffsetXDp == xDp && state.planarObjectOffsetYDp == yDp &&
+            state.planarObjectRotationX == rotationX && state.planarObjectRotationY == rotationY) return
+        recordEditorHistory("planar_object_transform")
+        _uiState.update { it.copy(planarObjectOffsetXDp = xDp, planarObjectOffsetYDp = yDp,
+            planarObjectRotationX = rotationX, planarObjectRotationY = rotationY) }
+    }
+
     fun clearPlanarSurface() {
         planarTrackingJob?.cancel()
         planarTrackingJob = null
@@ -934,6 +1011,7 @@ class ViewerViewModel(
         }
         val region = SurfaceRegion(surface.boundary.map { SurfaceFeaturePoint(it.x, it.y) })
         val manualSeeds = manualPoints.map { SurfaceFeaturePoint(it.x, it.y) }
+        recordEditorHistory("planar_tracking_${java.util.UUID.randomUUID()}")
         _uiState.update { state ->
             state.copy(
                 isPlanarTracking = true,
@@ -1060,6 +1138,7 @@ class ViewerViewModel(
             return
         }
         playbackController.pause()
+        recordEditorHistory("camera_tracking_${java.util.UUID.randomUUID()}")
         // Stop optional preview-cache decoding while the reconstruction engine runs.
         if (videoUri != null) {
             videoProxyJob?.cancel()

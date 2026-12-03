@@ -21,6 +21,7 @@ import com.trackstudio.app.data.model.ColorSpace
 import com.trackstudio.app.ui.common.DesktopButton
 import com.trackstudio.app.ui.common.DesktopTextField
 import com.trackstudio.app.ui.common.Panel
+import com.trackstudio.app.ui.theme.TextPrimary
 import com.trackstudio.app.ui.theme.TextSecondary
 import com.trackstudio.app.viewmodel.NewProjectEvent
 import com.trackstudio.app.viewmodel.NewProjectUiState
@@ -47,7 +48,8 @@ fun ProjectSettingsPanel(
         androidx.compose.foundation.layout.Spacer(Modifier.height(14.dp))
         Text(
             "Sensor Width (mm)",
-            style = MaterialTheme.typography.bodyLarge
+            style = MaterialTheme.typography.bodyLarge,
+            color = TextPrimary
         )
         Text(
             "Used later for focal-length-in-pixels conversion during tracking. 36mm = full-frame default.",
@@ -72,7 +74,7 @@ fun ProjectSettingsPanel(
 private fun FrameRateDropdown(state: NewProjectUiState, onEvent: (NewProjectEvent) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Column {
-        Text("Frame Rate", style = MaterialTheme.typography.bodyLarge)
+        Text("Frame Rate", style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
         Box {
             DesktopButton(
                 text = "${state.frameRate} fps",
@@ -82,7 +84,7 @@ private fun FrameRateDropdown(state: NewProjectUiState, onEvent: (NewProjectEven
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 COMMON_FRAME_RATES.forEach { fps ->
                     DropdownMenuItem(
-                        text = { Text("$fps fps") },
+                        text = { Text("$fps fps", color = TextPrimary) },
                         onClick = {
                             onEvent(NewProjectEvent.FrameRateChanged(fps))
                             expanded = false
@@ -98,7 +100,7 @@ private fun FrameRateDropdown(state: NewProjectUiState, onEvent: (NewProjectEven
 private fun ColorSpaceDropdown(state: NewProjectUiState, onEvent: (NewProjectEvent) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Column {
-        Text("Color Space", style = MaterialTheme.typography.bodyLarge)
+        Text("Color Space", style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
         Box {
             DesktopButton(
                 text = state.colorSpace.label,
@@ -108,7 +110,7 @@ private fun ColorSpaceDropdown(state: NewProjectUiState, onEvent: (NewProjectEve
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 ColorSpace.values().forEach { cs ->
                     DropdownMenuItem(
-                        text = { Text(cs.label) },
+                        text = { Text(cs.label, color = TextPrimary) },
                         onClick = {
                             onEvent(NewProjectEvent.ColorSpaceChanged(cs))
                             expanded = false

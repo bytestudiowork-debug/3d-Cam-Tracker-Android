@@ -69,6 +69,14 @@ internal fun TrackingToolPopup(
     showAnchorPin: Boolean,
     trackingMarkerStyle: String,
     onTrackingMarkerStyleChanged: (String) -> Unit,
+    planarObjectOffsetXDp: Float,
+    onPlanarObjectOffsetXDpChanged: (Float) -> Unit,
+    planarObjectOffsetYDp: Float,
+    onPlanarObjectOffsetYDpChanged: (Float) -> Unit,
+    planarObjectRotationX: Float,
+    onPlanarObjectRotationXChanged: (Float) -> Unit,
+    planarObjectRotationY: Float,
+    onPlanarObjectRotationYChanged: (Float) -> Unit,
     colmapRecoveryEnabled: Boolean,
     anchorX: Double,
     anchorY: Double,
@@ -444,7 +452,7 @@ internal fun TrackingToolPopup(
                 }
                 if (title == "Planar Tracker" || title == "Motion Tracker" || title == "3D Cam Tracker") {
                     Text("TRACKING MARKER", color = AccentPrimary, fontSize = 11.sp)
-                    PopupSwitch("Show tracking markers", showAnchorPin, onAnchorPinChanged)
+                    PopupSwitch(if (trackingMarkerStyle == "LOGO") "Show tracked object" else "Show tracking markers", showAnchorPin, onAnchorPinChanged)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("PIN" to "Pushpin", "LOGO" to "TrackStudio logo").forEach { (style, label) ->
                             val selected = trackingMarkerStyle == style
@@ -472,7 +480,17 @@ internal fun TrackingToolPopup(
                         
                         onDraggingChanged = onPopupTransparencyChanged)
                     } else {
-                        Text("Uses the TrackStudio launcher mark as the tracking overlay.", color = TextSecondary, fontSize = 10.sp)
+                        Text("The single TrackStudio object follows the planar surface and stays hidden while tracking.", color = TextSecondary, fontSize = 10.sp)
+                    }
+                    if (title == "Planar Tracker" && trackingMarkerStyle == "LOGO") {
+                        Text("SURFACE X · ${planarObjectOffsetXDp.toInt()} dp", color = TextPrimary, fontSize = 12.sp)
+                        PopupSlider("Surface X", planarObjectOffsetXDp, onPlanarObjectOffsetXDpChanged, -120f..120f, onPopupTransparencyChanged)
+                        Text("SURFACE Y · ${planarObjectOffsetYDp.toInt()} dp", color = TextPrimary, fontSize = 12.sp)
+                        PopupSlider("Surface Y", planarObjectOffsetYDp, onPlanarObjectOffsetYDpChanged, -120f..120f, onPopupTransparencyChanged)
+                        Text("HORIZONTAL ROTATION · ${planarObjectRotationY.toInt()}°", color = TextPrimary, fontSize = 12.sp)
+                        PopupSlider("Horizontal rotation", planarObjectRotationY, onPlanarObjectRotationYChanged, -80f..80f, onPopupTransparencyChanged)
+                        Text("VERTICAL ROTATION · ${planarObjectRotationX.toInt()}°", color = TextPrimary, fontSize = 12.sp)
+                        PopupSlider("Vertical rotation", planarObjectRotationX, onPlanarObjectRotationXChanged, -80f..80f, onPopupTransparencyChanged)
                     }
                 }
 
@@ -495,33 +513,6 @@ private fun PopupSlider(
     LaunchedEffect(isDragged) { onDraggingChanged(isDragged) }
     Box(Modifier.fillMaxWidth()) {
         Slider(value = value, onValueChange = onValueChange, valueRange = valueRange, interactionSource = interactionSource)
-        if (isDragged) {
-            Popup(
-                alignment = Alignment.Center,
-                properties = PopupProperties(focusable = false)
-            ) {
-                Column(
-                    Modifier.fillMaxWidth(0.84f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(PanelSurfaceRaised)
-                        .border(1.dp, PanelBorder, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 20.dp, vertical = 16.dp)
-                ) {
-                    Text(label, color = TextPrimary, fontSize = 14.sp)
-                    Slider(
-                        value = value,
-                        onValueChange = {},
-                        valueRange = valueRange,
-                        enabled = false
-                    )
-                    Text(
-                        String.format(java.util.Locale.US, "%.2f", value),
-                        color = AccentPrimary,
-                        fontSize = 12.sp
-                    )
-                }
-            }
-        }
     }
 }
 

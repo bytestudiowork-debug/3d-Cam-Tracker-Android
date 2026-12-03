@@ -151,9 +151,10 @@ fun ViewerScreen(
     var selectedMotionPointId by remember { mutableStateOf<String?>(null) }
     var planarSelectionTool by remember { mutableStateOf("Rectangle") }
     var planarFeatureMode by remember { mutableStateOf("OpenCV") }
-    var planarDraftPoints by remember { mutableStateOf(emptyList<PlanarPoint>()) }
     var planarSurface by remember { mutableStateOf<PlanarSurface?>(null) }
-    var planarManualPoints by remember { mutableStateOf(emptyList<PlanarPoint>()) }
+    LaunchedEffect(state.planarDraftPoints) {
+        planarSurface = runCatching { PlanarSurface(state.planarDraftPoints) }.getOrNull()
+    }
     LaunchedEffect(state.motionPoints, selectedMotionPointId) {
         if (selectedMotionPointId != null && state.motionPoints.none { it.id == selectedMotionPointId }) {
             selectedMotionPointId = null
@@ -179,32 +180,34 @@ fun ViewerScreen(
             viewerY.toDouble() * trackingHeight / bitmap.height
         )
         if (planarSelectionTool == "Manual Points") {
-            val surface = planarSurface ?: return
-            if (isInsidePlanarSurface(point, surface.boundary) && planarManualPoints.none { kotlin.math.hypot(it.x - point.x, it.y - point.y) < 6.0 }) {
-                planarManualPoints = planarManualPoints + point
+            val boundary = planarSurface?.boundary ?: state.planarBoundariesByFrame[state.playback.currentFrame] ?: state.planarDraftPoints
+            if (boundary.size >= 3 && isInsidePlanarSurface(point, boundary) &&
+                state.planarManualPoints.none { kotlin.math.hypot(it.x - point.x, it.y - point.y) < 6.0 }) {
+                viewModel.setPlanarManualPoints(state.planarManualPoints + point, "planar_manual_add_${java.util.UUID.randomUUID()}")
             }
         } else if (planarSelectionTool == "Rectangle") {
-            if (planarDraftPoints.isEmpty()) {
-                planarDraftPoints = listOf(point)
+            if (state.planarDraftPoints.isEmpty()) {
+                viewModel.setPlanarDraftPoints(listOf(point), "planar_rectangle_first_${java.util.UUID.randomUUID()}")
                 planarSurface = null
             } else {
-                val first = planarDraftPoints.first()
+                val first = state.planarDraftPoints.first()
                 val left = minOf(first.x, point.x)
                 val right = maxOf(first.x, point.x)
                 val top = minOf(first.y, point.y)
                 val bottom = maxOf(first.y, point.y)
                 runCatching { PlanarSurface.rectangle(left, top, right, bottom) }
-                    .onSuccess { planarSurface = it; planarDraftPoints = it.boundary }
+                    .onSuccess { planarSurface = it; viewModel.setPlanarDraftPoints(it.boundary, "planar_rectangle_finish_${java.util.UUID.randomUUID()}") }
                     .onFailure { planarSurface = null }
             }
         } else {
-            planarDraftPoints = planarDraftPoints + point
-            planarSurface = runCatching { PlanarSurface(planarDraftPoints) }.getOrNull()
+            val updated = state.planarDraftPoints + point
+            viewModel.setPlanarDraftPoints(updated, "planar_polygon_add_${java.util.UUID.randomUUID()}")
+            planarSurface = runCatching { PlanarSurface(updated) }.getOrNull()
         }
     }
     fun clearPlanarSelection() {
-        planarDraftPoints = emptyList()
-        planarManualPoints = emptyList()
+        viewModel.setPlanarDraftPoints(emptyList(), "planar_clear_${java.util.UUID.randomUUID()}")
+        viewModel.setPlanarManualPoints(emptyList(), "planar_clear_manual_${java.util.UUID.randomUUID()}")
         planarSurface = null
         viewModel.clearPlanarSurface()
     }
@@ -212,7 +215,7 @@ fun ViewerScreen(
         val bitmap = state.currentBitmap ?: return
         // If a tracked surface is being adjusted on a later frame, use the visible
         // frame's boundary as the new reference instead of the old first-frame polygon.
-        val points = state.planarBoundariesByFrame[state.playback.currentFrame] ?: planarDraftPoints
+        val points = state.planarBoundariesByFrame[state.playback.currentFrame] ?: state.planarDraftPoints
         if (index !in points.indices) return
         val trackingWidth = if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1) else bitmap.width
         val trackingHeight = if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1) else bitmap.height
@@ -221,7 +224,7 @@ fun ViewerScreen(
             x.toDouble().coerceIn(0.0, (trackingWidth - 1).toDouble()),
             y.toDouble().coerceIn(0.0, (trackingHeight - 1).toDouble())
         )
-        planarDraftPoints = updated
+        viewModel.setPlanarDraftPoints(updated, "planar_boundary_drag")
         planarSurface = runCatching { PlanarSurface(updated) }.getOrNull()
         viewModel.clearPlanarSurface()
     }
@@ -230,8 +233,8 @@ fun ViewerScreen(
         if (tool != "Manual Points") clearPlanarSelection()
     }
     fun finishPlanarPolygon() {
-        if (planarSelectionTool == "Polygon" && planarDraftPoints.size >= 3) {
-            planarSurface = runCatching { PlanarSurface(planarDraftPoints) }.getOrNull()
+        if (planarSelectionTool == "Polygon" && state.planarDraftPoints.size >= 3) {
+            planarSurface = runCatching { PlanarSurface(state.planarDraftPoints) }.getOrNull()
         }
     }
     val currentMotionObservations = state.motionObservationsByFrame[state.playback.currentFrame].orEmpty().ifEmpty {
@@ -305,8 +308,13 @@ fun ViewerScreen(
                             bitmap = state.currentBitmap,
                             trackingPoints = if (selectedTrackingMode == "3D Cam Track" && showTrackPointsOverlay) state.trackingPointsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             anchorSegments = if (selectedTrackingMode == "3D Cam Track" && showAnchorOverlay) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
-                            showAnchorPin = showAnchorPin,
+                            showAnchorPin = showAnchorPin && !state.isMotionTracking && !state.isPlanarTracking && !state.isAutoTracking &&
+                                (trackingMarkerStyle != "LOGO" || (selectedTrackingMode == "Planar Tracker" && state.planarTrackingProgress >= 1f)),
                             trackingMarkerStyle = trackingMarkerStyle,
+                            planarObjectOffsetXDp = state.planarObjectOffsetXDp,
+                            planarObjectOffsetYDp = state.planarObjectOffsetYDp,
+                            planarObjectRotationX = state.planarObjectRotationX,
+                            planarObjectRotationY = state.planarObjectRotationY,
                             motionObservations = if (selectedTrackingMode == "Motion Tracking") currentMotionObservations else emptyList(),
                             motionPoints = state.motionPoints,
                             motionPinAngles = motionPinAngles,
@@ -329,8 +337,8 @@ fun ViewerScreen(
                             onImageCoordinateTap = if (selectedTrackingMode == "Motion Tracking") { x, y -> viewModel.addMotionPoint(x, y, motionSearchMode, motionSearchRadiusPx) } else null,
                             onPlanarCoordinateTap = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking) ::addPlanarSelectionPoint else null,
                             onPlanarPointMoved = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking) { index, x, y -> movePlanarSelectionPoint(index, x, y) } else null,
-                            planarBoundary = if (selectedTrackingMode == "Planar Tracker") state.planarBoundariesByFrame[state.playback.currentFrame] ?: planarSurface?.boundary ?: planarDraftPoints else emptyList(),
-                            planarManualPoints = if (selectedTrackingMode == "Planar Tracker") planarManualPoints else emptyList(),
+                            planarBoundary = if (selectedTrackingMode == "Planar Tracker") state.planarBoundariesByFrame[state.playback.currentFrame] ?: planarSurface?.boundary ?: state.planarDraftPoints else emptyList(),
+                            planarManualPoints = if (selectedTrackingMode == "Planar Tracker") state.planarManualPoints else emptyList(),
                             allowPointEditing = selectedTrackingMode == "Motion Tracking" && !(state.isMotionTracking || state.isAutoTracking || state.isPlanarTracking),
                             // Video observations are measured in the smaller tracking
                             // proxy and projected onto the clearer viewer proxy.
@@ -408,7 +416,7 @@ fun ViewerScreen(
                                     endFrameInclusive = motionTrackEndFrame
                                 )
                                 "3D Cam Track" -> viewModel.startAutoTrack()
-                                "Planar Tracker" -> planarSurface?.let { surface -> viewModel.startPlanarAutoTrack(surface, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV, planarManualPoints) }
+                                "Planar Tracker" -> planarSurface?.let { surface -> viewModel.startPlanarAutoTrack(surface, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV, state.planarManualPoints) }
                             } },
                             selectedTrackingMode = selectedTrackingMode,
                             onTrackingModeSelected = { selectedTrackingMode = it },
@@ -423,7 +431,7 @@ fun ViewerScreen(
                             onPlanarSelectionToolChanged = ::selectPlanarSelectionTool,
                             planarFeatureMode = planarFeatureMode,
                             onPlanarFeatureModeChanged = { planarFeatureMode = it },
-                            planarPointCount = planarSurface?.boundary?.size ?: planarDraftPoints.size,
+                            planarPointCount = planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
                             onPlanarFinishPolygon = ::finishPlanarPolygon,
                             onPlanarClearSurface = ::clearPlanarSelection,
                             onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack(); viewModel.cancelPlanarAutoTrack() },
@@ -471,7 +479,7 @@ fun ViewerScreen(
                                 endFrameInclusive = motionTrackEndFrame
                             )
                             "3D Cam Track" -> viewModel.startAutoTrack()
-                            "Planar Tracker" -> planarSurface?.let { surface -> viewModel.startPlanarAutoTrack(surface, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV, planarManualPoints) }
+                            "Planar Tracker" -> planarSurface?.let { surface -> viewModel.startPlanarAutoTrack(surface, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV, state.planarManualPoints) }
                         } },
                         selectedTrackingMode = selectedTrackingMode,
                         onTrackingModeSelected = { selectedTrackingMode = it },
@@ -486,7 +494,7 @@ fun ViewerScreen(
                         onPlanarSelectionToolChanged = ::selectPlanarSelectionTool,
                         planarFeatureMode = planarFeatureMode,
                         onPlanarFeatureModeChanged = { planarFeatureMode = it },
-                        planarPointCount = planarSurface?.boundary?.size ?: planarDraftPoints.size,
+                        planarPointCount = planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
                         onPlanarFinishPolygon = ::finishPlanarPolygon,
                         onPlanarClearSurface = ::clearPlanarSelection,
                         onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack(); viewModel.cancelPlanarAutoTrack() },
@@ -547,6 +555,14 @@ fun ViewerScreen(
                 showAnchorPin = showAnchorPin,
                 trackingMarkerStyle = trackingMarkerStyle,
                 onTrackingMarkerStyleChanged = { trackingMarkerStyle = it },
+                planarObjectOffsetXDp = state.planarObjectOffsetXDp,
+                onPlanarObjectOffsetXDpChanged = { viewModel.setPlanarObjectTransform(it, state.planarObjectOffsetYDp, state.planarObjectRotationX, state.planarObjectRotationY) },
+                planarObjectOffsetYDp = state.planarObjectOffsetYDp,
+                onPlanarObjectOffsetYDpChanged = { viewModel.setPlanarObjectTransform(state.planarObjectOffsetXDp, it, state.planarObjectRotationX, state.planarObjectRotationY) },
+                planarObjectRotationX = state.planarObjectRotationX,
+                onPlanarObjectRotationXChanged = { viewModel.setPlanarObjectTransform(state.planarObjectOffsetXDp, state.planarObjectOffsetYDp, it, state.planarObjectRotationY) },
+                planarObjectRotationY = state.planarObjectRotationY,
+                onPlanarObjectRotationYChanged = { viewModel.setPlanarObjectTransform(state.planarObjectOffsetXDp, state.planarObjectOffsetYDp, state.planarObjectRotationX, it) },
                 colmapRecoveryEnabled = colmapRecoveryEnabled,
                 motionSearchMode = state.motionPoints.firstOrNull { it.id == selectedMotionPointId }?.searchMode ?: motionSearchMode,
                 onMotionSearchModeChanged = { mode ->
@@ -566,8 +582,8 @@ fun ViewerScreen(
                 onPlanarSelectionToolChanged = ::selectPlanarSelectionTool,
                 planarFeatureMode = planarFeatureMode,
                 onPlanarFeatureModeChanged = { planarFeatureMode = it },
-                planarPointCount = planarSurface?.boundary?.size ?: planarDraftPoints.size,
-                planarManualPointCount = planarManualPoints.size,
+                planarPointCount = planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
+                planarManualPointCount = state.planarManualPoints.size,
                 onPlanarFinishPolygon = ::finishPlanarPolygon,
                 onPlanarClearSurface = ::clearPlanarSelection,
                 anchorX = state.anchorPositionX,
@@ -612,6 +628,10 @@ private fun ViewerPanel(
     anchorSegments: List<TrackingAnchorSegment>,
     showAnchorPin: Boolean,
     trackingMarkerStyle: String,
+    planarObjectOffsetXDp: Float,
+    planarObjectOffsetYDp: Float,
+    planarObjectRotationX: Float,
+    planarObjectRotationY: Float,
     motionObservations: List<com.trackstudio.app.motion.model.MotionTrackObservation>,
     motionPoints: List<com.trackstudio.app.motion.model.MotionPoint>,
     motionPinAngles: Map<String, Float>,
@@ -670,6 +690,10 @@ private fun ViewerPanel(
             anchorSegments = anchorSegments,
             showAnchorPin = showAnchorPin,
             trackingMarkerStyle = trackingMarkerStyle,
+            planarObjectOffsetXDp = planarObjectOffsetXDp,
+            planarObjectOffsetYDp = planarObjectOffsetYDp,
+            planarObjectRotationX = planarObjectRotationX,
+            planarObjectRotationY = planarObjectRotationY,
             motionObservations = motionObservations,
             motionPoints = motionPoints,
             motionPinAngles = motionPinAngles,

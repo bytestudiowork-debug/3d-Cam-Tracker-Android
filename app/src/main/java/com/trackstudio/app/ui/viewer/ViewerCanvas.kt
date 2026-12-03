@@ -81,6 +81,10 @@ fun ViewerCanvas(
     anchorSegments: List<TrackingAnchorSegment> = emptyList(),
     showAnchorPin: Boolean = false,
     trackingMarkerStyle: String = "PIN",
+    planarObjectOffsetXDp: Float = 0f,
+    planarObjectOffsetYDp: Float = 0f,
+    planarObjectRotationX: Float = 0f,
+    planarObjectRotationY: Float = 0f,
     motionObservations: List<MotionTrackObservation> = emptyList(),
     motionPoints: List<MotionPoint> = emptyList(),
     selectedMotionPointId: String? = null,
@@ -277,7 +281,7 @@ fun ViewerCanvas(
                     }
                 }
             }
-            .pointerInput(bitmap, containerSize, transform, trackingCoordinateWidth, trackingCoordinateHeight, planarBoundary) {
+            .pointerInput(bitmap, containerSize, transform, trackingCoordinateWidth, trackingCoordinateHeight) {
                 if (currentOnPlanarPointMoved != null && currentPlanarBoundary.isNotEmpty()) awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val image = currentBitmap ?: return@awaitEachGesture
@@ -450,13 +454,40 @@ fun ViewerCanvas(
                     val imageTop = (size.height - bitmap.height * fitScale) * 0.5f
                     val coordinateScaleX = if (trackingCoordinateWidth > 0) bitmap.width.toFloat() / trackingCoordinateWidth else 1f
                     val coordinateScaleY = if (trackingCoordinateHeight > 0) bitmap.height.toFloat() / trackingCoordinateHeight else 1f
+                    val planarCentroid = if (planarBoundary.isNotEmpty()) {
+                        Offset(planarBoundary.map { it.x.toFloat() }.average().toFloat(),
+                            planarBoundary.map { it.y.toFloat() }.average().toFloat())
+                    } else null
+                    fun projectSurfacePoint(point: PlanarPoint): Offset {
+                        val base = Offset(
+                            imageLeft + point.x.toFloat() * coordinateScaleX * fitScale,
+                            imageTop + point.y.toFloat() * coordinateScaleY * fitScale
+                        )
+                        val origin = planarCentroid
+                        if (trackingMarkerStyle != "LOGO" || !showAnchorPin || origin == null) return base
+                        val center = Offset(
+                            imageLeft + origin.x * coordinateScaleX * fitScale + planarObjectOffsetXDp * density,
+                            imageTop + origin.y * coordinateScaleY * fitScale + planarObjectOffsetYDp * density
+                        )
+                        val localX = (point.x.toFloat() - origin.x) * coordinateScaleX * fitScale
+                        val localY = (point.y.toFloat() - origin.y) * coordinateScaleY * fitScale
+                        val rx = Math.toRadians(planarObjectRotationX.toDouble())
+                        val ry = Math.toRadians(planarObjectRotationY.toDouble())
+                        val cx = kotlin.math.cos(rx).toFloat(); val sx = kotlin.math.sin(rx).toFloat()
+                        val cy = kotlin.math.cos(ry).toFloat(); val sy = kotlin.math.sin(ry).toFloat()
+                        val rotatedY = localY * cx
+                        val depthAfterX = localY * sx
+                        val rotatedX = localX * cy + depthAfterX * sy
+                        val depth = -localX * sy + depthAfterX * cy
+                        val perspective = 240f / (240f + depth).coerceAtLeast(80f)
+                        return Offset(center.x + rotatedX * perspective, center.y + rotatedY * perspective)
+                    }
                     if (planarBoundary.isNotEmpty()) {
                         val path = Path()
                         planarBoundary.forEachIndexed { index, point ->
-                            val x = imageLeft + point.x.toFloat() * coordinateScaleX * fitScale
-                            val y = imageTop + point.y.toFloat() * coordinateScaleY * fitScale
-                            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                            val planarCenter = Offset(x, y)
+                            val planarCenter = projectSurfacePoint(point)
+                            if (index == 0) path.moveTo(planarCenter.x, planarCenter.y)
+                            else path.lineTo(planarCenter.x, planarCenter.y)
                             val planarRadius = if (currentOnPlanarPointMoved != null) 3.2.dp.toPx()
                                 else (trackingPointSizeDp * 0.42f).dp.toPx().coerceIn(1.dp.toPx(), 2.1.dp.toPx())
                             if (trackingPointOutline) {
@@ -469,10 +500,7 @@ fun ViewerCanvas(
                         drawPath(path, visibleMarkerColor, style = Stroke(width = 0.8.dp.toPx()))
                     }
                     planarManualPoints.forEach { point ->
-                        val center = Offset(
-                            imageLeft + point.x.toFloat() * coordinateScaleX * fitScale,
-                            imageTop + point.y.toFloat() * coordinateScaleY * fitScale
-                        )
+                        val center = projectSurfacePoint(point)
                         val radius = 3.2.dp.toPx()
                         drawCircle(Color.Black.copy(alpha = 0.9f), radius + 1.dp.toPx(), center)
                         drawCircle(Color(0xFF42E6A4), radius, center)
@@ -631,56 +659,53 @@ fun ViewerCanvas(
                             else drawTrackingPin(tip, angleDegrees, color)
                         }
 
-                        val trackedMotion = motionObservations.filter {
-                            it.status == MotionTrackStatus.TRACKED
-                        }
-                        trackedMotion.forEach { observation ->
-                            val tip = Offset(
-                                imageLeft + observation.x * coordinateScaleX * fitScale,
-                                imageTop + observation.y * coordinateScaleY * fitScale
-                            )
-                            val base = if (observation.pointId == selectedMotionPointId) {
-                                Color(0xFF36E0B5)
-                            } else trackingPointColor
-                            val markerColor = base.copy(alpha = base.alpha * markerOpacity)
-                            drawTrackingMarker(tip, motionPinAngles[observation.pointId] ?: 0f, markerColor)
-                        }
-
-                        // Put the selected marker at every planar polygon vertex, so the
-                        // user can compare the logo and pin while checking surface drift.
-                        planarBoundary.forEach { point ->
-                            val position = Offset(
-                                imageLeft + point.x.toFloat() * coordinateScaleX * fitScale,
-                                imageTop + point.y.toFloat() * coordinateScaleY * fitScale
-                            )
-                            drawTrackingMarker(position, 0f, visibleMarkerColor)
-                        }
-
-                        planarManualPoints.forEach { point ->
-                            val position = Offset(
-                                imageLeft + point.x.toFloat() * coordinateScaleX * fitScale,
-                                imageTop + point.y.toFloat() * coordinateScaleY * fitScale
-                            )
-                            drawTrackingMarker(position, 0f, Color(0xFF42E6A4))
-                        }
-
-                        // Camera feature tracks are individual tracked observations too:
-                        // display a marker at every observation rather than only the first.
-                        trackingPoints.forEach { point ->
-                            val position = Offset(
-                                imageLeft + point.x.toFloat() * coordinateScaleX * fitScale,
-                                imageTop + point.y.toFloat() * coordinateScaleY * fitScale
-                            )
-                            drawTrackingMarker(position, 0f, visibleMarkerColor)
-                        }
-
-                        if (trackedMotion.isEmpty() && planarBoundary.isEmpty() && planarManualPoints.isEmpty() && trackingPoints.isEmpty()) {
-                            anchorSegments.forEach { segment ->
-                                val position = Offset(
-                                    imageLeft + segment.startX * coordinateScaleX * fitScale,
-                                    imageTop + segment.startY * coordinateScaleY * fitScale
-                                )
-                                drawTrackingMarker(position, 0f, Color(0xFFFFC857).copy(alpha = markerOpacity))
+                        val trackedMotion = motionObservations.filter { it.status == MotionTrackStatus.TRACKED }
+                        if (trackingMarkerStyle == "LOGO") {
+                            val objectCenter = if (planarBoundary.isNotEmpty()) {
+                                Offset(planarBoundary.map { it.x.toFloat() }.average().toFloat(),
+                                    planarBoundary.map { it.y.toFloat() }.average().toFloat())
+                            } else if (trackedMotion.isNotEmpty()) Offset(trackedMotion.first().x, trackedMotion.first().y)
+                            else if (trackingPoints.isNotEmpty()) Offset(trackingPoints.first().x.toFloat(), trackingPoints.first().y.toFloat())
+                            else anchorSegments.firstOrNull()?.let { Offset(it.startX, it.startY) }
+                            objectCenter?.let { point ->
+                                val center = Offset(imageLeft + point.x * coordinateScaleX * fitScale + planarObjectOffsetXDp * density,
+                                    imageTop + point.y * coordinateScaleY * fitScale + planarObjectOffsetYDp * density)
+                                val radius = 7.5.dp.toPx() * pinScale
+                                val rx = Math.toRadians(planarObjectRotationX.toDouble())
+                                val ry = Math.toRadians(planarObjectRotationY.toDouble())
+                                val cx = kotlin.math.cos(rx).toFloat(); val sx = kotlin.math.sin(rx).toFloat()
+                                val cy = kotlin.math.cos(ry).toFloat(); val sy = kotlin.math.sin(ry).toFloat()
+                                fun project(px: Float, py: Float): Offset {
+                                    val yy = py * cx; val depthX = py * sx
+                                    val xx = px * cy + depthX * sy; val depth = -px * sy + depthX * cy
+                                    val perspective = 240f / (240f + depth).coerceAtLeast(80f)
+                                    return Offset(center.x + xx * perspective, center.y + yy * perspective)
+                                }
+                                val ring = Path()
+                                for (step in 0..48) {
+                                    val angle = step / 48f * (Math.PI.toFloat() * 2f)
+                                    val p = project(kotlin.math.cos(angle) * radius, kotlin.math.sin(angle) * radius)
+                                    if (step == 0) ring.moveTo(p.x, p.y) else ring.lineTo(p.x, p.y)
+                                }
+                                ring.close()
+                                drawPath(ring, visibleMarkerColor, style = Stroke(1.15.dp.toPx()))
+                                val arm = radius * 1.55f; val gap = radius * 0.28f
+                                drawLine(visibleMarkerColor, project(-arm, 0f), project(-gap, 0f), 1.05.dp.toPx())
+                                drawLine(visibleMarkerColor, project(gap, 0f), project(arm, 0f), 1.05.dp.toPx())
+                                drawLine(visibleMarkerColor, project(0f, -arm), project(0f, -gap), 1.05.dp.toPx())
+                                drawLine(visibleMarkerColor, project(0f, gap), project(0f, arm), 1.05.dp.toPx())
+                            }
+                        } else {
+                            trackedMotion.forEach { o ->
+                                val tip = Offset(imageLeft + o.x * coordinateScaleX * fitScale, imageTop + o.y * coordinateScaleY * fitScale)
+                                val base = if (o.pointId == selectedMotionPointId) Color(0xFF36E0B5) else trackingPointColor
+                                drawTrackingMarker(tip, motionPinAngles[o.pointId] ?: 0f, base.copy(alpha = base.alpha * markerOpacity))
+                            }
+                            planarBoundary.forEach { p -> drawTrackingMarker(Offset(imageLeft + p.x.toFloat() * coordinateScaleX * fitScale, imageTop + p.y.toFloat() * coordinateScaleY * fitScale), 0f, visibleMarkerColor) }
+                            planarManualPoints.forEach { p -> drawTrackingMarker(Offset(imageLeft + p.x.toFloat() * coordinateScaleX * fitScale, imageTop + p.y.toFloat() * coordinateScaleY * fitScale), 0f, Color(0xFF42E6A4)) }
+                            trackingPoints.forEach { p -> drawTrackingMarker(Offset(imageLeft + p.x.toFloat() * coordinateScaleX * fitScale, imageTop + p.y.toFloat() * coordinateScaleY * fitScale), 0f, visibleMarkerColor) }
+                            if (trackedMotion.isEmpty() && planarBoundary.isEmpty() && planarManualPoints.isEmpty() && trackingPoints.isEmpty()) {
+                                anchorSegments.forEach { seg -> drawTrackingMarker(Offset(imageLeft + seg.startX * coordinateScaleX * fitScale, imageTop + seg.startY * coordinateScaleY * fitScale), 0f, Color(0xFFFFC857).copy(alpha = markerOpacity)) }
                             }
                         }
                     }
