@@ -1400,11 +1400,11 @@ class ViewerViewModel(
                             )
                         )
                     }
-                    if (activeProjectId == trackingProjectId) {
-                        _uiState.update { it.copy(cameraSolveAvailable = true) }
-                    }
                 }
                 _uiState.value = completedState
+                if (trackingProjectId.isNotBlank() && activeProjectId == trackingProjectId) {
+                    _uiState.update { it.copy(cameraSolveAvailable = true) }
+                }
                 // The viewer initially opens on frame 0, which can be before the
                 // selected initialization pair. Jump to the frame with the densest
                 // verified observations so the user sees the solved feature overlay.
