@@ -274,6 +274,8 @@ class ViewerViewModel(
         trackingJob = null
         motionTrackingJob?.cancel()
         motionTrackingJob = null
+        planarTrackingJob?.cancel()
+        planarTrackingJob = null
         videoProxyJob?.cancel()
         videoProxyJob = null
         requestJob?.cancel()
