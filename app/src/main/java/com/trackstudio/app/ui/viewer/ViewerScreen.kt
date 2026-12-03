@@ -883,7 +883,7 @@ private fun ObjectTransformControls(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Column(
-        modifier.clip(RoundedCornerShape(10.dp))
+        modifier.width(220.dp).clip(RoundedCornerShape(10.dp))
             .background(Color(0xE6101820))
             .border(BorderStroke(1.dp, Color(0x6636E0B5)), RoundedCornerShape(10.dp))
             .padding(horizontal = 10.dp, vertical = 7.dp)
