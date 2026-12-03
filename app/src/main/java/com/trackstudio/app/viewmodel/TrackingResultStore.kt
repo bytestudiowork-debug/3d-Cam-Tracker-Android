@@ -52,6 +52,7 @@ internal object TrackingResultStore {
     private fun cameraSolveFile(context: Context, projectId: String) =
         File(FileUtils.projectCacheDir(context, projectId), "camera_solve.json")
 
+    @Synchronized
     fun save(context: Context, projectId: String, snapshot: Snapshot) {
         if (projectId.isBlank()) return
         val json = JSONObject().apply {
@@ -97,22 +98,19 @@ internal object TrackingResultStore {
         val destination = file(context, projectId)
         val temporary = File(destination.parentFile, destination.name + ".tmp")
         temporary.writeText(json.toString())
-        if (destination.exists() && !destination.delete()) {
-            temporary.delete()
-            error("Could not replace the previous tracking result.")
-        }
-        if (!temporary.renameTo(destination)) {
-            temporary.delete()
-            error("Could not save the tracking result.")
-        }
+        replaceAtomically(temporary, destination, "Could not save the tracking result.")
         snapshot.cameraSolveResult?.let { cameraSolve ->
             writeCameraSolveAtomically(cameraSolveFile(context, projectId), cameraSolve)
         }
     }
 
+    @Synchronized
     fun load(context: Context, projectId: String): Snapshot? {
         if (projectId.isBlank()) return null
         val source = file(context, projectId)
+        val cameraFile = cameraSolveFile(context, projectId)
+        restoreBackupIfMissing(source)
+        restoreBackupIfMissing(cameraFile)
         if (!source.isFile) return null
         return runCatching {
             val json = JSONObject(source.readText())
@@ -160,7 +158,7 @@ internal object TrackingResultStore {
                 )
             }
             val anchor = json.optJSONObject("anchor") ?: JSONObject()
-            val cameraGeometry = runCatching { readCameraGeometry(cameraSolveFile(context, projectId)) }.getOrNull()
+            val cameraGeometry = runCatching { readCameraGeometry(cameraFile) }.getOrNull()
             Snapshot(
                 points.mapValues { it.value.toList() },
                 segments.mapValues { it.value.toList() },
@@ -168,13 +166,14 @@ internal object TrackingResultStore {
                 anchor.optDouble("x"), anchor.optDouble("y"), anchor.optDouble("z"),
                 anchor.optDouble("defaultX"), anchor.optDouble("defaultY"), anchor.optDouble("defaultZ"),
                 anchor.optDouble("axisLength", 0.1),
-                cameraSolveAvailable = cameraSolveFile(context, projectId).isFile,
+                cameraSolveAvailable = cameraFile.isFile,
                 cameraPoses = cameraGeometry?.poses.orEmpty(),
                 cameraLandmarks = cameraGeometry?.landmarks.orEmpty()
             )
         }.getOrNull()
     }
 
+    @Synchronized
     fun exportCameraSolve(context: Context, projectId: String, destination: Uri) {
         require(projectId.isNotBlank()) { "The project has no saved camera solve." }
         val source = cameraSolveFile(context, projectId)
@@ -191,14 +190,31 @@ internal object TrackingResultStore {
         temporary.bufferedWriter(Charsets.UTF_8).use { writer ->
             CameraSolveExporter.writeJson(result, writer)
         }
-        if (destination.exists() && !destination.delete()) {
+        replaceAtomically(temporary, destination, "Could not save the camera solve.")
+    }
+
+    private fun replaceAtomically(temporary: File, destination: File, failureMessage: String) {
+        val backup = File(destination.parentFile, destination.name + ".bak")
+        if (backup.exists() && !backup.delete()) {
             temporary.delete()
-            error("Could not replace the previous camera solve.")
+            error("Could not clear the previous tracking backup.")
+        }
+        if (destination.exists() && !destination.renameTo(backup)) {
+            temporary.delete()
+            error("Could not preserve the previous tracking result.")
         }
         if (!temporary.renameTo(destination)) {
             temporary.delete()
-            error("Could not save the camera solve.")
+            if (backup.exists()) backup.renameTo(destination)
+            error(failureMessage)
         }
+        backup.delete()
+    }
+
+    private fun restoreBackupIfMissing(destination: File) {
+        if (destination.isFile) return
+        val backup = File(destination.parentFile, destination.name + ".bak")
+        if (backup.isFile) backup.renameTo(destination)
     }
 
     private fun readCameraGeometry(source: File): CameraGeometry? {
