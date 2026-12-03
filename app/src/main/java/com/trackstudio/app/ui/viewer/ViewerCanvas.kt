@@ -705,8 +705,8 @@ fun ViewerCanvas(
                                 val base = if (o.pointId == selectedMotionPointId) Color(0xFF36E0B5) else trackingPointColor
                                 drawTrackingMarker(tip, motionPinAngles[o.pointId] ?: 0f, base.copy(alpha = base.alpha * markerOpacity))
                             }
-                            planarBoundary.forEach { p -> drawTrackingMarker(Offset(imageLeft + p.x.toFloat() * coordinateScaleX * fitScale, imageTop + p.y.toFloat() * coordinateScaleY * fitScale), 0f, visibleMarkerColor) }
-                            planarManualPoints.forEach { p -> drawTrackingMarker(Offset(imageLeft + p.x.toFloat() * coordinateScaleX * fitScale, imageTop + p.y.toFloat() * coordinateScaleY * fitScale), 0f, Color(0xFF42E6A4)) }
+                            planarBoundary.forEach { p -> drawTrackingMarker(projectSurfacePoint(p), 0f, visibleMarkerColor) }
+                            planarManualPoints.forEach { p -> drawTrackingMarker(projectSurfacePoint(p), 0f, Color(0xFF42E6A4)) }
                             trackingPoints.forEach { p -> drawTrackingMarker(Offset(imageLeft + p.x.toFloat() * coordinateScaleX * fitScale, imageTop + p.y.toFloat() * coordinateScaleY * fitScale), 0f, visibleMarkerColor) }
                             if (trackedMotion.isEmpty() && planarBoundary.isEmpty() && planarManualPoints.isEmpty() && trackingPoints.isEmpty()) {
                                 anchorSegments.forEach { seg -> drawTrackingMarker(Offset(imageLeft + seg.startX * coordinateScaleX * fitScale, imageTop + seg.startY * coordinateScaleY * fitScale), 0f, Color(0xFFFFC857).copy(alpha = markerOpacity)) }
