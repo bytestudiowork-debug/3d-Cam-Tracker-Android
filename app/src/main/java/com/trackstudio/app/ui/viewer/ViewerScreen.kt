@@ -166,7 +166,6 @@ fun ViewerScreen(
     var selectedMotionPointId by remember { mutableStateOf<String?>(null) }
     var planarSelectionTool by remember { mutableStateOf("Rectangle") }
     var planarDragHistoryGroup by remember { mutableStateOf("") }
-    var planarLastDragAt by remember { mutableStateOf(0L) }
     var planarFeatureMode by remember { mutableStateOf("OpenCV") }
     var planarSurface by remember { mutableStateOf<PlanarSurface?>(null) }
     LaunchedEffect(state.planarDraftPoints) {
@@ -230,11 +229,9 @@ fun ViewerScreen(
         viewModel.clearPlanarSurface()
     }
     fun movePlanarSelectionPoint(index: Int, x: Float, y: Float) {
-        val now = android.os.SystemClock.uptimeMillis()
-        if (planarDragHistoryGroup.isBlank() || now - planarLastDragAt > 500L) {
+        if (planarDragHistoryGroup.isBlank()) {
             planarDragHistoryGroup = "planar_boundary_drag_${java.util.UUID.randomUUID()}"
         }
-        planarLastDragAt = now
         val bitmap = state.currentBitmap ?: return
         // If a tracked surface is being adjusted on a later frame, use the visible
         // frame's boundary as the new reference instead of the old first-frame polygon.
@@ -360,6 +357,9 @@ fun ViewerScreen(
                             },
                             onImageCoordinateTap = if (selectedTrackingMode == "Motion Tracking") { x, y -> viewModel.addMotionPoint(x, y, motionSearchMode, motionSearchRadiusPx) } else null,
                             onPlanarCoordinateTap = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking) ::addPlanarSelectionPoint else null,
+                            onPlanarPointMoveStarted = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking) {
+                                { planarDragHistoryGroup = "planar_boundary_drag_${java.util.UUID.randomUUID()}" }
+                            } else null,
                             onPlanarPointMoved = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking) { index, x, y -> movePlanarSelectionPoint(index, x, y) } else null,
                             planarBoundary = if (selectedTrackingMode == "Planar Tracker") state.planarBoundariesByFrame[state.playback.currentFrame] ?: planarSurface?.boundary ?: state.planarDraftPoints else emptyList(),
                             planarManualPoints = if (selectedTrackingMode == "Planar Tracker") state.planarManualPoints else emptyList(),
@@ -656,6 +656,7 @@ private fun ViewerPanel(
     onRetrackSelectedMotionPoint: () -> Unit,
     onImageCoordinateTap: ((Float, Float) -> Unit)?,
     onPlanarCoordinateTap: ((Float, Float) -> Unit)?,
+    onPlanarPointMoveStarted: (() -> Unit)?,
     onPlanarPointMoved: ((Int, Float, Float) -> Unit)?,
     planarBoundary: List<PlanarPoint>,
     planarManualPoints: List<PlanarPoint>,
@@ -711,6 +712,7 @@ private fun ViewerPanel(
             onMotionPointMoved = onMotionPointMoved,
             onImageCoordinateTap = onImageCoordinateTap,
             onPlanarCoordinateTap = onPlanarCoordinateTap,
+            onPlanarPointMoveStarted = onPlanarPointMoveStarted,
             onPlanarPointMoved = onPlanarPointMoved,
             planarBoundary = planarBoundary,
             planarManualPoints = planarManualPoints,

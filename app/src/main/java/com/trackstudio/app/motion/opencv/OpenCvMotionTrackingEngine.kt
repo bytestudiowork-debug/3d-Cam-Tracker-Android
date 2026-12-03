@@ -584,13 +584,36 @@ class OpenCvMotionTrackingEngine(
                 }
             }
         }
-        if (matched.size < MIN_CIRCLE_SIFT_MATCHES) return false
+        val minimumMatches = maxOf(
+            MIN_CIRCLE_SIFT_MATCHES,
+            (anchors.size * CIRCLE_SIFT_MINIMUM_INLIER_RATIO).roundToInt()
+        )
+        if (matched.size < minimumMatches) return false
 
-        val moveX = median(matched.map { it.second.x - it.first.x })
-        val moveY = median(matched.map { it.second.y - it.first.y })
+        val medianX = median(matched.map { it.second.x - it.first.x })
+        val medianY = median(matched.map { it.second.y - it.first.y })
+        val residuals = matched.map { pair ->
+            kotlin.math.hypot(
+                (pair.second.x - pair.first.x - medianX).toDouble(),
+                (pair.second.y - pair.first.y - medianY).toDouble()
+            ).toFloat()
+        }
+        val residualMedian = median(residuals)
+        val residualLimit = maxOf(CIRCLE_SIFT_MINIMUM_RESIDUAL_PX, residualMedian * CIRCLE_SIFT_RESIDUAL_MULTIPLIER)
+        val inlierMatches = matched.filterIndexed { index, _ -> residuals[index] <= residualLimit }
+        if (inlierMatches.size < minimumMatches) return false
+
+        val moveX = median(inlierMatches.map { it.second.x - it.first.x })
+        val moveY = median(inlierMatches.map { it.second.y - it.first.y })
         val nextX = state.circleAnchorCenterX + moveX
         val nextY = state.circleAnchorCenterY + moveY
         if (nextX < 0f || nextY < 0f || nextX >= frame.cols() || nextY >= frame.rows()) return false
+        val correctionLimit = if (state.status == MotionTrackStatus.LOST) {
+            searchRadius
+        } else {
+            maxOf(CIRCLE_SIFT_MAX_CORRECTION_PX, state.searchRadiusPx * 0.5f)
+        }
+        if (kotlin.math.hypot((nextX - state.x).toDouble(), (nextY - state.y).toDouble()) > correctionLimit) return false
 
         state.x = nextX
         state.y = nextY
@@ -598,11 +621,11 @@ class OpenCvMotionTrackingEngine(
         state.velocityY = state.velocityY * VELOCITY_SMOOTHING + moveY * (1f - VELOCITY_SMOOTHING)
         state.circleAnchorCenterX = nextX
         state.circleAnchorCenterY = nextY
-        state.circleAnchors = matched.map { (_, candidate) ->
+        state.circleAnchors = inlierMatches.map { (_, candidate) ->
             CircleFeatureAnchor(candidate.x, candidate.y, candidate.descriptor.copyOf())
         }
-        state.supportFeatures = matched.map { (_, candidate) -> Point(candidate.x.toDouble(), candidate.y.toDouble()) }
-        state.confidence = (matched.size.toFloat() / anchors.size.coerceAtLeast(1)).coerceIn(0f, 1f)
+        state.supportFeatures = inlierMatches.map { (_, candidate) -> Point(candidate.x.toDouble(), candidate.y.toDouble()) }
+        state.confidence = (inlierMatches.size.toFloat() / anchors.size.coerceAtLeast(1)).coerceIn(0f, 1f)
         state.status = MotionTrackStatus.TRACKED
         state.lostFrames = 0
         return true
@@ -917,6 +940,10 @@ class OpenCvMotionTrackingEngine(
         const val CIRCLE_FEATURE_QUALITY = 0.01
         const val CIRCLE_FEATURE_MIN_DISTANCE = 4.0
         const val CIRCLE_MIN_INLIER_RATIO = 0.25f
+        const val CIRCLE_SIFT_MINIMUM_INLIER_RATIO = 0.25f
+        const val CIRCLE_SIFT_MINIMUM_RESIDUAL_PX = 2.5f
+        const val CIRCLE_SIFT_RESIDUAL_MULTIPLIER = 2.5f
+        const val CIRCLE_SIFT_MAX_CORRECTION_PX = 18f
         const val DEFAULT_WINDOW_SIZE = 21
         const val DEFAULT_PYRAMID_LEVELS = 3
         const val DEFAULT_MAXIMUM_PATCH_ERROR = 45f

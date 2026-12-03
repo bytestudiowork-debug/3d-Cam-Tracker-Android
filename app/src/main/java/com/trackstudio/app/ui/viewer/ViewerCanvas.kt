@@ -100,6 +100,7 @@ fun ViewerCanvas(
     planarBoundary: List<PlanarPoint> = emptyList(),
     planarManualPoints: List<PlanarPoint> = emptyList(),
     onPlanarCoordinateTap: ((Float, Float) -> Unit)? = null,
+    onPlanarPointMoveStarted: (() -> Unit)? = null,
     onPlanarPointMoved: ((Int, Float, Float) -> Unit)? = null,
     backgroundColor: Color = PanelSurface,
     showZoomLabel: Boolean = true
@@ -115,6 +116,7 @@ fun ViewerCanvas(
     val currentOnPlanarCoordinateTap by rememberUpdatedState(onPlanarCoordinateTap)
     val currentPlanarBoundary by rememberUpdatedState(planarBoundary)
     val currentPlanarManualPoints by rememberUpdatedState(planarManualPoints)
+    val currentOnPlanarPointMoveStarted by rememberUpdatedState(onPlanarPointMoveStarted)
     val currentOnPlanarPointMoved by rememberUpdatedState(onPlanarPointMoved)
     val currentAllowPointEditing by rememberUpdatedState(allowPointEditing)
     val motionHitRadiusPx = with(LocalDensity.current) { 28.dp.toPx() }
@@ -305,6 +307,7 @@ fun ViewerCanvas(
                     down.consume()
                     val drag = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
                     if (drag != null) {
+                        currentOnPlanarPointMoveStarted?.invoke()
                         fun updateVertex(position: Offset) {
                             screenToImageCoordinates(position, image, containerSize, transform)?.let { point ->
                                 val x = if (trackingCoordinateWidth > 0) point.x * trackingCoordinateWidth / image.width.toFloat() else point.x
