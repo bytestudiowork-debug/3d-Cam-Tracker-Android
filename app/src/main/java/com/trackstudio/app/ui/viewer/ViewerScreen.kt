@@ -329,6 +329,7 @@ fun ViewerScreen(
                             bitmap = state.currentBitmap,
                             trackingPoints = if (selectedTrackingMode == "3D Cam Track" && showTrackPointsOverlay) state.trackingPointsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             anchorSegments = if (selectedTrackingMode == "3D Cam Track" && (showAnchorOverlay || (showAnchorPin && trackingMarkerStyle == "LOGO"))) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
+                            showAnchorAxes = showAnchorOverlay,
                             showAnchorPin = showAnchorPin && if (trackingMarkerStyle == "LOGO") {
                                 !state.isMotionTracking && !state.isPlanarTracking && !state.isAutoTracking &&
                                     ((selectedTrackingMode == "3D Cam Track" && state.cameraSolveAvailable) ||
@@ -653,6 +654,7 @@ private fun ViewerPanel(
     bitmap: Bitmap?,
     trackingPoints: List<com.trackstudio.app.tracking.CameraFeatureObservation>,
     anchorSegments: List<TrackingAnchorSegment>,
+    showAnchorAxes: Boolean,
     showAnchorPin: Boolean,
     trackingMarkerStyle: String,
     logoRotationX: Float,
@@ -715,6 +717,7 @@ private fun ViewerPanel(
             trackingPointOutline = markerOutline,
             trackingPointOpacity = markerOpacity,
             anchorSegments = anchorSegments,
+            showAnchorAxes = showAnchorAxes,
             showAnchorPin = showAnchorPin,
             trackingMarkerStyle = trackingMarkerStyle,
             logoRotationX = logoRotationX,

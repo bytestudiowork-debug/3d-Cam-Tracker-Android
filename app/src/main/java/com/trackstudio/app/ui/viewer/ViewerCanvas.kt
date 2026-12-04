@@ -79,6 +79,7 @@ fun ViewerCanvas(
     trackingPointOutline: Boolean = true,
     trackingPointOpacity: Float = 0.78f,
     anchorSegments: List<TrackingAnchorSegment> = emptyList(),
+    showAnchorAxes: Boolean = true,
     showAnchorPin: Boolean = false,
     trackingMarkerStyle: String = "PIN",
     logoRotationX: Float = 0f,
@@ -484,7 +485,7 @@ fun ViewerCanvas(
                         drawCircle(Color(0xFF42E6A4), radius, center)
                         drawCircle(Color.White, 1.dp.toPx(), center)
                     }
-                    anchorSegments.forEach { segment ->
+                    if (showAnchorAxes) anchorSegments.forEach { segment ->
                         val startPoint = Offset(
                             imageLeft + segment.startX * coordinateScaleX * fitScale,
                             imageTop + segment.startY * coordinateScaleY * fitScale
@@ -630,18 +631,21 @@ fun ViewerCanvas(
                             drawLine(color, Offset(center.x, center.y - arm), Offset(center.x, center.y - gap), strokeWidth = stroke)
                             drawLine(color, Offset(center.x, center.y + gap), Offset(center.x, center.y + arm), strokeWidth = stroke)
                         }
-                        fun drawExtrudedTrackingLogo(color: Color): Boolean {
+                        fun drawExtrudedTrackingLogo(center: Offset, color: Color): Boolean {
                             val xAxis = anchorSegments.firstOrNull { it.colorArgb == 0xFFFF5252L } ?: return false
                             val yAxis = anchorSegments.firstOrNull { it.colorArgb == 0xFF69F0AEL } ?: return false
                             val zAxis = anchorSegments.firstOrNull { it.colorArgb == 0xFF448AFFL } ?: return false
-                            val origin = Offset(xAxis.startX, xAxis.startY)
+                            val origin = center
                             fun unit(dx: Float, dy: Float): Offset {
                                 val length = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(0.001f)
                                 return Offset(dx / length, dy / length)
                             }
-                            val ux = unit(xAxis.endX - origin.x, xAxis.endY - origin.y)
-                            val uy = unit(yAxis.endX - origin.x, yAxis.endY - origin.y)
-                            val uz = unit(zAxis.endX - origin.x, zAxis.endY - origin.y)
+                            val ux = unit((xAxis.endX - xAxis.startX) * coordinateScaleX * fitScale,
+                                (xAxis.endY - xAxis.startY) * coordinateScaleY * fitScale)
+                            val uy = unit((yAxis.endX - yAxis.startX) * coordinateScaleX * fitScale,
+                                (yAxis.endY - yAxis.startY) * coordinateScaleY * fitScale)
+                            val uz = unit((zAxis.endX - zAxis.startX) * coordinateScaleX * fitScale,
+                                (zAxis.endY - zAxis.startY) * coordinateScaleY * fitScale)
                             val radius = 8.2.dp.toPx() * pinScale
                             val depth = 0.34f
                             val stroke = 1.35.dp.toPx() * pinScale
@@ -711,7 +715,7 @@ fun ViewerCanvas(
                                     imageLeft + point.x * coordinateScaleX * fitScale,
                                     imageTop + point.y * coordinateScaleY * fitScale
                                 )
-                                if (!drawExtrudedTrackingLogo(visibleMarkerColor)) drawTrackingLogo(center, visibleMarkerColor)
+                                if (!drawExtrudedTrackingLogo(center, visibleMarkerColor)) drawTrackingLogo(center, visibleMarkerColor)
                             }
                         } else {
                             trackedMotion.forEach { o ->
