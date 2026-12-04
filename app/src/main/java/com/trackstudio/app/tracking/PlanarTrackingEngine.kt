@@ -78,7 +78,7 @@ data class PlanarSurface(val boundary: List<PlanarPoint>) {
                 upper += point
             }
             val hull = lower.dropLast(1) + upper.dropLast(1)
-            require(hull.size >= 4) { "Spread the points across the surface; they must not be collinear." }
+            require(hull.size >= 3) { "Spread the points across the surface; they must not be collinear." }
             return PlanarSurface(hull)
         }
 

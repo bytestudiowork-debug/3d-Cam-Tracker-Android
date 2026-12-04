@@ -203,8 +203,10 @@ internal fun TrackingToolPopup(
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Finish polygon", color = AccentPrimary, fontSize = 11.sp,
-                            modifier = Modifier.clickable(onClick = onPlanarFinishPolygon).padding(5.dp))
+                        if (planarSelectionTool != "Manual Points") {
+                            Text("Finish polygon", color = AccentPrimary, fontSize = 11.sp,
+                                modifier = Modifier.clickable(onClick = onPlanarFinishPolygon).padding(5.dp))
+                        }
                         Text("Clear surface", color = Color(0xFFFF7A83), fontSize = 11.sp,
                             modifier = Modifier.clickable(onClick = onPlanarClearSurface).padding(5.dp))
                     }
