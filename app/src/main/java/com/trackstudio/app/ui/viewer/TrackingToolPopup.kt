@@ -160,7 +160,7 @@ internal fun TrackingToolPopup(
                 if (title == "Planar Tracker") {
                     Text("SURFACE SELECTION", color = AccentPrimary, fontSize = 11.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Rectangle", "Polygon", "Circle Search").forEach { tool ->
+                        listOf("Rectangle", "Polygon", "Manual Points").forEach { tool ->
                             val selected = planarSelectionTool == tool
                             Box(
                                 Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
@@ -178,12 +178,12 @@ internal fun TrackingToolPopup(
                     Text(
                         when (planarSelectionTool) {
                             "Rectangle" -> "Tap two opposite corners on the footage."
-                            "Circle Search" -> "Tap at least 4 points. Drag any point to reposition it; hold while placing or dragging to use the magnifier."
+                            "Manual Points" -> "Tap at least 4 well-spread points across the surface. No polygon is needed; the tracking region is generated automatically."
                             else -> "Tap three or more corners, then finish the polygon."
                         },
                         color = TextSecondary, fontSize = 11.sp
                     )
-                    if (planarSelectionTool == "Circle Search") {
+                    if (planarSelectionTool == "Manual Points") {
                         Text("Selected surface points · $planarPointCount / 4 minimum", color = Color(0xFF42E6A4), fontSize = 12.sp)
                     } else {
                         Text("Surface boundary points · $planarPointCount", color = TextPrimary, fontSize = 12.sp)

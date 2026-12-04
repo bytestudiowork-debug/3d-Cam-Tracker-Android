@@ -762,7 +762,7 @@ fun ViewerCanvas(
                                         planarBoundary.map { it.y.toFloat() }.average().toFloat())
                                 } else if (trackedMotion.isNotEmpty()) Offset(trackedMotion.first().x, trackedMotion.first().y)
                                 else if (trackingPoints.isNotEmpty()) Offset(trackingPoints.first().x.toFloat(), trackingPoints.first().y.toFloat())
-                                else Offset(image.width * 0.5f, image.height * 0.5f)
+                                else Offset(bitmap.width * 0.5f, bitmap.height * 0.5f)
                             objectCenter?.let { centerPoint ->
                                 val center = Offset(
                                     imageLeft + centerPoint.x * coordinateScaleX * fitScale,
