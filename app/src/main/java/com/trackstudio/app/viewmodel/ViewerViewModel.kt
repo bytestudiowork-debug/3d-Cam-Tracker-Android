@@ -879,11 +879,13 @@ class ViewerViewModel(
         }
         val startFrame = initial.playback.currentFrame
         val totalFrames = initial.playback.frameCount
-        if (startFrame >= totalFrames - 1) {
+        val trimEndFrame = initial.playback.trimEndFrame.takeIf { it >= 0 } ?: (totalFrames - 1)
+        if (startFrame >= trimEndFrame) {
             _uiState.update { it.copy(motionTrackingError = "Move to a frame before the end of the footage, then start tracking.") }
             return
         }
-        val endFrame = endFrameInclusive.coerceIn(startFrame + 1, totalFrames - 1)
+        val trimEnd = initial.playback.trimEndFrame.takeIf { it >= 0 } ?: (totalFrames - 1)
+        val endFrame = endFrameInclusive.coerceIn(startFrame + 1, trimEnd.coerceAtLeast(startFrame + 1))
         if (initial.currentBitmap == null) {
             _uiState.update { it.copy(motionTrackingError = "Wait for the current frame to finish loading.") }
             return
@@ -1143,7 +1145,7 @@ class ViewerViewModel(
                     firstBitmap.recycle()
                 }
 
-                for (frameIndex in startFrame + 1 until totalFrames) {
+                for (frameIndex in startFrame + 1..trimEndFrame) {
                     currentCoroutineContext().ensureActive()
                     if (generation != sequenceGeneration) {
                         throw CancellationException("Footage changed while Planar Tracking was running.")
@@ -1169,7 +1171,7 @@ class ViewerViewModel(
                                 planarBoundariesByFrame = state.planarBoundariesByFrame +
                                     (frameIndex to boundary),
                                 planarTrackingProgress = (frameIndex - startFrame).toFloat() /
-                                    (totalFrames - startFrame - 1).coerceAtLeast(1)
+                                    (trimEndFrame - startFrame).coerceAtLeast(1)
                             )
                         }
                         delay(24)

@@ -342,22 +342,21 @@ private fun TimelineStrip(
     val latestTrimStart by rememberUpdatedState(safeTrimStart)
     val latestTrimEnd by rememberUpdatedState(safeTrimEnd)
     val isTrimmed = safeTrimStart > 0 || safeTrimEnd < lastFrame
-    val progress = if (lastFrame > 0) {
-        (currentFrame.toFloat() / lastFrame).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
+    val visibleStart = if (trimMode) 0 else safeTrimStart
+    val visibleEnd = if (trimMode) lastFrame else safeTrimEnd
+    val visibleSpan = (visibleEnd - visibleStart).coerceAtLeast(1)
+    val progress = ((currentFrame - visibleStart).toFloat() / visibleSpan).coerceIn(0f, 1f)
 
     Column(modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(formatTimecode(0, fps), color = TextSecondary, fontSize = if (compact) 8.sp else 9.sp)
+            Text(formatTimecode(visibleStart, fps), color = TextSecondary, fontSize = if (compact) 8.sp else 9.sp)
             Spacer(Modifier.weight(1f))
             Text(formatTimecode(currentFrame, fps), color = TextPrimary, fontSize = if (compact) 8.sp else 9.sp)
             Spacer(Modifier.weight(1f))
-            Text(formatTimecode(frameCount - 1, fps), color = TextSecondary, fontSize = if (compact) 8.sp else 9.sp)
+            Text(formatTimecode(visibleEnd, fps), color = TextSecondary, fontSize = if (compact) 8.sp else 9.sp)
             Spacer(Modifier.width(8.dp))
             Text(if (trimMode) "Done" else "Trim", color = AccentPrimary,
                 fontSize = if (compact) 9.sp else 10.sp,
@@ -381,7 +380,7 @@ private fun TimelineStrip(
                     if (!trimMode) {
                         Modifier.pointerInput(frameCount) {
                             detectTapGestures { position ->
-                                if (size.width > 0) onSeek((position.x / size.width * lastFrame).roundToInt().coerceIn(0, lastFrame))
+                                if (size.width > 0) onSeek((visibleStart + position.x / size.width * visibleSpan).roundToInt().coerceIn(visibleStart, visibleEnd))
                             }
                         }
                     } else Modifier
@@ -428,8 +427,10 @@ private fun TimelineStrip(
             Canvas(Modifier.fillMaxSize()) {
                 val leftTrimX = if (lastFrame > 0) safeTrimStart.toFloat() / lastFrame * size.width else 0f
                 val rightTrimX = if (lastFrame > 0) safeTrimEnd.toFloat() / lastFrame * size.width else size.width
-                if (leftTrimX > 0f) drawRect(Color.Black.copy(alpha = 0.62f), topLeft = Offset.Zero, size = androidx.compose.ui.geometry.Size(leftTrimX, size.height))
-                if (rightTrimX < size.width) drawRect(Color.Black.copy(alpha = 0.62f), topLeft = Offset(rightTrimX, 0f), size = androidx.compose.ui.geometry.Size(size.width - rightTrimX, size.height))
+                if (trimMode) {
+                    if (leftTrimX > 0f) drawRect(Color.Black.copy(alpha = 0.62f), topLeft = Offset.Zero, size = androidx.compose.ui.geometry.Size(leftTrimX, size.height))
+                    if (rightTrimX < size.width) drawRect(Color.Black.copy(alpha = 0.62f), topLeft = Offset(rightTrimX, 0f), size = androidx.compose.ui.geometry.Size(size.width - rightTrimX, size.height))
+                }
                 val baseY = size.height * 0.68f
                 val tickStep = size.width / 10f
 
