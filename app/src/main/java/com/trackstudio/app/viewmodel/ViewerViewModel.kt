@@ -1010,7 +1010,6 @@ class ViewerViewModel(
                     motionTrackingError = failure.message ?: "Motion Tracking failed.") }
             } finally {
                 engine?.close()
-                pointEngine?.close()
                 decoder?.close()
                 motionTrackingJob = null
             }
