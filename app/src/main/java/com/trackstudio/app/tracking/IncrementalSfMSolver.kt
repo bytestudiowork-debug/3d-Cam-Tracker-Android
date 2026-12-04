@@ -1844,6 +1844,7 @@ internal class IncrementalSfMSolver(
                 ) ?: triangulated
             }
             val finalStats = finalTriangulation.stats.withFinalLandmarks(finalLandmarks)
+            val finalLandmarkTrackIds = finalLandmarks.mapTo(linkedSetOf<Int>()) { it.trackId }
             onProgress(CameraTrackingProgress(
                 frameCount, frameCount, "Camera solve complete",
                 overallFraction = 1f,
@@ -1859,8 +1860,8 @@ internal class IncrementalSfMSolver(
                 totalInliers = totalInliers,
                 inlierRatio = (totalInliers.toDouble() / allCorrespondences).coerceIn(0.0, 1.0),
                 isCameraMotionEstimated = registeredFrames >= 2,
-                // Keep the map tracks landmark-backed so reconstruction invariants remain intact.
-                featureTracks = currentMapTracks(),
+                // Keep the public map tracks aligned with the final triangulated landmark set.
+                featureTracks = finalTriangulation.inlierTracks.filter { it.id in finalLandmarkTrackIds },
                 landmarks = finalLandmarks,
                 // Preserve every verified 2D track separately for the footage overlay. A track
                 // can be useful to inspect even when low parallax prevents triangulation.
