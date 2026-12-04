@@ -23,7 +23,7 @@ class PointBasedPlanarTracker(
     private val ransacThresholdPx: Double = 4.0,
     private val useColmapRecovery: Boolean = true
 ) : AutoCloseable {
-    private val motionTracker = OpenCvMotionTrackingEngine(useColmapRecovery)
+    private val motionTracker = OpenCvMotionTrackingEngine(useColmapRecovery = useColmapRecovery)
     private var referencePoints: List<PlanarPoint> = emptyList()
     private var width = 0
     private var height = 0
