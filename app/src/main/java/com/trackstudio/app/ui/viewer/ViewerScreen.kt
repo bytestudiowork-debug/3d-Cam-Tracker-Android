@@ -196,7 +196,7 @@ fun ViewerScreen(
                 state.planarManualPoints.none { kotlin.math.hypot(it.x - point.x, it.y - point.y) < 6.0 }) {
                 val updated = state.planarManualPoints + point
                 viewModel.setPlanarManualPoints(updated, "planar_manual_add_${java.util.UUID.randomUUID()}")
-                planarSurface = runCatching { PlanarSurface.fromPoints(updated) }.getOrNull()
+                planarSurface = null
             }
         } else if (planarSelectionTool == "Rectangle") {
             if (state.planarDraftPoints.isEmpty()) {
@@ -359,8 +359,10 @@ fun ViewerScreen(
                                 { planarDragHistoryGroup = "planar_boundary_drag_${java.util.UUID.randomUUID()}" }
                             } else null,
                             onPlanarPointMoved = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking) { index, x, y -> movePlanarSelectionPoint(index, x, y) } else null,
-                            planarBoundary = if (selectedTrackingMode == "Planar Tracker") state.planarBoundariesByFrame[state.playback.currentFrame] ?: planarSurface?.boundary ?: state.planarDraftPoints else emptyList(),
-                            planarManualPoints = if (selectedTrackingMode == "Planar Tracker") state.planarManualPoints else emptyList(),
+                            planarBoundary = if (selectedTrackingMode == "Planar Tracker" && planarSelectionTool != "Manual Points") state.planarBoundariesByFrame[state.playback.currentFrame] ?: planarSurface?.boundary ?: state.planarDraftPoints else emptyList(),
+                            planarManualPoints = if (selectedTrackingMode == "Planar Tracker") {
+                                if (planarSelectionTool == "Manual Points") state.planarBoundariesByFrame[state.playback.currentFrame] ?: state.planarManualPoints else state.planarManualPoints
+                            } else emptyList(),
                             allowPointEditing = selectedTrackingMode == "Motion Tracking" && !(state.isMotionTracking || state.isAutoTracking || state.isPlanarTracking),
                             // Video observations are measured in the smaller tracking
                             // proxy and projected onto the clearer viewer proxy.
@@ -438,7 +440,7 @@ fun ViewerScreen(
                                     endFrameInclusive = motionTrackEndFrame
                                 )
                                 "3D Cam Track" -> viewModel.startAutoTrack()
-                                "Planar Tracker" -> planarSurface?.let { surface -> viewModel.startPlanarAutoTrack(surface, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV, state.planarManualPoints) }
+                                "Planar Tracker" -> if (planarSelectionTool == "Manual Points") viewModel.startPlanarAutoTrack(null, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV, state.planarManualPoints) else planarSurface?.let { surface -> viewModel.startPlanarAutoTrack(surface, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV) }
                             } },
                             selectedTrackingMode = selectedTrackingMode,
                             onTrackingModeSelected = { selectedTrackingMode = it },
@@ -501,7 +503,7 @@ fun ViewerScreen(
                                 endFrameInclusive = motionTrackEndFrame
                             )
                             "3D Cam Track" -> viewModel.startAutoTrack()
-                            "Planar Tracker" -> planarSurface?.let { surface -> viewModel.startPlanarAutoTrack(surface, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV, state.planarManualPoints) }
+                            "Planar Tracker" -> if (planarSelectionTool == "Manual Points") viewModel.startPlanarAutoTrack(null, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV, state.planarManualPoints) else planarSurface?.let { surface -> viewModel.startPlanarAutoTrack(surface, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV) }
                         } },
                         selectedTrackingMode = selectedTrackingMode,
                         onTrackingModeSelected = { selectedTrackingMode = it },
@@ -516,7 +518,7 @@ fun ViewerScreen(
                         onPlanarSelectionToolChanged = ::selectPlanarSelectionTool,
                         planarFeatureMode = planarFeatureMode,
                         onPlanarFeatureModeChanged = { planarFeatureMode = it },
-                        planarPointCount = planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
+                        planarPointCount = if (planarSelectionTool == "Manual Points") state.planarManualPoints.size else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
                         onPlanarFinishPolygon = ::finishPlanarPolygon,
                         onPlanarClearSurface = ::clearPlanarSelection,
                         onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack(); viewModel.cancelPlanarAutoTrack() },

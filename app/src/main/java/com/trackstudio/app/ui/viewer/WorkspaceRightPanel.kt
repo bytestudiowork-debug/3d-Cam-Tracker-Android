@@ -187,7 +187,7 @@ fun WorkspaceRightPanel(
         }
 
         when (selectedTab) {
-            "Tracking" -> TrackingToolsCard(isAutoTracking, isTrackingPaused, trackingProgress, trackingError, trackingSummary, hasCameraSolve, trackingExportMessage, onExportCameraSolve, onAutoTrack, onCancelAutoTrack, onToggleTrackingPause, selectedTrackingMode, planarPointCount >= 3)
+            "Tracking" -> TrackingToolsCard(isAutoTracking, isTrackingPaused, trackingProgress, trackingError, trackingSummary, hasCameraSolve, trackingExportMessage, onExportCameraSolve, onAutoTrack, onCancelAutoTrack, onToggleTrackingPause, selectedTrackingMode, if (planarSelectionTool == "Manual Points") planarPointCount >= 4 else planarPointCount >= 3)
             "Tools" -> QuickActionsCard(onOpen3DTest, onOpenTrackerTools, onOpenToolSettings, onOpenReconstruction)
             else -> ProjectSummaryCard(projectName, fps, frameCount)
         }

@@ -41,6 +41,7 @@ import com.trackstudio.app.motion.model.MotionTrackHistory
 import com.trackstudio.app.motion.model.MotionTrackStatus
 import com.trackstudio.app.motion.opencv.OpenCvMotionTrackingEngine
 import com.trackstudio.app.planar.MultiFeaturePlanarTracker
+import com.trackstudio.app.planar.PointBasedPlanarTracker
 import com.trackstudio.app.planar.PlanarTrackingVariant
 import com.trackstudio.app.planar.SurfaceFeaturePoint
 import com.trackstudio.app.planar.SurfaceRegion
@@ -1009,6 +1010,7 @@ class ViewerViewModel(
                     motionTrackingError = failure.message ?: "Motion Tracking failed.") }
             } finally {
                 engine?.close()
+                pointEngine?.close()
                 decoder?.close()
                 motionTrackingJob = null
             }
@@ -1072,7 +1074,7 @@ class ViewerViewModel(
     }
 
     fun startPlanarAutoTrack(
-        surface: PlanarSurface,
+        surface: PlanarSurface?,
         mode: PlanarTrackingMode,
         manualPoints: List<PlanarPoint> = emptyList()
     ) {
@@ -1103,8 +1105,14 @@ class ViewerViewModel(
         } else {
             PlanarTrackingVariant.OPENCV_ONLY
         }
-        val region = SurfaceRegion(surface.boundary.map { SurfaceFeaturePoint(it.x, it.y) })
+        val pointBasedMode = surface == null
+        if (pointBasedMode && manualPoints.distinct().size < 4) {
+            _uiState.update { it.copy(planarTrackingError = "Select at least four points across the surface.") }
+            return
+        }
+        val region = surface?.let { selected -> SurfaceRegion(selected.boundary.map { SurfaceFeaturePoint(it.x, it.y) }) }
         val manualSeeds = manualPoints.map { SurfaceFeaturePoint(it.x, it.y) }
+        val initialTrackedPoints = if (pointBasedMode) manualPoints.distinct() else requireNotNull(surface).boundary
         recordEditorHistory("planar_tracking_${java.util.UUID.randomUUID()}")
         _uiState.update { state ->
             state.copy(
@@ -1112,16 +1120,18 @@ class ViewerViewModel(
                 planarTrackingProgress = 0f,
                 planarTrackingError = null,
                 planarBoundariesByFrame = state.planarBoundariesByFrame.filterKeys { it <= startFrame } +
-                    (startFrame to surface.boundary)
+                    (startFrame to initialTrackedPoints)
             )
         }
         planarTrackingJob = viewModelScope.launch {
             var decoder: SequentialVideoFrameDecoder? = null
             var engine: MultiFeaturePlanarTracker? = null
+            var pointEngine: PointBasedPlanarTracker? = null
             var previousPreview: Bitmap? = null
             try {
                 check(OpenCvRuntime.ensureLoaded()) { "OpenCV could not be initialized on this device." }
-                engine = MultiFeaturePlanarTracker(variant = variant)
+                if (pointBasedMode) pointEngine = PointBasedPlanarTracker()
+                else engine = MultiFeaturePlanarTracker(variant = variant)
                 val firstBitmap = if (videoUri != null) {
                     decoder = withContext(Dispatchers.IO) {
                         SequentialVideoFrameDecoder(appContext, videoUri, sourceVideoRotation, sourceVideoTrackingScale)
@@ -1140,7 +1150,8 @@ class ViewerViewModel(
                 } ?: error("Unable to decode the selected Planar Tracking frame.")
                 val firstGray = bitmapToGrayMat(firstBitmap)
                 try {
-                    engine.initialize(firstGray, region, manualSeeds, startFrame)
+                    if (pointBasedMode) pointEngine!!.initialize(firstGray, manualPoints, startFrame)
+                    else engine!!.initialize(firstGray, requireNotNull(region), manualSeeds, startFrame)
                 } finally {
                     firstGray.release()
                     firstBitmap.recycle()
@@ -1160,25 +1171,36 @@ class ViewerViewModel(
                     } ?: error("Unable to decode frame ${frameIndex + 1}.")
                     val gray = bitmapToGrayMat(bitmap)
                     try {
-                        val result = engine.trackNext(gray, frameIndex)
+                        val trackedPoints: List<PlanarPoint>
+                        val isTracked: Boolean
+                        if (pointBasedMode) {
+                            val result = pointEngine!!.trackNext(gray, frameIndex)
+                            trackedPoints = result.trackedPoints
+                            isTracked = result.tracked
+                        } else {
+                            val result = engine!!.trackNext(gray, frameIndex)
+                            trackedPoints = result.surface.vertices.map { PlanarPoint(it.x, it.y) }
+                            isTracked = result.tracked
+                        }
                         val oldPreview = previousPreview
                         previousPreview = bitmap
-                        val boundary = result.surface.vertices.map { PlanarPoint(it.x, it.y) }
                         _uiState.update { state ->
                             state.copy(
                                 playback = state.playback.copy(currentFrame = frameIndex),
                                 currentBitmap = bitmap,
                                 isLoadingFrame = false,
                                 planarBoundariesByFrame = state.planarBoundariesByFrame +
-                                    (frameIndex to boundary),
+                                    (frameIndex to trackedPoints),
                                 planarTrackingProgress = (frameIndex - startFrame).toFloat() /
                                     (trimEndFrame - startFrame).coerceAtLeast(1)
                             )
                         }
                         delay(24)
                         if (oldPreview != null && oldPreview !== bitmap && !oldPreview.isRecycled) oldPreview.recycle()
-                        if (!result.tracked) {
-                            _uiState.update { it.copy(planarTrackingError = "Tracking confidence dropped at frame ${frameIndex + 1}; showing the last reliable surface position.") }
+                        if (!isTracked) {
+                            _uiState.update { it.copy(planarTrackingError = if (pointBasedMode)
+                                "Selected planar points were lost at frame ${frameIndex + 1}; no floating points are displayed."
+                            else "Tracking confidence dropped at frame ${frameIndex + 1}; showing the last reliable surface position.") }
                         }
                     } catch (failure: Throwable) {
                         if (previousPreview !== bitmap && !bitmap.isRecycled) bitmap.recycle()
