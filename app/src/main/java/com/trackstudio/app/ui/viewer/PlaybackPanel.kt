@@ -378,14 +378,14 @@ private fun TimelineStrip(
                 .border(BorderStroke(1.dp, PanelBorder), RoundedCornerShape(5.dp))
                 .then(
                     if (!trimMode) {
-                        Modifier.pointerInput(frameCount) {
+                        Modifier.pointerInput(frameCount, visibleStart, visibleEnd) {
                             detectTapGestures { position ->
                                 if (size.width > 0) onSeek((visibleStart + position.x / size.width * visibleSpan).roundToInt().coerceIn(visibleStart, visibleEnd))
                             }
                         }
                     } else Modifier
                 )
-                .pointerInput(frameCount, trimMode) {
+                .pointerInput(frameCount, trimMode, visibleStart, visibleEnd) {
                     if (trimMode) {
                         var draggingLeft = true
                         detectDragGestures(
@@ -444,7 +444,7 @@ private fun TimelineStrip(
                     )
                 }
 
-                if (isTrimmed || trimMode) {
+                if (trimMode) {
                     drawLine(AccentPrimary, Offset(leftTrimX, 0f), Offset(leftTrimX, size.height), strokeWidth = 3.dp.toPx())
                     drawLine(AccentPrimary, Offset(rightTrimX, 0f), Offset(rightTrimX, size.height), strokeWidth = 3.dp.toPx())
                     if (trimMode) {

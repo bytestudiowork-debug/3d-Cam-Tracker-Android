@@ -308,7 +308,7 @@ private fun TrackingToolsCard(
                     Text(
                         when {
                             isAutoTracking -> "Tracking · ${progress?.frameLabel ?: "Processing"}"
-                            selectedTrackingMode == "Planar Tracker" -> if (planarSurfaceReady) "Start Planar Track" else "Select a surface first"
+                            selectedTrackingMode == "Planar Tracker" -> if (planarSurfaceReady) "Start Planar Track" else "Complete planar selection first"
                             else -> "Auto Track"
                         },
                         color = if (isAutoTracking) TextPrimary else Color.White,

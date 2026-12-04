@@ -1130,7 +1130,9 @@ class ViewerViewModel(
             var previousPreview: Bitmap? = null
             try {
                 check(OpenCvRuntime.ensureLoaded()) { "OpenCV could not be initialized on this device." }
-                if (pointBasedMode) pointEngine = PointBasedPlanarTracker()
+                if (pointBasedMode) pointEngine = PointBasedPlanarTracker(
+                    useColmapRecovery = mode == PlanarTrackingMode.OPENCV_COLMAP_SIFT
+                )
                 else engine = MultiFeaturePlanarTracker(variant = variant)
                 val firstBitmap = if (videoUri != null) {
                     decoder = withContext(Dispatchers.IO) {
