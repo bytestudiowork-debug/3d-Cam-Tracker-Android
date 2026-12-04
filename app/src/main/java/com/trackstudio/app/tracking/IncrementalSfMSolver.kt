@@ -880,22 +880,28 @@ internal class IncrementalSfMSolver(
                     )
                     val source = frameProvider(frameIndex)
                         ?: throw IllegalStateException("Unable to decode frame ${frameIndex + 1}.")
+                    val cachedFrame = cache[frameIndex]
                     val gray = withSourceReleaseOnFailure(source) { ownedSource ->
                         referenceFrameSize = TrackingFrameDimensions.validate(
                             referenceFrameSize, ownedSource.cols(), ownedSource.rows()
                         )
-                        toGray(ownedSource)
+                        if (cachedFrame == null) toGray(ownedSource) else Mat()
                     }
                     val keypointsMat = org.opencv.core.MatOfKeyPoint()
                     val descriptors = Mat()
                     try {
-                        val detectionMask = Mat()
-                        try {
-                            featureExtractor.detectAndCompute(gray, detectionMask, keypointsMat, descriptors)
-                        } finally {
-                            detectionMask.release()
+                        val currentKeypoints = if (cachedFrame != null) {
+                            cachedFrame.descriptors.copyTo(descriptors)
+                            cachedFrame.keypoints
+                        } else {
+                            val detectionMask = Mat()
+                            try {
+                                featureExtractor.detectAndCompute(gray, detectionMask, keypointsMat, descriptors)
+                            } finally {
+                                detectionMask.release()
+                            }
+                            keypointsMat.toArray()
                         }
-                        val currentKeypoints = keypointsMat.toArray()
                         val matches = if (!previousDescriptors.empty() && !descriptors.empty()) {
                             verifiedMatches(
                                 previousDescriptors, previousKeypoints,

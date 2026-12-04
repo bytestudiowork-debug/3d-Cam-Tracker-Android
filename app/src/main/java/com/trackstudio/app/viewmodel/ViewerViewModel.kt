@@ -1360,8 +1360,8 @@ class ViewerViewModel(
                     },
                     globalRotationsByFrame = rawResult.globalRotationsByFrame.mapKeys { it.key + trimStartFrame },
                     globalCovisibilityClusterIdByFrame = rawResult.globalCovisibilityClusterIdByFrame.mapKeys { it.key + trimStartFrame },
-                    globalCovisibilityInvalidatedPairWeights = rawResult.globalCovisibilityInvalidatedPairWeights.mapKeys { (first, second) ->
-                        (first + trimStartFrame) to (second + trimStartFrame)
+                    globalCovisibilityInvalidatedPairWeights = rawResult.globalCovisibilityInvalidatedPairWeights.mapKeys { (pair, _) ->
+                        (pair.first + trimStartFrame) to (pair.second + trimStartFrame)
                     }
                 )
                 // The overlay uses all verified 2D tracks, while featureTracks remains
