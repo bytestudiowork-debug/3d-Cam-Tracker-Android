@@ -265,7 +265,7 @@ fun ViewerCanvas(
                                 }
                             } finally { magnifierImagePosition = null }
                         }
-                    } else if (currentOnImageCoordinateTap != null && image != null) {
+                    } else if ((currentOnImageCoordinateTap != null || currentOnPlanarCoordinateTap != null) && image != null) {
                         // Keep the placement loupe active for the full press. The tap detector
                         // below remains responsible for committing exactly one new point.
                         fun updateLoupe(position: Offset) {
@@ -278,6 +278,50 @@ fun ViewerCanvas(
                                 val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!pointer.pressed) break
                                 updateLoupe(pointer.position)
+                            }
+                        } finally { magnifierImagePosition = null }
+                    }
+                }
+            }
+            .pointerInput(bitmap, containerSize, transform, trackingCoordinateWidth, trackingCoordinateHeight, currentPlanarManualPoints) {
+                if (currentOnPlanarPointMoved != null && currentPlanarManualPoints.isNotEmpty()) awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val image = currentBitmap ?: return@awaitEachGesture
+                    val movePoint = currentOnPlanarPointMoved ?: return@awaitEachGesture
+                    val imagePosition = screenToImageCoordinates(down.position, image, containerSize, transform)
+                        ?: return@awaitEachGesture
+                    val scaleX = if (trackingCoordinateWidth > 0) image.width.toFloat() / trackingCoordinateWidth else 1f
+                    val scaleY = if (trackingCoordinateHeight > 0) image.height.toFloat() / trackingCoordinateHeight else 1f
+                    val nearest = currentPlanarManualPoints.indices.minByOrNull { index ->
+                        val dx = currentPlanarManualPoints[index].x.toFloat() * scaleX - imagePosition.x
+                        val dy = currentPlanarManualPoints[index].y.toFloat() * scaleY - imagePosition.y
+                        dx * dx + dy * dy
+                    } ?: return@awaitEachGesture
+                    val point = currentPlanarManualPoints[nearest]
+                    val dx = point.x.toFloat() * scaleX - imagePosition.x
+                    val dy = point.y.toFloat() * scaleY - imagePosition.y
+                    val fitScale = min(containerSize.width.toFloat() / image.width, containerSize.height.toFloat() / image.height)
+                    val imageHitRadius = motionHitRadiusPx / (fitScale * transform.zoom).coerceAtLeast(0.001f)
+                    if (dx * dx + dy * dy > imageHitRadius * imageHitRadius) return@awaitEachGesture
+                    down.consume()
+                    val drag = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                    if (drag != null) {
+                        currentOnPlanarPointMoveStarted?.invoke()
+                        fun updatePoint(position: Offset) {
+                            val moved = screenToImageCoordinates(position, image, containerSize, transform) ?: return
+                            magnifierImagePosition = moved
+                            val x = if (trackingCoordinateWidth > 0) moved.x * trackingCoordinateWidth / image.width.toFloat() else moved.x
+                            val y = if (trackingCoordinateHeight > 0) moved.y * trackingCoordinateHeight / image.height.toFloat() else moved.y
+                            movePoint(nearest, x, y)
+                        }
+                        try {
+                            updatePoint(drag.position)
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!pointer.pressed) break
+                                updatePoint(pointer.position)
+                                pointer.consume()
                             }
                         } finally { magnifierImagePosition = null }
                     }
@@ -430,7 +474,7 @@ fun ViewerCanvas(
                 }
             }
 
-            if (trackingPoints.isNotEmpty() || anchorSegments.isNotEmpty() || motionObservations.isNotEmpty() || planarBoundary.isNotEmpty() || planarManualPoints.isNotEmpty()) {
+            if (trackingPoints.isNotEmpty() || anchorSegments.isNotEmpty() || motionObservations.isNotEmpty() || planarBoundary.isNotEmpty() || planarManualPoints.isNotEmpty() || (showAnchorPin && trackingMarkerStyle == "LOGO")) {
                 // Compact 3DEqualizer-inspired track reticle: fine arms, a
                 // clear center gap and a tiny center target. Keep dimensions in
                 // screen-independent dp so markers stay unobtrusive on phones.
@@ -480,10 +524,18 @@ fun ViewerCanvas(
                     }
                     planarManualPoints.forEach { point ->
                         val center = projectSurfacePoint(point)
-                        val radius = 3.2.dp.toPx()
-                        drawCircle(Color.Black.copy(alpha = 0.9f), radius + 1.dp.toPx(), center)
-                        drawCircle(Color(0xFF42E6A4), radius, center)
-                        drawCircle(Color.White, 1.dp.toPx(), center)
+                        val radius = 7.dp.toPx()
+                        // Match Motion Tracker's circular search reticle rather than
+                        // rendering plain seed dots.
+                        drawCircle(Color.Black.copy(alpha = 0.88f), radius + 1.1.dp.toPx(), center,
+                            style = Stroke(width = 1.2.dp.toPx()))
+                        drawCircle(Color(0xFF42E6A4), radius, center,
+                            style = Stroke(width = 1.15.dp.toPx()))
+                        drawLine(Color(0xFF42E6A4), Offset(center.x - radius * 0.42f, center.y),
+                            Offset(center.x + radius * 0.42f, center.y), 0.8.dp.toPx())
+                        drawLine(Color(0xFF42E6A4), Offset(center.x, center.y - radius * 0.42f),
+                            Offset(center.x, center.y + radius * 0.42f), 0.8.dp.toPx())
+                        drawCircle(Color.White, 1.25.dp.toPx(), center)
                     }
                     if (showAnchorAxes) anchorSegments.forEach { segment ->
                         val startPoint = Offset(
@@ -710,7 +762,7 @@ fun ViewerCanvas(
                                         planarBoundary.map { it.y.toFloat() }.average().toFloat())
                                 } else if (trackedMotion.isNotEmpty()) Offset(trackedMotion.first().x, trackedMotion.first().y)
                                 else if (trackingPoints.isNotEmpty()) Offset(trackingPoints.first().x.toFloat(), trackingPoints.first().y.toFloat())
-                                else null
+                                else Offset(image.width * 0.5f, image.height * 0.5f)
                             objectCenter?.let { centerPoint ->
                                 val center = Offset(
                                     imageLeft + centerPoint.x * coordinateScaleX * fitScale,

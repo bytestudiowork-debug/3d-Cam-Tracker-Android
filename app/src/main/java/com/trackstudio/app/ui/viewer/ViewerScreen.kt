@@ -192,7 +192,7 @@ fun ViewerScreen(
             viewerX.toDouble() * trackingWidth / bitmap.width,
             viewerY.toDouble() * trackingHeight / bitmap.height
         )
-        if (planarSelectionTool == "Manual Points") {
+        if (planarSelectionTool == "Circle Search") {
             // Polygon-free mode: the convex hull is derived from the selected points.
             if (point.x >= 0.0 && point.y >= 0.0 &&
                 point.x < trackingWidth && point.y < trackingHeight &&
@@ -230,23 +230,30 @@ fun ViewerScreen(
     }
     fun movePlanarSelectionPoint(index: Int, x: Float, y: Float) {
         if (planarDragHistoryGroup.isBlank()) {
-            planarDragHistoryGroup = "planar_boundary_drag_${java.util.UUID.randomUUID()}"
+            planarDragHistoryGroup = "planar_point_drag_${java.util.UUID.randomUUID()}"
         }
         val bitmap = state.currentBitmap ?: return
-        // If a tracked surface is being adjusted on a later frame, use the visible
-        // frame's boundary as the new reference instead of the old first-frame polygon.
-        val points = state.planarBoundariesByFrame[state.playback.currentFrame] ?: state.planarDraftPoints
-        if (index !in points.indices) return
         val trackingWidth = if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1) else bitmap.width
         val trackingHeight = if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1) else bitmap.height
-        val updated = points.toMutableList()
-        updated[index] = PlanarPoint(
+        val updatedPoint = PlanarPoint(
             x.toDouble().coerceIn(0.0, (trackingWidth - 1).toDouble()),
             y.toDouble().coerceIn(0.0, (trackingHeight - 1).toDouble())
         )
-        viewModel.setPlanarDraftPoints(updated, planarDragHistoryGroup)
-        planarSurface = runCatching { PlanarSurface(updated) }.getOrNull()
-        viewModel.clearPlanarSurface()
+        if (planarSelectionTool == "Circle Search") {
+            val points = state.planarBoundariesByFrame[state.playback.currentFrame] ?: state.planarManualPoints
+            if (index !in points.indices) return
+            viewModel.setPlanarManualPoints(points.toMutableList().also { it[index] = updatedPoint }, planarDragHistoryGroup)
+        } else {
+            // If a tracked surface is being adjusted on a later frame, use the visible
+            // frame's boundary as the new reference instead of the old first-frame polygon.
+            val points = state.planarBoundariesByFrame[state.playback.currentFrame] ?: state.planarDraftPoints
+            if (index !in points.indices) return
+            val updated = points.toMutableList()
+            updated[index] = updatedPoint
+            viewModel.setPlanarDraftPoints(updated, planarDragHistoryGroup)
+            planarSurface = runCatching { PlanarSurface(updated) }.getOrNull()
+            viewModel.clearPlanarSurface()
+        }
     }
     fun selectPlanarSelectionTool(tool: String) {
         if (tool == planarSelectionTool) return
@@ -367,9 +374,9 @@ fun ViewerScreen(
                                 { planarDragHistoryGroup = "planar_boundary_drag_${java.util.UUID.randomUUID()}" }
                             } else null,
                             onPlanarPointMoved = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking) { index, x, y -> movePlanarSelectionPoint(index, x, y) } else null,
-                            planarBoundary = if (selectedTrackingMode == "Planar Tracker" && planarSelectionTool != "Manual Points") state.planarBoundariesByFrame[state.playback.currentFrame] ?: planarSurface?.boundary ?: state.planarDraftPoints else emptyList(),
+                            planarBoundary = if (selectedTrackingMode == "Planar Tracker" && planarSelectionTool != "Circle Search") state.planarBoundariesByFrame[state.playback.currentFrame] ?: planarSurface?.boundary ?: state.planarDraftPoints else emptyList(),
                             planarManualPoints = if (selectedTrackingMode == "Planar Tracker") {
-                                if (planarSelectionTool == "Manual Points") state.planarBoundariesByFrame[state.playback.currentFrame] ?: state.planarManualPoints else state.planarManualPoints
+                                if (planarSelectionTool == "Circle Search") state.planarBoundariesByFrame[state.playback.currentFrame] ?: state.planarManualPoints else state.planarManualPoints
                             } else emptyList(),
                             allowPointEditing = selectedTrackingMode == "Motion Tracking" && !(state.isMotionTracking || state.isAutoTracking || state.isPlanarTracking),
                             // Video observations are measured in the smaller tracking
@@ -448,7 +455,7 @@ fun ViewerScreen(
                                     endFrameInclusive = motionTrackEndFrame
                                 )
                                 "3D Cam Track" -> viewModel.startAutoTrack()
-                                "Planar Tracker" -> if (planarSelectionTool == "Manual Points") viewModel.startPlanarAutoTrack(null, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV, state.planarManualPoints) else planarSurface?.let { surface -> viewModel.startPlanarAutoTrack(surface, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV) }
+                                "Planar Tracker" -> if (planarSelectionTool == "Circle Search") viewModel.startPlanarAutoTrack(null, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV, state.planarManualPoints) else planarSurface?.let { surface -> viewModel.startPlanarAutoTrack(surface, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV) }
                             } },
                             selectedTrackingMode = selectedTrackingMode,
                             onTrackingModeSelected = { selectedTrackingMode = it },
@@ -463,7 +470,7 @@ fun ViewerScreen(
                             onPlanarSelectionToolChanged = ::selectPlanarSelectionTool,
                             planarFeatureMode = planarFeatureMode,
                             onPlanarFeatureModeChanged = { planarFeatureMode = it },
-                            planarPointCount = if (planarSelectionTool == "Manual Points") state.planarManualPoints.size else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
+                            planarPointCount = if (planarSelectionTool == "Circle Search") state.planarManualPoints.size else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
                             onPlanarFinishPolygon = ::finishPlanarPolygon,
                             onPlanarClearSurface = ::clearPlanarSelection,
                             onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack(); viewModel.cancelPlanarAutoTrack() },
@@ -511,7 +518,7 @@ fun ViewerScreen(
                                 endFrameInclusive = motionTrackEndFrame
                             )
                             "3D Cam Track" -> viewModel.startAutoTrack()
-                            "Planar Tracker" -> if (planarSelectionTool == "Manual Points") viewModel.startPlanarAutoTrack(null, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV, state.planarManualPoints) else planarSurface?.let { surface -> viewModel.startPlanarAutoTrack(surface, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV) }
+                            "Planar Tracker" -> if (planarSelectionTool == "Circle Search") viewModel.startPlanarAutoTrack(null, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV, state.planarManualPoints) else planarSurface?.let { surface -> viewModel.startPlanarAutoTrack(surface, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV) }
                         } },
                         selectedTrackingMode = selectedTrackingMode,
                         onTrackingModeSelected = { selectedTrackingMode = it },
@@ -526,7 +533,7 @@ fun ViewerScreen(
                         onPlanarSelectionToolChanged = ::selectPlanarSelectionTool,
                         planarFeatureMode = planarFeatureMode,
                         onPlanarFeatureModeChanged = { planarFeatureMode = it },
-                        planarPointCount = if (planarSelectionTool == "Manual Points") state.planarManualPoints.size else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
+                        planarPointCount = if (planarSelectionTool == "Circle Search") state.planarManualPoints.size else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
                         onPlanarFinishPolygon = ::finishPlanarPolygon,
                         onPlanarClearSurface = ::clearPlanarSelection,
                         onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack(); viewModel.cancelPlanarAutoTrack() },
@@ -586,7 +593,10 @@ fun ViewerScreen(
                 showAnchor = showAnchorOverlay,
                 showAnchorPin = showAnchorPin,
                 trackingMarkerStyle = trackingMarkerStyle,
-                onTrackingMarkerStyleChanged = { trackingMarkerStyle = it },
+                onTrackingMarkerStyleChanged = {
+                    trackingMarkerStyle = it
+                    if (it == "LOGO") showAnchorPin = true
+                },
                 colmapRecoveryEnabled = colmapRecoveryEnabled,
                 motionSearchMode = state.motionPoints.firstOrNull { it.id == selectedMotionPointId }?.searchMode ?: motionSearchMode,
                 onMotionSearchModeChanged = { mode ->
@@ -606,7 +616,7 @@ fun ViewerScreen(
                 onPlanarSelectionToolChanged = ::selectPlanarSelectionTool,
                 planarFeatureMode = planarFeatureMode,
                 onPlanarFeatureModeChanged = { planarFeatureMode = it },
-                planarPointCount = planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
+                planarPointCount = if (planarSelectionTool == "Circle Search") state.planarManualPoints.size else (planarSurface?.boundary?.size ?: state.planarDraftPoints.size),
                 planarManualPointCount = state.planarManualPoints.size,
                 onPlanarFinishPolygon = ::finishPlanarPolygon,
                 onPlanarClearSurface = ::clearPlanarSelection,
