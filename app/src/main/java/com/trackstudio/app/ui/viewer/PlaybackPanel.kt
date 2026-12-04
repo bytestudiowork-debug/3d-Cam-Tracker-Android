@@ -406,7 +406,7 @@ private fun TimelineStrip(
                     } else {
                         detectHorizontalDragGestures { change, _ ->
                             change.consume()
-                            if (size.width > 0) onSeek((change.position.x / size.width * lastFrame).roundToInt().coerceIn(0, lastFrame))
+                            if (size.width > 0) onSeek((visibleStart + change.position.x / size.width * visibleSpan).roundToInt().coerceIn(visibleStart, visibleEnd))
                         }
                     }
                 }

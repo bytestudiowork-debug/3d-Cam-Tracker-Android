@@ -1085,7 +1085,8 @@ class ViewerViewModel(
         }
         val startFrame = initial.playback.currentFrame
         val totalFrames = initial.playback.frameCount
-        if (startFrame >= totalFrames - 1) {
+        val trimEndFrame = initial.playback.trimEndFrame.takeIf { it >= 0 } ?: (totalFrames - 1)
+        if (startFrame >= trimEndFrame) {
             _uiState.update { it.copy(planarTrackingError = "Move to a frame before the end of the footage, then start Planar Tracking.") }
             return
         }
