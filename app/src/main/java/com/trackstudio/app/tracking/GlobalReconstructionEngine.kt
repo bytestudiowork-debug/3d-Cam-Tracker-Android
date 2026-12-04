@@ -131,8 +131,11 @@ class GlobalReconstructionEngine(
         // sufficiently rich feature set for geometric verification.
         val heapMb = Runtime.getRuntime().maxMemory() / (1024L * 1024L)
         val featureBudget = when {
-            frameCount >= 500 -> if (heapMb <= 256L) 800 else 1000
-            frameCount >= 250 -> if (heapMb <= 256L) 950 else 1200
+            // Keep long mobile solves responsive and bound descriptor memory. The
+            // wider pair graph still supplies geometric redundancy across the clip.
+            frameCount >= 500 -> if (heapMb <= 256L) 600 else 800
+            frameCount >= 250 -> if (heapMb <= 256L) 700 else 900
+            frameCount >= 120 -> if (heapMb <= 256L) 900 else 1100
             else -> maxFeatures.coerceIn(500, 4000)
         }
         val featureExtractor = AndroidSiftFeatureExtractor(featureBudget)
@@ -215,7 +218,9 @@ class GlobalReconstructionEngine(
             // Long clips need both a connected temporal backbone and wider
             // baselines. The default 420-pair cap must not collapse a 588-frame
             // sequence into adjacent-only comparisons.
-            val candidatePairs = buildPairSchedule(frameCount, maxOf(maximumPairCount, frameCount * 2))
+            // A 1.5x temporal graph is enough to retain adjacent connectivity
+            // plus wider baselines, while avoiding the quadratic growth in pair work.
+            val candidatePairs = buildPairSchedule(frameCount, maxOf(maximumPairCount, frameCount + frameCount / 2))
             val completedFundamentals = AtomicInteger(0)
             val progressMutex = Mutex()
             val workerCount = minOf(Runtime.getRuntime().availableProcessors().coerceAtLeast(1), 4, candidatePairs.size.coerceAtLeast(1))
