@@ -130,6 +130,11 @@ fun ViewerScreen(
     var fullscreen by remember { mutableStateOf(false) }
     var panelOpen by remember { mutableStateOf(true) }
     var showTrackPointsOverlay by remember { mutableStateOf(false) }
+    // Camera solve results should be visible immediately after a successful solve,
+    // including when reopening a project with a saved camera reconstruction.
+    LaunchedEffect(state.cameraSolveAvailable) {
+        showTrackPointsOverlay = state.cameraSolveAvailable
+    }
     var markerColorArgb by remember { mutableIntStateOf(0xFF00E5FF.toInt()) }
     var markerSizeDp by remember { mutableFloatStateOf(3f) }
     var markerOutline by remember { mutableStateOf(false) }
@@ -148,21 +153,8 @@ fun ViewerScreen(
     var activeToolPopup by remember { mutableStateOf<String?>(null) }
     var showReconstructionViewport by remember { mutableStateOf(false) }
     var selectedTrackingMode by remember { mutableStateOf("3D Cam Track") }
-    // Restore the last-used editor mode only when the completed mode changes.
-    // Progress updates from another tracker must never steal the user's selection.
-    LaunchedEffect(state.lastCompletedTrackingMode) {
-        when (state.lastCompletedTrackingMode) {
-            "Planar Tracker" -> {
-                selectedTrackingMode = "Planar Tracker"
-                trackingMarkerStyle = "LOGO"
-                showAnchorPin = true
-            }
-            "Motion Tracking" -> {
-                selectedTrackingMode = "Motion Tracking"
-                showAnchorPin = true
-            }
-        }
-    }
+    // The selected tool is user-owned state. A previously completed tracker restored
+    // from disk must never override the tool the user opens in this session.
     var motionSearchMode by remember { mutableStateOf(com.trackstudio.app.motion.model.MotionSearchMode.POINT) }
     var motionSearchRadiusPx by remember { mutableFloatStateOf(36f) }
     var selectedMotionPointId by remember { mutableStateOf<String?>(null) }

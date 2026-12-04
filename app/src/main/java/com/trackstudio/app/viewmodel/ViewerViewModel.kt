@@ -722,7 +722,8 @@ class ViewerViewModel(
     }
 
     fun setReconstructionMode(mode: ReconstructionMode) {
-        if (_uiState.value.isAutoTracking) return
+        val state = _uiState.value
+        if (state.isAutoTracking || state.isMotionTracking || state.isPlanarTracking) return
         anchorProjectionContext = null
         reconstructionEngine = when (mode) {
             ReconstructionMode.CUSTOM -> customEngine
@@ -866,7 +867,12 @@ class ViewerViewModel(
         endFrameInclusive: Int = Int.MAX_VALUE
     ) {
         val initial = _uiState.value
-        if (initial.isMotionTracking) return
+        if (initial.isMotionTracking || initial.isPlanarTracking || initial.isAutoTracking) {
+            _uiState.update {
+                it.copy(motionTrackingError = "Another tracker is already running. Finish or cancel it before starting Motion Tracking.")
+            }
+            return
+        }
         if (initial.motionPoints.isEmpty()) {
             _uiState.update { it.copy(motionTrackingError = "Select at least one point in the viewer before starting Motion Tracking.") }
             return
@@ -1069,7 +1075,12 @@ class ViewerViewModel(
         manualPoints: List<PlanarPoint> = emptyList()
     ) {
         val initial = _uiState.value
-        if (initial.isPlanarTracking || initial.isMotionTracking || initial.isAutoTracking) return
+        if (initial.isPlanarTracking || initial.isMotionTracking || initial.isAutoTracking) {
+            _uiState.update {
+                it.copy(planarTrackingError = "Another tracker is already running. Finish or cancel it before starting Planar Tracking.")
+            }
+            return
+        }
         val startFrame = initial.playback.currentFrame
         val totalFrames = initial.playback.frameCount
         if (startFrame >= totalFrames - 1) {
@@ -1200,7 +1211,13 @@ class ViewerViewModel(
     }
 
     fun startAutoTrack() {
-        if (_uiState.value.isAutoTracking) return
+        val initial = _uiState.value
+        if (initial.isAutoTracking || initial.isMotionTracking || initial.isPlanarTracking) {
+            _uiState.update {
+                it.copy(trackingError = "Another tracker is already running. Finish or cancel it before starting Camera Tracker.")
+            }
+            return
+        }
         trackingResumeSignal = CompletableDeferred(Unit)
         anchorProjectionContext = null
         val useOriginals = _uiState.value.reconstructionMode == ReconstructionMode.GLOBAL
