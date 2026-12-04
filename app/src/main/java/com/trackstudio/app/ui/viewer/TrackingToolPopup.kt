@@ -78,6 +78,10 @@ internal fun TrackingToolPopup(
     defaultAnchorZ: Double,
     anchorAxisLength: Double,
     anchorLineWidthDp: Float,
+    logoRotationX: Float,
+    logoRotationY: Float,
+    logoRotationZ: Float,
+    onLogoRotationChanged: (Float, Float, Float) -> Unit,
     onAnchorChanged: (Boolean) -> Unit,
     onAnchorPinChanged: (Boolean) -> Unit,
     onColmapRecoveryChanged: (Boolean) -> Unit,
@@ -382,6 +386,18 @@ internal fun TrackingToolPopup(
 
                     
                         onDraggingChanged = onPopupTransparencyChanged)
+                    Text("Logo rotation X · ${logoRotationX.toInt()}°", color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider(label = "Logo rotation X", value = logoRotationX.coerceIn(-180f, 180f),
+                        onValueChange = { onLogoRotationChanged(it, logoRotationY, logoRotationZ) },
+                        valueRange = -180f..180f, onDraggingChanged = onPopupTransparencyChanged)
+                    Text("Logo rotation Y · ${logoRotationY.toInt()}°", color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider(label = "Logo rotation Y", value = logoRotationY.coerceIn(-180f, 180f),
+                        onValueChange = { onLogoRotationChanged(logoRotationX, it, logoRotationZ) },
+                        valueRange = -180f..180f, onDraggingChanged = onPopupTransparencyChanged)
+                    Text("Logo rotation Z · ${logoRotationZ.toInt()}°", color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider(label = "Logo rotation Z", value = logoRotationZ.coerceIn(-180f, 180f),
+                        onValueChange = { onLogoRotationChanged(logoRotationX, logoRotationY, it) },
+                        valueRange = -180f..180f, onDraggingChanged = onPopupTransparencyChanged)
                     Text("Axis thickness · ${String.format(java.util.Locale.US, "%.1f", anchorLineWidthDp)} dp",
                         color = TextPrimary, fontSize = 12.sp)
                     PopupSlider(

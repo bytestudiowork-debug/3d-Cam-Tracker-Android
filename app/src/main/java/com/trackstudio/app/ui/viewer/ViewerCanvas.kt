@@ -81,6 +81,9 @@ fun ViewerCanvas(
     anchorSegments: List<TrackingAnchorSegment> = emptyList(),
     showAnchorPin: Boolean = false,
     trackingMarkerStyle: String = "PIN",
+    logoRotationX: Float = 0f,
+    logoRotationY: Float = 0f,
+    logoRotationZ: Float = 0f,
     motionObservations: List<MotionTrackObservation> = emptyList(),
     motionPoints: List<MotionPoint> = emptyList(),
     selectedMotionPointId: String? = null,
@@ -617,8 +620,6 @@ fun ViewerCanvas(
                         }
 
                         fun drawTrackingLogo(center: Offset, color: Color) {
-                            // The app launcher mark is a teal crosshair inside a ring.
-                            // Reuse that mark as a compact, recognizable tracking badge.
                             val radius = 5.2.dp.toPx() * pinScale
                             val stroke = 1.05.dp.toPx()
                             drawCircle(color, radius, center, style = Stroke(width = stroke))
@@ -629,6 +630,69 @@ fun ViewerCanvas(
                             drawLine(color, Offset(center.x, center.y - arm), Offset(center.x, center.y - gap), strokeWidth = stroke)
                             drawLine(color, Offset(center.x, center.y + gap), Offset(center.x, center.y + arm), strokeWidth = stroke)
                         }
+                        fun drawExtrudedTrackingLogo(color: Color): Boolean {
+                            val xAxis = anchorSegments.firstOrNull { it.colorArgb == 0xFFFF5252L } ?: return false
+                            val yAxis = anchorSegments.firstOrNull { it.colorArgb == 0xFF69F0AEL } ?: return false
+                            val zAxis = anchorSegments.firstOrNull { it.colorArgb == 0xFF448AFFL } ?: return false
+                            val origin = Offset(xAxis.startX, xAxis.startY)
+                            fun unit(dx: Float, dy: Float): Offset {
+                                val length = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(0.001f)
+                                return Offset(dx / length, dy / length)
+                            }
+                            val ux = unit(xAxis.endX - origin.x, xAxis.endY - origin.y)
+                            val uy = unit(yAxis.endX - origin.x, yAxis.endY - origin.y)
+                            val uz = unit(zAxis.endX - origin.x, zAxis.endY - origin.y)
+                            val radius = 8.2.dp.toPx() * pinScale
+                            val depth = 0.34f
+                            val stroke = 1.35.dp.toPx() * pinScale
+                            fun project(x: Float, y: Float, z: Float): Offset {
+                                val xr = Math.toRadians(logoRotationX.toDouble())
+                                val yr = Math.toRadians(logoRotationY.toDouble())
+                                val zr = Math.toRadians(logoRotationZ.toDouble())
+                                val y1 = y * kotlin.math.cos(xr).toFloat() - z * kotlin.math.sin(xr).toFloat()
+                                val z1 = y * kotlin.math.sin(xr).toFloat() + z * kotlin.math.cos(xr).toFloat()
+                                val x2 = x * kotlin.math.cos(yr).toFloat() + z1 * kotlin.math.sin(yr).toFloat()
+                                val z2 = -x * kotlin.math.sin(yr).toFloat() + z1 * kotlin.math.cos(yr).toFloat()
+                                val x3 = x2 * kotlin.math.cos(zr).toFloat() - y1 * kotlin.math.sin(zr).toFloat()
+                                val y3 = x2 * kotlin.math.sin(zr).toFloat() + y1 * kotlin.math.cos(zr).toFloat()
+                                val px = ux.x * x3 + uy.x * y3 + uz.x * z2 * depth
+                                val py = ux.y * x3 + uy.y * y3 + uz.y * z2 * depth
+                                return Offset(origin.x + px * radius, origin.y + py * radius)
+                            }
+                            fun ringPath(r: Float, z: Float): Path = Path().apply {
+                                for (i in 0..40) {
+                                    val angle = (i % 40) * (Math.PI * 2.0 / 40.0)
+                                    val point = project(kotlin.math.cos(angle).toFloat() * r,
+                                        kotlin.math.sin(angle).toFloat() * r, z)
+                                    if (i == 0) moveTo(point.x, point.y) else lineTo(point.x, point.y)
+                                }
+                                close()
+                            }
+                            val frontZ = 0.18f
+                            val backZ = -0.18f
+                            val sideColor = color.copy(alpha = color.alpha * 0.42f)
+                            listOf(1f, 0.70f).forEach { ringRadius ->
+                                val front = (0 until 40).map { i ->
+                                    val a = i * (Math.PI * 2.0 / 40.0)
+                                    project(kotlin.math.cos(a).toFloat() * ringRadius, kotlin.math.sin(a).toFloat() * ringRadius, frontZ)
+                                }
+                                val back = (0 until 40).map { i ->
+                                    val a = i * (Math.PI * 2.0 / 40.0)
+                                    project(kotlin.math.cos(a).toFloat() * ringRadius, kotlin.math.sin(a).toFloat() * ringRadius, backZ)
+                                }
+                                for (i in 0 until 40 step 2) drawLine(sideColor, front[i], back[i], strokeWidth = stroke * 0.75f)
+                                drawPath(ringPath(ringRadius, backZ), sideColor, style = Stroke(width = stroke * 0.8f))
+                                drawPath(ringPath(ringRadius, frontZ), color, style = Stroke(width = stroke))
+                            }
+                            val arm = 1.42f
+                            val gap = 0.30f
+                            drawLine(color, project(-arm, 0f, frontZ), project(-gap, 0f, frontZ), strokeWidth = stroke)
+                            drawLine(color, project(gap, 0f, frontZ), project(arm, 0f, frontZ), strokeWidth = stroke)
+                            drawLine(color, project(0f, -arm, frontZ), project(0f, -gap, frontZ), strokeWidth = stroke)
+                            drawLine(color, project(0f, gap, frontZ), project(0f, arm, frontZ), strokeWidth = stroke)
+                            drawCircle(color, radius = stroke * 1.25f, center = project(0f, 0f, frontZ))
+                            return true
+                        }
                         fun drawTrackingMarker(tip: Offset, angleDegrees: Float, color: Color) {
                             if (trackingMarkerStyle == "LOGO") drawTrackingLogo(tip, color)
                             else drawTrackingPin(tip, angleDegrees, color)
@@ -636,18 +700,18 @@ fun ViewerCanvas(
 
                         val trackedMotion = motionObservations.filter { it.status == MotionTrackStatus.TRACKED }
                         if (trackingMarkerStyle == "LOGO") {
-                            val objectCenter = if (planarBoundary.isNotEmpty()) {
-                                Offset(planarBoundary.map { it.x.toFloat() }.average().toFloat(),
-                                    planarBoundary.map { it.y.toFloat() }.average().toFloat())
-                            } else if (trackedMotion.isNotEmpty()) Offset(trackedMotion.first().x, trackedMotion.first().y)
-                            else if (trackingPoints.isNotEmpty()) Offset(trackingPoints.first().x.toFloat(), trackingPoints.first().y.toFloat())
-                            else anchorSegments.firstOrNull()?.let { Offset(it.startX, it.startY) }
+                            val objectCenter = anchorSegments.firstOrNull()?.let { Offset(it.startX, it.startY) }
+                                ?: if (planarBoundary.isNotEmpty()) {
+                                    Offset(planarBoundary.map { it.x.toFloat() }.average().toFloat(),
+                                        planarBoundary.map { it.y.toFloat() }.average().toFloat())
+                                } else if (trackedMotion.isNotEmpty()) Offset(trackedMotion.first().x, trackedMotion.first().y)
+                                else if (trackingPoints.isNotEmpty()) Offset(trackingPoints.first().x.toFloat(), trackingPoints.first().y.toFloat())
                             objectCenter?.let { point ->
                                 val center = Offset(
                                     imageLeft + point.x * coordinateScaleX * fitScale,
                                     imageTop + point.y * coordinateScaleY * fitScale
                                 )
-                                drawTrackingLogo(center, visibleMarkerColor)
+                                if (!drawExtrudedTrackingLogo(visibleMarkerColor)) drawTrackingLogo(center, visibleMarkerColor)
                             }
                         } else {
                             trackedMotion.forEach { o ->

@@ -144,6 +144,9 @@ fun ViewerScreen(
     var showAnchorOverlay by remember { mutableStateOf(false) }
     var showAnchorPin by remember { mutableStateOf(false) }
     var trackingMarkerStyle by remember { mutableStateOf("PIN") }
+    var logoRotationX by remember { mutableFloatStateOf(0f) }
+    var logoRotationY by remember { mutableFloatStateOf(0f) }
+    var logoRotationZ by remember { mutableFloatStateOf(0f) }
     var colmapRecoveryEnabled by remember { mutableStateOf(false) }
     var motionTrackEndFrame by remember { mutableIntStateOf(0) }
     LaunchedEffect(state.playback.frameCount) {
@@ -325,7 +328,7 @@ fun ViewerScreen(
                         ViewerPanel(
                             bitmap = state.currentBitmap,
                             trackingPoints = if (selectedTrackingMode == "3D Cam Track" && showTrackPointsOverlay) state.trackingPointsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
-                            anchorSegments = if (selectedTrackingMode == "3D Cam Track" && showAnchorOverlay) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
+                            anchorSegments = if (selectedTrackingMode == "3D Cam Track" && (showAnchorOverlay || (showAnchorPin && trackingMarkerStyle == "LOGO"))) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             showAnchorPin = showAnchorPin && if (trackingMarkerStyle == "LOGO") {
                                 !state.isMotionTracking && !state.isPlanarTracking && !state.isAutoTracking &&
                                     ((selectedTrackingMode == "Planar Tracker" && state.planarTrackingProgress >= 1f) ||
@@ -334,6 +337,9 @@ fun ViewerScreen(
                                 !state.isMotionTracking && !state.isPlanarTracking && !state.isAutoTracking
                             },
                             trackingMarkerStyle = trackingMarkerStyle,
+                            logoRotationX = logoRotationX,
+                            logoRotationY = logoRotationY,
+                            logoRotationZ = logoRotationZ,
                             motionObservations = if (selectedTrackingMode == "Motion Tracking") currentMotionObservations else emptyList(),
                             motionPoints = state.motionPoints,
                             motionPinAngles = motionPinAngles,
@@ -610,6 +616,10 @@ fun ViewerScreen(
                 defaultAnchorZ = state.defaultAnchorZ,
                 anchorAxisLength = state.anchorAxisLength,
                 anchorLineWidthDp = anchorLineWidthDp,
+                logoRotationX = logoRotationX,
+                logoRotationY = logoRotationY,
+                logoRotationZ = logoRotationZ,
+                onLogoRotationChanged = { x, y, z -> logoRotationX = x; logoRotationY = y; logoRotationZ = z },
                 onAnchorChanged = { showAnchorOverlay = it },
                 onAnchorPinChanged = { showAnchorPin = it },
                 onColmapRecoveryChanged = { colmapRecoveryEnabled = it },
@@ -644,6 +654,9 @@ private fun ViewerPanel(
     anchorSegments: List<TrackingAnchorSegment>,
     showAnchorPin: Boolean,
     trackingMarkerStyle: String,
+    logoRotationX: Float,
+    logoRotationY: Float,
+    logoRotationZ: Float,
     motionObservations: List<com.trackstudio.app.motion.model.MotionTrackObservation>,
     motionPoints: List<com.trackstudio.app.motion.model.MotionPoint>,
     motionPinAngles: Map<String, Float>,
@@ -703,6 +716,9 @@ private fun ViewerPanel(
             anchorSegments = anchorSegments,
             showAnchorPin = showAnchorPin,
             trackingMarkerStyle = trackingMarkerStyle,
+            logoRotationX = logoRotationX,
+            logoRotationY = logoRotationY,
+            logoRotationZ = logoRotationZ,
             motionObservations = motionObservations,
             motionPoints = motionPoints,
             motionPinAngles = motionPinAngles,
