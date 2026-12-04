@@ -1334,10 +1334,10 @@ class ViewerViewModel(
                         _uiState.update { it.copy(trackingProgress = progress) }
                     }
                 )
-                // Display every persistent, geometrically verified 2D feature track.
-                // Requiring a successfully triangulated 3D landmark hid all points on
-                // clips where the sparse map was valid but conservative.
-                val pointsByFrame = result.featureTracks.asSequence()
+                // The overlay uses all verified 2D tracks, while featureTracks remains
+                // the landmark-backed reconstruction map used by solver invariants.
+                val overlayTracks = result.overlayFeatureTracks.ifEmpty { result.featureTracks }
+                val pointsByFrame = overlayTracks.asSequence()
                     .filter { it.observations.size >= 2 }
                     .flatMap { it.observations.asSequence() }
                     .filter { observation ->

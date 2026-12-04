@@ -1859,11 +1859,12 @@ internal class IncrementalSfMSolver(
                 totalInliers = totalInliers,
                 inlierRatio = (totalInliers.toDouble() / allCorrespondences).coerceIn(0.0, 1.0),
                 isCameraMotionEstimated = registeredFrames >= 2,
-                // Keep all geometrically verified 2D tracks for the footage overlay.
-                // A feature can be useful to inspect even when its track did not produce
-                // a stable 3D landmark (for example, low-parallax or near-planar footage).
-                featureTracks = currentFeatureTracks(),
+                // Keep the map tracks landmark-backed so reconstruction invariants remain intact.
+                featureTracks = currentMapTracks(),
                 landmarks = finalLandmarks,
+                // Preserve every verified 2D track separately for the footage overlay. A track
+                // can be useful to inspect even when low parallax prevents triangulation.
+                overlayFeatureTracks = currentFeatureTracks(),
                 triangulationStats = finalStats,
                 initialPairFrames = selected.firstFrame to selected.secondFrame,
                 registeredCameraCount = registeredFrames,

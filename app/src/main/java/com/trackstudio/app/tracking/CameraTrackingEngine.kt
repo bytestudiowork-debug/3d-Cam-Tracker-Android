@@ -171,7 +171,9 @@ data class CameraTrackingResult(
     val globalCovisibilityEligiblePairCount: Int = 0,
     /** Frame-pair visibility edges invalidated by final weak-connectivity pruning. */
     val globalCovisibilityInvalidatedPairWeights: Map<Pair<Int, Int>, Long> = emptyMap(),
-    val globalCovisibilityBridgeIterations: Int = 0
+    val globalCovisibilityBridgeIterations: Int = 0,
+    /** All verified 2D tracks for viewport overlays; kept separate from landmark-backed map tracks. */
+    val overlayFeatureTracks: List<CameraFeatureTrack> = emptyList()
 ) {
     val effectiveCameraIntrinsics: CameraIntrinsics?
         get() = refinedCameraIntrinsics ?: observationCameraIntrinsics ?: inputCameraCalibration?.let { calibration ->
