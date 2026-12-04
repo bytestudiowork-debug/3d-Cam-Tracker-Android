@@ -704,16 +704,16 @@ fun ViewerCanvas(
 
                         val trackedMotion = motionObservations.filter { it.status == MotionTrackStatus.TRACKED }
                         if (trackingMarkerStyle == "LOGO") {
-                            val objectCenter = anchorSegments.firstOrNull()?.let { Offset(it.startX, it.startY) }
+                            val objectCenter: Offset? = anchorSegments.firstOrNull()?.let { Offset(it.startX, it.startY) }
                                 ?: if (planarBoundary.isNotEmpty()) {
                                     Offset(planarBoundary.map { it.x.toFloat() }.average().toFloat(),
                                         planarBoundary.map { it.y.toFloat() }.average().toFloat())
                                 } else if (trackedMotion.isNotEmpty()) Offset(trackedMotion.first().x, trackedMotion.first().y)
                                 else if (trackingPoints.isNotEmpty()) Offset(trackingPoints.first().x.toFloat(), trackingPoints.first().y.toFloat())
-                            objectCenter?.let { point ->
+                            objectCenter?.let { centerPoint ->
                                 val center = Offset(
-                                    imageLeft + point.x * coordinateScaleX * fitScale,
-                                    imageTop + point.y * coordinateScaleY * fitScale
+                                    imageLeft + centerPoint.x * coordinateScaleX * fitScale,
+                                    imageTop + centerPoint.y * coordinateScaleY * fitScale
                                 )
                                 if (!drawExtrudedTrackingLogo(center, visibleMarkerColor)) drawTrackingLogo(center, visibleMarkerColor)
                             }
