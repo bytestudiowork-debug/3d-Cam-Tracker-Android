@@ -1233,8 +1233,12 @@ class ViewerViewModel(
             _uiState.update { it.copy(trackingError = "Original source frames are unavailable for Global reconstruction. Reopen or relink the project footage.") }
             return
         }
-        val totalFrames = if (videoUri != null) sourceVideoFrameCount
+        val sourceFrameCount = if (videoUri != null) sourceVideoFrameCount
             else if (useOriginals) trackingFrameUris.size else frameUris.size
+        val trimStartFrame = initial.playback.trimStartFrame.coerceIn(0, (sourceFrameCount - 1).coerceAtLeast(0))
+        val trimEndFrame = (initial.playback.trimEndFrame.takeIf { it >= 0 } ?: (sourceFrameCount - 1))
+            .coerceIn(trimStartFrame, (sourceFrameCount - 1).coerceAtLeast(trimStartFrame))
+        val totalFrames = trimEndFrame - trimStartFrame + 1
         if (totalFrames < 3) {
             _uiState.update { it.copy(trackingError = "Auto Track needs at least three frames.") }
             return
@@ -1287,17 +1291,22 @@ class ViewerViewModel(
                         SequentialVideoFrameDecoder(appContext, videoUri, sourceVideoRotation, sourceVideoTrackingScale)
                     }
                     firstTrackingFrame = withContext(Dispatchers.IO) {
-                        sequentialDecoder!!.nextFrame()
-                            ?: error("Unable to decode the first video frame for tracking.")
+                        var selected: Bitmap? = null
+                        repeat(trimStartFrame + 1) {
+                            selected?.recycle()
+                            selected = sequentialDecoder!!.nextFrame()
+                                ?: error("Video ended before the selected trimmed frame.")
+                        }
+                        selected ?: error("Unable to decode the first trimmed video frame for tracking.")
                     }
                     firstTrackingFrame!!.width to firstTrackingFrame!!.height
                 } else {
                     withContext(Dispatchers.IO) {
-                        val bitmap = decodeSampled(uris.first(), decodeLimit, Bitmap.Config.ARGB_8888)
+                        val bitmap = decodeSampled(uris[trimStartFrame], decodeLimit, Bitmap.Config.ARGB_8888)
                         try { bitmap.width to bitmap.height } finally { bitmap.recycle() }
                     }
                 }
-                if (videoUri != null && uris.isNotEmpty() && uris.size != totalFrames) {
+                if (videoUri != null && uris.isNotEmpty() && uris.size != sourceFrameCount) {
                     error("The tracking proxy sequence is incomplete; no frames were skipped.")
                 }
                 val width = dimensions.first
@@ -1308,7 +1317,7 @@ class ViewerViewModel(
                 val cameraMatrix = Mat.eye(3, 3, CvType.CV_64F)
                 intrinsics = cameraMatrix
                 cameraMatrix.put(0, 0, focal, 0.0, (width - 1) * 0.5, 0.0, focal, (height - 1) * 0.5, 0.0, 0.0, 1.0)
-                val result = reconstructionEngine.solve(
+                val rawResult = reconstructionEngine.solve(
                     frameCount = totalFrames,
                     cameraMatrix = cameraMatrix,
                     frameProvider = { index ->
@@ -1322,7 +1331,7 @@ class ViewerViewModel(
                                         ?: error("Video decoder ended before frame " + (index + 1) + ".")
                                 }
                             } else {
-                                decodeSampled(uris[index], decodeLimit, Bitmap.Config.ARGB_8888)
+                                decodeSampled(uris[trimStartFrame + index], decodeLimit, Bitmap.Config.ARGB_8888)
                             }
                             val mat = Mat()
                             try { Utils.bitmapToMat(bitmap, mat); mat }
@@ -1337,6 +1346,24 @@ class ViewerViewModel(
                         _uiState.update { it.copy(trackingProgress = progress) }
                     }
                 )
+                val result = rawResult.copy(
+                    poses = rawResult.poses.map { it.copy(frameIndex = it.frameIndex + trimStartFrame) },
+                    diagnostics = rawResult.diagnostics.map { it.copy(frameIndex = it.frameIndex + trimStartFrame) },
+                    featureTracks = rawResult.featureTracks.map { track ->
+                        track.copy(observations = track.observations.map { it.copy(frameIndex = it.frameIndex + trimStartFrame) })
+                    },
+                    overlayFeatureTracks = rawResult.overlayFeatureTracks.map { track ->
+                        track.copy(observations = track.observations.map { it.copy(frameIndex = it.frameIndex + trimStartFrame) })
+                    },
+                    initialPairFrames = rawResult.initialPairFrames?.let { (first, second) ->
+                        (first + trimStartFrame) to (second + trimStartFrame)
+                    },
+                    globalRotationsByFrame = rawResult.globalRotationsByFrame.mapKeys { it.key + trimStartFrame },
+                    globalCovisibilityClusterIdByFrame = rawResult.globalCovisibilityClusterIdByFrame.mapKeys { it.key + trimStartFrame },
+                    globalCovisibilityInvalidatedPairWeights = rawResult.globalCovisibilityInvalidatedPairWeights.mapKeys { (first, second) ->
+                        (first + trimStartFrame) to (second + trimStartFrame)
+                    }
+                )
                 // The overlay uses all verified 2D tracks, while featureTracks remains
                 // the landmark-backed reconstruction map used by solver invariants.
                 val overlayTracks = result.overlayFeatureTracks.ifEmpty { result.featureTracks }
@@ -1344,7 +1371,7 @@ class ViewerViewModel(
                     .filter { it.observations.size >= 2 }
                     .flatMap { it.observations.asSequence() }
                     .filter { observation ->
-                        observation.frameIndex in 0 until totalFrames &&
+                        observation.frameIndex in trimStartFrame..trimEndFrame &&
                             observation.x.isFinite() && observation.y.isFinite()
                     }
                     .groupBy { it.frameIndex }
