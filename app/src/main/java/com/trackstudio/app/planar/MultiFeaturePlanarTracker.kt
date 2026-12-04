@@ -428,6 +428,12 @@ class MultiFeaturePlanarTracker(
         for (i in polygon.indices) {
             val a = polygon[i]
             val b = polygon[j]
+            val cross = (point.x - a.x) * (b.y - a.y) - (point.y - a.y) * (b.x - a.x)
+            val withinSegment = point.x >= minOf(a.x, b.x) - 1e-6 &&
+                point.x <= maxOf(a.x, b.x) + 1e-6 &&
+                point.y >= minOf(a.y, b.y) - 1e-6 &&
+                point.y <= maxOf(a.y, b.y) + 1e-6
+            if (kotlin.math.abs(cross) <= 1e-6 && withinSegment) return true
             if ((a.y > point.y) != (b.y > point.y) &&
                 point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x
             ) inside = !inside

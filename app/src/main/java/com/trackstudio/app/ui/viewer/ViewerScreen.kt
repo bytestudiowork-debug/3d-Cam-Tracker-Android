@@ -190,10 +190,13 @@ fun ViewerScreen(
             viewerY.toDouble() * trackingHeight / bitmap.height
         )
         if (planarSelectionTool == "Manual Points") {
-            val boundary = planarSurface?.boundary ?: state.planarBoundariesByFrame[state.playback.currentFrame] ?: state.planarDraftPoints
-            if (boundary.size >= 3 && isInsidePlanarSurface(point, boundary) &&
+            // Polygon-free mode: the convex hull is derived from the selected points.
+            if (point.x >= 0.0 && point.y >= 0.0 &&
+                point.x < trackingWidth && point.y < trackingHeight &&
                 state.planarManualPoints.none { kotlin.math.hypot(it.x - point.x, it.y - point.y) < 6.0 }) {
-                viewModel.setPlanarManualPoints(state.planarManualPoints + point, "planar_manual_add_${java.util.UUID.randomUUID()}")
+                val updated = state.planarManualPoints + point
+                viewModel.setPlanarManualPoints(updated, "planar_manual_add_${java.util.UUID.randomUUID()}")
+                planarSurface = runCatching { PlanarSurface.fromPoints(updated) }.getOrNull()
             }
         } else if (planarSelectionTool == "Rectangle") {
             if (state.planarDraftPoints.isEmpty()) {
@@ -243,8 +246,9 @@ fun ViewerScreen(
         viewModel.clearPlanarSurface()
     }
     fun selectPlanarSelectionTool(tool: String) {
+        if (tool == planarSelectionTool) return
+        clearPlanarSelection()
         planarSelectionTool = tool
-        if (tool != "Manual Points") clearPlanarSelection()
     }
     fun finishPlanarPolygon() {
         if (planarSelectionTool == "Polygon" && state.planarDraftPoints.size >= 3) {
@@ -449,7 +453,7 @@ fun ViewerScreen(
                             onPlanarSelectionToolChanged = ::selectPlanarSelectionTool,
                             planarFeatureMode = planarFeatureMode,
                             onPlanarFeatureModeChanged = { planarFeatureMode = it },
-                            planarPointCount = planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
+                            planarPointCount = if (planarSelectionTool == "Manual Points") state.planarManualPoints.size else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
                             onPlanarFinishPolygon = ::finishPlanarPolygon,
                             onPlanarClearSurface = ::clearPlanarSelection,
                             onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack(); viewModel.cancelPlanarAutoTrack() },

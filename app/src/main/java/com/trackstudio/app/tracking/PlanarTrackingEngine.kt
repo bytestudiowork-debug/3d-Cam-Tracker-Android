@@ -57,6 +57,31 @@ data class PlanarSurface(val boundary: List<PlanarPoint>) {
             )
         }
 
+        /** Derive an ROI from user-selected points; no polygon drawing is required. */
+        fun fromPoints(points: List<PlanarPoint>): PlanarSurface {
+            val sorted = points.distinct().sortedWith(compareBy<PlanarPoint> { it.x }.thenBy { it.y })
+            require(sorted.size >= 4) { "Select at least four points across the surface." }
+            fun cross(o: PlanarPoint, a: PlanarPoint, b: PlanarPoint): Double =
+                (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+            val lower = mutableListOf<PlanarPoint>()
+            for (point in sorted) {
+                while (lower.size >= 2 && cross(lower[lower.lastIndex - 1], lower.last(), point) <= 0.0) {
+                    lower.removeAt(lower.lastIndex)
+                }
+                lower += point
+            }
+            val upper = mutableListOf<PlanarPoint>()
+            for (point in sorted.asReversed()) {
+                while (upper.size >= 2 && cross(upper[upper.lastIndex - 1], upper.last(), point) <= 0.0) {
+                    upper.removeAt(upper.lastIndex)
+                }
+                upper += point
+            }
+            val hull = lower.dropLast(1) + upper.dropLast(1)
+            require(hull.size >= 4) { "Spread the points across the surface; they must not be collinear." }
+            return PlanarSurface(hull)
+        }
+
         private fun signedArea(points: List<PlanarPoint>): Double {
             return points.indices.sumOf { index ->
                 val next = points[(index + 1) % points.size]

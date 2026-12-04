@@ -174,13 +174,17 @@ internal fun TrackingToolPopup(
                     Text(
                         when (planarSelectionTool) {
                             "Rectangle" -> "Tap two opposite corners on the footage."
-                            "Manual Points" -> "Select a surface first, then tap inside it to add manual seed points."
+                            "Manual Points" -> "Tap at least 4 well-spread points across the surface. No polygon is needed; the tracking region is generated automatically."
                             else -> "Tap three or more corners, then finish the polygon."
                         },
                         color = TextSecondary, fontSize = 11.sp
                     )
-                    Text("Surface boundary points · $planarPointCount", color = TextPrimary, fontSize = 12.sp)
-                    Text("Manual seed points · $planarManualPointCount", color = Color(0xFF42E6A4), fontSize = 12.sp)
+                    if (planarSelectionTool == "Manual Points") {
+                        Text("Selected surface points · $planarPointCount / 4 minimum", color = Color(0xFF42E6A4), fontSize = 12.sp)
+                    } else {
+                        Text("Surface boundary points · $planarPointCount", color = TextPrimary, fontSize = 12.sp)
+                        Text("Manual seed points · $planarManualPointCount", color = Color(0xFF42E6A4), fontSize = 12.sp)
+                    }
                     Text("PLANAR TRACKING ENGINE", color = AccentPrimary, fontSize = 11.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("OpenCV", "OpenCV + COLMAP SIFT").forEach { engine ->
