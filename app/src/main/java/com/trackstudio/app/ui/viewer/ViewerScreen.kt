@@ -331,7 +331,8 @@ fun ViewerScreen(
                             anchorSegments = if (selectedTrackingMode == "3D Cam Track" && (showAnchorOverlay || (showAnchorPin && trackingMarkerStyle == "LOGO"))) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             showAnchorPin = showAnchorPin && if (trackingMarkerStyle == "LOGO") {
                                 !state.isMotionTracking && !state.isPlanarTracking && !state.isAutoTracking &&
-                                    ((selectedTrackingMode == "Planar Tracker" && state.planarTrackingProgress >= 1f) ||
+                                    ((selectedTrackingMode == "3D Cam Track" && state.cameraSolveAvailable) ||
+                                     (selectedTrackingMode == "Planar Tracker" && state.planarTrackingProgress >= 1f) ||
                                      (selectedTrackingMode == "Motion Tracking" && state.motionTrackingProgress >= 1f))
                             } else {
                                 !state.isMotionTracking && !state.isPlanarTracking && !state.isAutoTracking
