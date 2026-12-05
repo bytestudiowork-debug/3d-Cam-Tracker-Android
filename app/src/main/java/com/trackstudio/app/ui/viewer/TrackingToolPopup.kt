@@ -112,6 +112,15 @@ internal fun TrackingToolPopup(
     onClearMotionPoints: () -> Unit,
     showPlaneGrid: Boolean,
     onPlaneGridChanged: (Boolean) -> Unit,
+    planeGridTranslationX: Float,
+    planeGridTranslationY: Float,
+    planeGridTranslationZ: Float,
+    planeGridRotationX: Float,
+    planeGridRotationY: Float,
+    planeGridRotationZ: Float,
+    onPlaneGridTranslationChanged: (Float, Float, Float) -> Unit,
+    onPlaneGridRotationChanged: (Float, Float, Float) -> Unit,
+    onResetPlaneGridTransform: () -> Unit,
     onAnchorPositionChanged: (Double, Double, Double) -> Unit,
     onAnchorAxisLengthChanged: (Double) -> Unit,
     onAnchorLineWidthChanged: (Float) -> Unit,
@@ -459,9 +468,26 @@ internal fun TrackingToolPopup(
                     Text("PLANAR TEST OBJECT", color = AccentPrimary, fontSize = 11.sp)
                     PopupSwitch("Show Plane Grid", showPlaneGrid, onPlaneGridChanged)
                     Text(
-                        "The grid is projected onto the current planar selection or tracked surface. Select a valid surface with at least three points. Choose Planar Tracker in the Tracking selector to display it.",
+                        "The grid is attached to the planar track and follows its tracked surface. Use these controls to offset and rotate the grid relative to that surface.",
                         color = TextSecondary, fontSize = 10.sp
                     )
+                    Text("GRID TRANSLATION", color = AccentPrimary, fontSize = 11.sp)
+                    Text("X · ${String.format(java.util.Locale.US, "%.2f", planeGridTranslationX)}", color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider("Grid translation X", planeGridTranslationX, { onPlaneGridTranslationChanged(it, planeGridTranslationY, planeGridTranslationZ) }, -1f..1f, onPopupTransparencyChanged)
+                    Text("Y · ${String.format(java.util.Locale.US, "%.2f", planeGridTranslationY)}", color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider("Grid translation Y", planeGridTranslationY, { onPlaneGridTranslationChanged(planeGridTranslationX, it, planeGridTranslationZ) }, -1f..1f, onPopupTransparencyChanged)
+                    Text("Z / depth · ${String.format(java.util.Locale.US, "%.2f", planeGridTranslationZ)}", color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider("Grid translation Z", planeGridTranslationZ, { onPlaneGridTranslationChanged(planeGridTranslationX, planeGridTranslationY, it) }, -1f..1f, onPopupTransparencyChanged)
+                    Text("GRID ROTATION", color = AccentPrimary, fontSize = 11.sp)
+                    Text("Rotation X · ${planeGridRotationX.toInt()}°", color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider("Grid rotation X", planeGridRotationX, { onPlaneGridRotationChanged(it, planeGridRotationY, planeGridRotationZ) }, -180f..180f, onPopupTransparencyChanged)
+                    Text("Rotation Y · ${planeGridRotationY.toInt()}°", color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider("Grid rotation Y", planeGridRotationY, { onPlaneGridRotationChanged(planeGridRotationX, it, planeGridRotationZ) }, -180f..180f, onPopupTransparencyChanged)
+                    Text("Rotation Z · ${planeGridRotationZ.toInt()}°", color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider("Grid rotation Z", planeGridRotationZ, { onPlaneGridRotationChanged(planeGridRotationX, planeGridTranslationY, it) }, -180f..180f, onPopupTransparencyChanged)
+                    Text("Translation and rotation are applied in the tracked surface's local preview space. Z uses perspective scale in this 2D viewer; it is not a metric world-depth measurement.", color = TextSecondary, fontSize = 10.sp)
+                    Text("Reset grid transform", color = AccentPrimary, fontSize = 12.sp,
+                        modifier = Modifier.clickable(onClick = onResetPlaneGridTransform).padding(5.dp))
                     Text("3D OBJECT", color = AccentPrimary, fontSize = 11.sp)
                     PopupSwitch("Show Push Pin", showAnchorPin, onAnchorPinChanged)
                     Text("Push Pin rotation · ${motionPinRotationDegrees.toInt()}°", color = TextPrimary, fontSize = 12.sp)

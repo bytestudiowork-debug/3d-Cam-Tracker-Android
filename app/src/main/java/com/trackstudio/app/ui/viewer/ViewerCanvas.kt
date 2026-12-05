@@ -103,7 +103,14 @@ fun ViewerCanvas(
     onImageCoordinateTap: ((x: Float, y: Float) -> Unit)? = null,
     allowPointEditing: Boolean = true,
     planarBoundary: List<PlanarPoint> = emptyList(),
+    connectPlanarBoundary: Boolean = true,
     showPlaneGrid: Boolean = false,
+    planeGridTranslationX: Float = 0f,
+    planeGridTranslationY: Float = 0f,
+    planeGridTranslationZ: Float = 0f,
+    planeGridRotationX: Float = 0f,
+    planeGridRotationY: Float = 0f,
+    planeGridRotationZ: Float = 0f,
     planarManualPoints: List<PlanarPoint> = emptyList(),
     planarManualSearchRadiusPx: Float = 36f,
     onPlanarCoordinateTap: ((Float, Float) -> Unit)? = null,
@@ -599,9 +606,44 @@ fun ViewerCanvas(
                                     ((projectiveD * uf + projectiveE * vf + p00.y) / denominator).toFloat()
                                 )
                             }
+                            val gridCenter = Offset(
+                                hull.map { it.x }.average().toFloat(),
+                                hull.map { it.y }.average().toFloat()
+                            )
+                            val gridUnitX = (hull.maxOf { it.x } - hull.minOf { it.x }).coerceAtLeast(1f) * 0.5f
+                            val gridUnitY = (hull.maxOf { it.y } - hull.minOf { it.y }).coerceAtLeast(1f) * 0.5f
+                            val rx = Math.toRadians(planeGridRotationX.toDouble())
+                            val ry = Math.toRadians(planeGridRotationY.toDouble())
+                            val rz = Math.toRadians(planeGridRotationZ.toDouble())
+                            val cosX = kotlin.math.cos(rx).toFloat()
+                            val sinX = kotlin.math.sin(rx).toFloat()
+                            val cosY = kotlin.math.cos(ry).toFloat()
+                            val sinY = kotlin.math.sin(ry).toFloat()
+                            val cosZ = kotlin.math.cos(rz).toFloat()
+                            val sinZ = kotlin.math.sin(rz).toFloat()
+                            fun transformGridPoint(point: Offset): Offset {
+                                val localX = (point.x - gridCenter.x) / gridUnitX
+                                val localY = (point.y - gridCenter.y) / gridUnitY
+                                val xAfterY = localX * cosY
+                                val zAfterY = -localX * sinY
+                                val yAfterX = localY * cosX
+                                val zAfterX = localY * sinX
+                                val rotatedZ = zAfterX + zAfterY
+                                val rotatedX = xAfterY * cosZ - yAfterX * sinZ
+                                val rotatedY = xAfterY * sinZ + yAfterX * cosZ
+                                val cameraDistance = 4f
+                                val perspective = (cameraDistance /
+                                    (cameraDistance + rotatedZ + planeGridTranslationZ * 1.5f)
+                                        .coerceAtLeast(1f)).coerceIn(0.25f, 4f)
+                                return Offset(
+                                    gridCenter.x + (rotatedX + planeGridTranslationX) * gridUnitX * perspective,
+                                    gridCenter.y + (rotatedY + planeGridTranslationY) * gridUnitY * perspective
+                                )
+                            }
+                            val transformedHull = hull.map(::transformGridPoint)
                             val surfacePath = Path().apply {
-                                moveTo(hull.first().x, hull.first().y)
-                                hull.drop(1).forEach { lineTo(it.x, it.y) }
+                                moveTo(transformedHull.first().x, transformedHull.first().y)
+                                transformedHull.drop(1).forEach { lineTo(it.x, it.y) }
                                 close()
                             }
                             val gridColor = Color(0xFF70D6FF).copy(alpha = 0.82f * markerOpacity)
@@ -612,12 +654,14 @@ fun ViewerCanvas(
                                     val major = index == 0 || index == 5 || index == 10
                                     drawLine(
                                         if (index == 5) Color(0xFFFF6B6B).copy(alpha = markerOpacity) else gridColor,
-                                        surfacePoint(t, 0f), surfacePoint(t, 1f),
+                                        transformGridPoint(surfacePoint(t, 0f)),
+                                        transformGridPoint(surfacePoint(t, 1f)),
                                         strokeWidth = if (major) gridStroke * 1.7f else gridStroke
                                     )
                                     drawLine(
                                         if (index == 5) Color(0xFF65D98B).copy(alpha = markerOpacity) else gridColor,
-                                        surfacePoint(0f, t), surfacePoint(1f, t),
+                                        transformGridPoint(surfacePoint(0f, t)),
+                                        transformGridPoint(surfacePoint(1f, t)),
                                         strokeWidth = if (major) gridStroke * 1.7f else gridStroke
                                     )
                                 }
@@ -630,13 +674,17 @@ fun ViewerCanvas(
                         val path = Path()
                         planarBoundary.forEachIndexed { index, point ->
                             val planarCenter = projectSurfacePoint(point)
-                            if (index == 0) path.moveTo(planarCenter.x, planarCenter.y)
-                            else path.lineTo(planarCenter.x, planarCenter.y)
+                            if (connectPlanarBoundary) {
+                                if (index == 0) path.moveTo(planarCenter.x, planarCenter.y)
+                                else path.lineTo(planarCenter.x, planarCenter.y)
+                            }
                             drawPlanarPointReticle(planarCenter, visibleMarkerColor)
                         }
-                        if (planarBoundary.size >= 3) path.close()
-                        drawPath(path, visibleMarkerColor.copy(alpha = visibleMarkerColor.alpha * markerOpacity),
-                            style = Stroke(width = 0.8.dp.toPx()))
+                        if (connectPlanarBoundary && planarBoundary.size >= 3) path.close()
+                        if (connectPlanarBoundary) {
+                            drawPath(path, visibleMarkerColor.copy(alpha = visibleMarkerColor.alpha * markerOpacity),
+                                style = Stroke(width = 0.8.dp.toPx()))
+                        }
                     }
                     planarManualPoints.forEach { point ->
                         val center = projectSurfacePoint(point)

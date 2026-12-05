@@ -144,6 +144,12 @@ fun ViewerScreen(
     var showAnchorOverlay by remember { mutableStateOf(false) }
     var showAnchorPin by remember { mutableStateOf(false) }
     var showPlaneGrid by remember { mutableStateOf(false) }
+    var planeGridTranslationX by remember { mutableFloatStateOf(0f) }
+    var planeGridTranslationY by remember { mutableFloatStateOf(0f) }
+    var planeGridTranslationZ by remember { mutableFloatStateOf(0f) }
+    var planeGridRotationX by remember { mutableFloatStateOf(0f) }
+    var planeGridRotationY by remember { mutableFloatStateOf(0f) }
+    var planeGridRotationZ by remember { mutableFloatStateOf(0f) }
     var trackingMarkerStyle by remember { mutableStateOf("PIN") }
     var logoRotationX by remember { mutableFloatStateOf(0f) }
     var logoRotationY by remember { mutableFloatStateOf(0f) }
@@ -386,6 +392,13 @@ fun ViewerScreen(
                             planarBoundary = state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.size >= 3 }
                                 ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints
                                 else planarSurface?.boundary ?: state.planarDraftPoints,
+                            connectPlanarBoundary = planarSelectionTool != "Manual Points",
+                            planeGridTranslationX = planeGridTranslationX,
+                            planeGridTranslationY = planeGridTranslationY,
+                            planeGridTranslationZ = planeGridTranslationZ,
+                            planeGridRotationX = planeGridRotationX,
+                            planeGridRotationY = planeGridRotationY,
+                            planeGridRotationZ = planeGridRotationZ,
                             planarManualPoints = if (selectedTrackingMode == "Planar Tracker") {
                                 if (planarSelectionTool == "Manual Points") state.planarBoundariesByFrame[state.playback.currentFrame] ?: state.planarManualPoints else state.planarManualPoints
                             } else emptyList(),
@@ -656,6 +669,22 @@ fun ViewerScreen(
                 onClearMotionPoints = viewModel::clearMotionPoints,
                 showPlaneGrid = showPlaneGrid,
                 onPlaneGridChanged = { showPlaneGrid = it },
+                planeGridTranslationX = planeGridTranslationX,
+                planeGridTranslationY = planeGridTranslationY,
+                planeGridTranslationZ = planeGridTranslationZ,
+                planeGridRotationX = planeGridRotationX,
+                planeGridRotationY = planeGridRotationY,
+                planeGridRotationZ = planeGridRotationZ,
+                onPlaneGridTranslationChanged = { x, y, z ->
+                    planeGridTranslationX = x; planeGridTranslationY = y; planeGridTranslationZ = z
+                },
+                onPlaneGridRotationChanged = { x, y, z ->
+                    planeGridRotationX = x; planeGridRotationY = y; planeGridRotationZ = z
+                },
+                onResetPlaneGridTransform = {
+                    planeGridTranslationX = 0f; planeGridTranslationY = 0f; planeGridTranslationZ = 0f
+                    planeGridRotationX = 0f; planeGridRotationY = 0f; planeGridRotationZ = 0f
+                },
                 anchorX = state.anchorPositionX,
                 anchorY = state.anchorPositionY,
                 anchorZ = state.anchorPositionZ,
@@ -722,6 +751,13 @@ private fun ViewerPanel(
     onPlanarPointMoveStarted: (() -> Unit)?,
     onPlanarPointMoved: ((Int, Float, Float) -> Unit)?,
     planarBoundary: List<PlanarPoint>,
+    connectPlanarBoundary: Boolean,
+    planeGridTranslationX: Float,
+    planeGridTranslationY: Float,
+    planeGridTranslationZ: Float,
+    planeGridRotationX: Float,
+    planeGridRotationY: Float,
+    planeGridRotationZ: Float,
     planarManualPoints: List<PlanarPoint>,
     planarManualSearchRadiusPx: Float,
     allowPointEditing: Boolean,
@@ -783,7 +819,14 @@ private fun ViewerPanel(
             onPlanarPointMoveStarted = onPlanarPointMoveStarted,
             onPlanarPointMoved = onPlanarPointMoved,
             planarBoundary = planarBoundary,
+            connectPlanarBoundary = connectPlanarBoundary,
             showPlaneGrid = showPlaneGrid,
+            planeGridTranslationX = planeGridTranslationX,
+            planeGridTranslationY = planeGridTranslationY,
+            planeGridTranslationZ = planeGridTranslationZ,
+            planeGridRotationX = planeGridRotationX,
+            planeGridRotationY = planeGridRotationY,
+            planeGridRotationZ = planeGridRotationZ,
             planarManualPoints = planarManualPoints,
             planarManualSearchRadiusPx = planarManualSearchRadiusPx,
             allowPointEditing = allowPointEditing,
