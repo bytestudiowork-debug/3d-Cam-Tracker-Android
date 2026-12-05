@@ -383,7 +383,11 @@ fun ViewerScreen(
                                 { planarDragHistoryGroup = "planar_boundary_drag_${java.util.UUID.randomUUID()}" }
                             } else null,
                             onPlanarPointMoved = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking) { index, x, y -> movePlanarSelectionPoint(index, x, y) } else null,
-                            planarBoundary = if (selectedTrackingMode == "Planar Tracker" && planarSelectionTool != "Manual Points") state.planarBoundariesByFrame[state.playback.currentFrame] ?: planarSurface?.boundary ?: state.planarDraftPoints else emptyList(),
+                            planarBoundary = if (selectedTrackingMode == "Planar Tracker") {
+                                state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.size >= 3 }
+                                    ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints
+                                    else planarSurface?.boundary ?: state.planarDraftPoints
+                            } else emptyList(),
                             planarManualPoints = if (selectedTrackingMode == "Planar Tracker") {
                                 if (planarSelectionTool == "Manual Points") state.planarBoundariesByFrame[state.playback.currentFrame] ?: state.planarManualPoints else state.planarManualPoints
                             } else emptyList(),
@@ -507,8 +511,8 @@ fun ViewerScreen(
                             onPlanarClearSurface = ::clearPlanarSelection,
                             onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack(); viewModel.cancelPlanarAutoTrack() },
                             onToggleTrackingPause = { if (state.isTrackingPaused) viewModel.resumeAutoTrack() else viewModel.pauseAutoTrack() },
-                            onOpen3DTest = { showPlaneGrid = !showPlaneGrid },
-                            onOpenTrackerTools = { activeToolPopup = "Tracker Tools" },
+                            onOpen3DTest = { activeToolPopup = "Test Object" },
+                            onOpenTrackerTools = { activeToolPopup = "Tracker Settings" },
                             onOpenToolSettings = { tool -> selectedTrackingMode = when (tool) {
                                 "3D Cam Tracker" -> "3D Cam Track"
                                 "Motion Tracker" -> "Motion Tracking"
@@ -651,6 +655,9 @@ fun ViewerScreen(
                 onPlanarManualSearchRadiusChanged = { planarManualSearchRadiusPx = it.coerceIn(12f, 240f) },
                 onPlanarFinishPolygon = ::finishPlanarPolygon,
                 onPlanarClearSurface = ::clearPlanarSelection,
+                onClearMotionPoints = viewModel::clearMotionPoints,
+                showPlaneGrid = showPlaneGrid,
+                onPlaneGridChanged = { showPlaneGrid = it },
                 anchorX = state.anchorPositionX,
                 anchorY = state.anchorPositionY,
                 anchorZ = state.anchorPositionZ,

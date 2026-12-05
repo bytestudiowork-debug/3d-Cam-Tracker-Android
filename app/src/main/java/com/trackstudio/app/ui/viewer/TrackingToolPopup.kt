@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,7 +62,6 @@ import com.trackstudio.app.ui.theme.TextPrimary
 import com.trackstudio.app.ui.theme.TextSecondary
 import kotlin.math.roundToInt
 import kotlin.math.atan2
-import kotlin.math.max
 import android.graphics.Color as AndroidColor
 
 @Composable
@@ -109,6 +109,9 @@ internal fun TrackingToolPopup(
     onPlanarManualSearchRadiusChanged: (Float) -> Unit,
     onPlanarFinishPolygon: () -> Unit,
     onPlanarClearSurface: () -> Unit,
+    onClearMotionPoints: () -> Unit,
+    showPlaneGrid: Boolean,
+    onPlaneGridChanged: (Boolean) -> Unit,
     onAnchorPositionChanged: (Double, Double, Double) -> Unit,
     onAnchorAxisLengthChanged: (Double) -> Unit,
     onAnchorLineWidthChanged: (Float) -> Unit,
@@ -354,9 +357,10 @@ internal fun TrackingToolPopup(
                         value = motionSearchRadiusPx.coerceIn(12f, 240f),
                         onValueChange = onMotionSearchRadiusChanged,
                         valueRange = 12f..240f,
-
-                    
                         onDraggingChanged = onPopupTransparencyChanged)
+                    TextButton(onClick = onClearMotionPoints) {
+                        Text("Clear Motion Points", color = Color(0xFFFF7A83))
+                    }
                 } else if (title == "Anchor") {
                     PopupSwitch("Show world anchor", showAnchor, onAnchorChanged)
                     Text("WORLD POSITION", color = TextSecondary, fontSize = 11.sp)
@@ -450,6 +454,24 @@ internal fun TrackingToolPopup(
 
                     
                         onDraggingChanged = onPopupTransparencyChanged)
+                } else if (title == "Test Object") {
+                    Text("PLANAR TEST OBJECT", color = AccentPrimary, fontSize = 11.sp)
+                    PopupSwitch("Show Plane Grid", showPlaneGrid, onPlaneGridChanged)
+                    Text(
+                        "The grid is projected onto the current planar selection or tracked surface. Select a valid surface with at least three points. Choose Planar Tracker in the Tracking selector to display it.",
+                        color = TextSecondary, fontSize = 10.sp
+                    )
+                    Text("3D OBJECT", color = AccentPrimary, fontSize = 11.sp)
+                    PopupSwitch("Show Push Pin", showAnchorPin, onAnchorPinChanged)
+                    Text("Push Pin rotation · ${motionPinRotationDegrees.toInt()}°", color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider(
+                        label = "Push Pin rotation",
+                        value = motionPinRotationDegrees.coerceIn(-180f, 180f),
+                        onValueChange = onMotionPinRotationChanged,
+                        valueRange = -180f..180f,
+                        onDraggingChanged = onPopupTransparencyChanged
+                    )
+                    Text("Grid and pin visibility are independent of the tracking engine.", color = TextSecondary, fontSize = 10.sp)
                 } else {
                     PopupSwitch("Show feature tracks", showTracks, onTracksChanged)
                     Text("Marker colour", color = TextPrimary, fontSize = 13.sp)
@@ -542,12 +564,13 @@ private fun PopupSlider(
 @Composable
 private fun MarkerColourSelector(selectedArgb: Int, onSelected: (Int) -> Unit) {
     val colours = listOf(0xFF00E5FF.toInt(), 0xFFFFD740.toInt(), 0xFF76FF03.toInt(), 0xFFFF4081.toInt(), 0xFFB388FF.toInt(), 0xFFFFFFFF.toInt())
+    val currentSelectedArgb by rememberUpdatedState(selectedArgb)
     fun chooseHue(position: Offset, width: Float, height: Float) {
         val dx = position.x - width * 0.5f
         val dy = position.y - height * 0.5f
         val hue = ((Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())) + 360.0) % 360.0).toFloat()
         val hsv = FloatArray(3)
-        AndroidColor.colorToHSV(selectedArgb, hsv)
+        AndroidColor.colorToHSV(currentSelectedArgb, hsv)
         hsv[0] = hue
         hsv[1] = maxOf(hsv[1], 0.85f)
         hsv[2] = maxOf(hsv[2], 0.95f)
@@ -556,7 +579,7 @@ private fun MarkerColourSelector(selectedArgb: Int, onSelected: (Int) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Canvas(Modifier.size(112.dp)
-                .pointerInput(selectedArgb) {
+                .pointerInput(Unit) {
                     detectDragGestures { change, _ ->
                         change.consume()
                         chooseHue(change.position, size.width.toFloat(), size.height.toFloat())

@@ -150,7 +150,12 @@ fun WorkspaceRightPanel(
         }
 
         when (selectedTab) {
-            "Tracking" -> TrackingToolsCard(isAutoTracking, isTrackingPaused, trackingProgress, trackingError, trackingSummary, hasCameraSolve, trackingExportMessage, onExportCameraSolve, onAutoTrack, onCancelAutoTrack, onToggleTrackingPause, selectedTrackingMode, if (planarSelectionTool == "Manual Points") planarPointCount >= 4 else planarPointCount >= 3)
+            "Tracking" -> TrackingToolsCard(
+                isAutoTracking, isTrackingPaused, trackingProgress, trackingError, trackingSummary,
+                hasCameraSolve, trackingExportMessage, onExportCameraSolve, onAutoTrack, onCancelAutoTrack,
+                onToggleTrackingPause, selectedTrackingMode, onTrackingModeSelected,
+                if (planarSelectionTool == "Manual Points") planarPointCount >= 4 else planarPointCount >= 3
+            )
             "Tools" -> QuickActionsCard(
                 onOpen3DTest = onOpen3DTest,
                 onOpenTrackerTools = onOpenTrackerTools,
@@ -268,11 +273,17 @@ private fun TrackingToolsCard(
     onCancelAutoTrack: () -> Unit,
     onToggleTrackingPause: () -> Unit,
     selectedTrackingMode: String,
+    onTrackingModeSelected: (String) -> Unit,
     planarSurfaceReady: Boolean
 ) {
     var detailsExpanded by remember { mutableStateOf(false) }
     PanelCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TrackingOptionSelector(
+                selected = selectedTrackingMode,
+                options = listOf("3D Cam Track", "Motion Tracking", "Planar Tracker"),
+                onSelected = onTrackingModeSelected
+            )
             Box(
                 modifier = Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(8.dp))
                     .background(if (isAutoTracking) PanelSurfaceRaised else AccentPrimary)
