@@ -329,7 +329,7 @@ fun ViewerCanvas(
                     }
                 }
             }
-            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight) {
+            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight, currentPlanarManualPoints.size) {
                 if (currentOnPlanarPointMoved != null && currentPlanarBoundary.isNotEmpty()) awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val image = currentBitmap ?: return@awaitEachGesture
@@ -381,7 +381,7 @@ fun ViewerCanvas(
                     }
                 }
             }
-            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight) {
+            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight, currentPlanarBoundary.size) {
                 detectTapGestures(
                     onDoubleTap = { position ->
                         val image = currentBitmap ?: return@detectTapGestures
