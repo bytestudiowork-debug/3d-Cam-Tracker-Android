@@ -358,6 +358,7 @@ fun ViewerCanvas(
                         currentOnPlanarPointMoveStarted?.invoke()
                         fun updateVertex(position: Offset) {
                             screenToImageCoordinates(position, image, containerSize, transform)?.let { point ->
+                                magnifierImagePosition = point
                                 val x = if (trackingCoordinateWidth > 0) point.x * trackingCoordinateWidth / image.width.toFloat() else point.x
                                 val y = if (trackingCoordinateHeight > 0) point.y * trackingCoordinateHeight / image.height.toFloat() else point.y
                                 movePoint(nearest, x, y)
@@ -505,37 +506,43 @@ fun ViewerCanvas(
                         imageLeft + point.x.toFloat() * coordinateScaleX * fitScale,
                         imageTop + point.y.toFloat() * coordinateScaleY * fitScale
                     )
+                    // Planar handles deliberately use the same open four-arm
+                    // reticle geometry as Motion Tracker points. Keep the surface
+                    // outline separate so the editing affordance stays consistent.
+                    fun drawPlanarPointReticle(center: Offset, color: Color) {
+                        val arm = (trackingPointSizeDp.coerceIn(2f, 5.5f) * 2.2f).dp.toPx()
+                        val centerGap = 2.dp.toPx()
+                        val thinStroke = 0.75.dp.toPx()
+                        val arms = listOf(
+                            Offset(center.x - arm, center.y) to Offset(center.x - centerGap, center.y),
+                            Offset(center.x + centerGap, center.y) to Offset(center.x + arm, center.y),
+                            Offset(center.x, center.y - arm) to Offset(center.x, center.y - centerGap),
+                            Offset(center.x, center.y + centerGap) to Offset(center.x, center.y + arm)
+                        )
+                        arms.forEach { (start, end) ->
+                            if (trackingPointOutline) {
+                                drawLine(Color.Black.copy(alpha = 0.9f * markerOpacity), start, end,
+                                    strokeWidth = thinStroke + 0.8.dp.toPx())
+                            }
+                            drawLine(color.copy(alpha = color.alpha * markerOpacity), start, end,
+                                strokeWidth = thinStroke)
+                        }
+                        drawCircle(color.copy(alpha = color.alpha * markerOpacity), 1.15.dp.toPx(), center)
+                    }
                     if (planarBoundary.isNotEmpty()) {
                         val path = Path()
                         planarBoundary.forEachIndexed { index, point ->
                             val planarCenter = projectSurfacePoint(point)
                             if (index == 0) path.moveTo(planarCenter.x, planarCenter.y)
                             else path.lineTo(planarCenter.x, planarCenter.y)
-                            val planarRadius = if (currentOnPlanarPointMoved != null) 3.2.dp.toPx()
-                                else (trackingPointSizeDp * 0.42f).dp.toPx().coerceIn(1.dp.toPx(), 2.1.dp.toPx())
-                            if (trackingPointOutline) {
-                                drawCircle(Color.Black.copy(alpha = 0.85f * markerOpacity),
-                                    planarRadius + 0.55.dp.toPx(), planarCenter, style = Stroke(width = 0.55.dp.toPx()))
-                            }
-                            drawCircle(visibleMarkerColor, planarRadius, planarCenter)
+                            drawPlanarPointReticle(planarCenter, visibleMarkerColor)
                         }
                         if (planarBoundary.size >= 3) path.close()
-                        drawPath(path, visibleMarkerColor, style = Stroke(width = 0.8.dp.toPx()))
+                        drawPath(path, visibleMarkerColor.copy(alpha = visibleMarkerColor.alpha * markerOpacity),
+                            style = Stroke(width = 0.8.dp.toPx()))
                     }
                     planarManualPoints.forEach { point ->
-                        val center = projectSurfacePoint(point)
-                        val radius = 7.dp.toPx()
-                        // Match Motion Tracker's circular search reticle rather than
-                        // rendering plain seed dots.
-                        drawCircle(Color.Black.copy(alpha = 0.88f), radius + 1.1.dp.toPx(), center,
-                            style = Stroke(width = 1.2.dp.toPx()))
-                        drawCircle(Color(0xFF42E6A4), radius, center,
-                            style = Stroke(width = 1.15.dp.toPx()))
-                        drawLine(Color(0xFF42E6A4), Offset(center.x - radius * 0.42f, center.y),
-                            Offset(center.x + radius * 0.42f, center.y), 0.8.dp.toPx())
-                        drawLine(Color(0xFF42E6A4), Offset(center.x, center.y - radius * 0.42f),
-                            Offset(center.x, center.y + radius * 0.42f), 0.8.dp.toPx())
-                        drawCircle(Color.White, 1.25.dp.toPx(), center)
+                        drawPlanarPointReticle(projectSurfacePoint(point), Color(0xFF42E6A4))
                     }
                     if (showAnchorAxes) anchorSegments.forEach { segment ->
                         val startPoint = Offset(
