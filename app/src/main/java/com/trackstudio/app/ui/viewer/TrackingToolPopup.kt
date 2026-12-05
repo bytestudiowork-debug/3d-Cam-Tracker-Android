@@ -360,7 +360,7 @@ internal fun TrackingToolPopup(
                         valueRange = 12f..240f,
                         onDraggingChanged = onPopupTransparencyChanged)
                     TextButton(onClick = onClearMotionPoints) {
-                        Text("Clear Motion Points", color = Color(0xFFFF7A83))
+                        Text("Clear motion tracks", color = Color(0xFFFF7A83))
                     }
                 } else if (title == "Anchor") {
                     PopupSwitch("Show world anchor", showAnchor, onAnchorChanged)
@@ -586,7 +586,7 @@ private fun MarkerColourSelector(selectedArgb: Int, onSelected: (Int) -> Unit) {
                         chooseHue(change.position, size.width.toFloat(), size.height.toFloat())
                     }
                 }
-                .pointerInput(selectedArgb) {
+                .pointerInput(Unit) {
                     detectTapGestures { position ->
                         chooseHue(position, size.width.toFloat(), size.height.toFloat())
                     }

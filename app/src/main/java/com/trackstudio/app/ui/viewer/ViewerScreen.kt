@@ -345,7 +345,7 @@ fun ViewerScreen(
                             trackingPoints = if (selectedTrackingMode == "3D Cam Track" && showTrackPointsOverlay) state.trackingPointsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             anchorSegments = if (selectedTrackingMode == "3D Cam Track" && (showAnchorOverlay || (showAnchorPin && trackingMarkerStyle == "LOGO"))) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             showAnchorAxes = showAnchorOverlay,
-                            showPlaneGrid = showPlaneGrid && selectedTrackingMode == "Planar Tracker",
+                            showPlaneGrid = showPlaneGrid,
                             showAnchorPin = showAnchorPin && if (trackingMarkerStyle == "LOGO") {
                                 !state.isMotionTracking && !state.isPlanarTracking && !state.isAutoTracking &&
                                     ((selectedTrackingMode == "3D Cam Track" && state.cameraSolveAvailable) ||
@@ -383,11 +383,9 @@ fun ViewerScreen(
                                 { planarDragHistoryGroup = "planar_boundary_drag_${java.util.UUID.randomUUID()}" }
                             } else null,
                             onPlanarPointMoved = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking) { index, x, y -> movePlanarSelectionPoint(index, x, y) } else null,
-                            planarBoundary = if (selectedTrackingMode == "Planar Tracker") {
-                                state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.size >= 3 }
-                                    ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints
-                                    else planarSurface?.boundary ?: state.planarDraftPoints
-                            } else emptyList(),
+                            planarBoundary = state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.size >= 3 }
+                                ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints
+                                else planarSurface?.boundary ?: state.planarDraftPoints,
                             planarManualPoints = if (selectedTrackingMode == "Planar Tracker") {
                                 if (planarSelectionTool == "Manual Points") state.planarBoundariesByFrame[state.playback.currentFrame] ?: state.planarManualPoints else state.planarManualPoints
                             } else emptyList(),
