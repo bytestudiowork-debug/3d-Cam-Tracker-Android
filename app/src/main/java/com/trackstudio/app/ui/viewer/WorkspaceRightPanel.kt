@@ -119,7 +119,7 @@ fun WorkspaceRightPanel(
     ) {
         PanelCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text("ACTIVE TRACKER", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                Text("TRACKER MODE", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -188,7 +188,18 @@ fun WorkspaceRightPanel(
 
         when (selectedTab) {
             "Tracking" -> TrackingToolsCard(isAutoTracking, isTrackingPaused, trackingProgress, trackingError, trackingSummary, hasCameraSolve, trackingExportMessage, onExportCameraSolve, onAutoTrack, onCancelAutoTrack, onToggleTrackingPause, selectedTrackingMode, if (planarSelectionTool == "Manual Points") planarPointCount >= 4 else planarPointCount >= 3)
-            "Tools" -> QuickActionsCard(onOpen3DTest, onOpenTrackerTools, onOpenToolSettings, onOpenReconstruction)
+            "Tools" -> QuickActionsCard(
+                onOpen3DTest = onOpen3DTest,
+                onOpenTrackerTools = onOpenTrackerTools,
+                onOpenToolSettings = onOpenToolSettings,
+                onOpenReconstruction = onOpenReconstruction,
+                selectedTrackingMode = selectedTrackingMode,
+                planarSelectionTool = planarSelectionTool,
+                onPlanarSelectionToolChanged = onPlanarSelectionToolChanged,
+                onPlanarFinishPolygon = onPlanarFinishPolygon,
+                onPlanarClearSurface = onPlanarClearSurface,
+                onClearMotionPoints = onClearMotionPoints
+            )
             else -> ProjectSummaryCard(projectName, fps, frameCount)
         }
     }
@@ -522,19 +533,90 @@ private fun QuickActionsCard(
     onOpen3DTest: () -> Unit,
     onOpenTrackerTools: () -> Unit,
     onOpenToolSettings: (String) -> Unit,
-    onOpenReconstruction: () -> Unit
+    onOpenReconstruction: () -> Unit,
+    selectedTrackingMode: String,
+    planarSelectionTool: String,
+    onPlanarSelectionToolChanged: (String) -> Unit,
+    onPlanarFinishPolygon: () -> Unit,
+    onPlanarClearSurface: () -> Unit,
+    onClearMotionPoints: () -> Unit
 ) {
     PanelCard(modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            ToolEntry("3D Cam Tracker", "Camera solve and reconstruction settings", Icons.Outlined.ViewInAr) { onOpenToolSettings("3D Cam Tracker") }
-            ToolEntry("Motion Tracker", "Point search, circle search and recovery engine", Icons.Outlined.GpsFixed) { onOpenToolSettings("Motion Tracker") }
-            ToolEntry("Planar Tracker", "Surface selection and planar tracking engine", Icons.Outlined.ScatterPlot) { onOpenToolSettings("Planar Tracker") }
-            ToolEntry("Tracker Style", "Shared point and tracking-overlay appearance", Icons.Outlined.Build, onOpenTrackerTools)
-            ToolEntry("Anchor", "Set a world-space XYZ anchor and coordinate axes", Icons.Outlined.GpsFixed, onOpen3DTest)
-            ToolEntry("3D Reconstruction", "Inspect the solved camera path and 3D landmarks", Icons.Outlined.ViewInAr, onOpenReconstruction)
+            CollapsibleSection("Search Tools", icon = Icons.Outlined.GpsFixed) {
+                Column(Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    if (selectedTrackingMode == "Planar Tracker") {
+                        Text("PLANAR SELECTION", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("Rectangle", "Polygon", "Manual Points").forEach { tool ->
+                                val active = planarSelectionTool == tool
+                                Box(
+                                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+                                        .background(if (active) AccentPrimary.copy(alpha = 0.20f) else PanelSurfaceRaised)
+                                        .border(1.dp, if (active) AccentPrimary else PanelBorder, RoundedCornerShape(8.dp))
+                                        .clickable { onPlanarSelectionToolChanged(tool) }
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(if (active) "✓ $tool" else tool, color = if (active) AccentPrimary else TextPrimary, fontSize = 10.sp)
+                                }
+                            }
+                        }
+                        Text(
+                            when (planarSelectionTool) {
+                                "Rectangle" -> "Select two opposite corners."
+                                "Polygon" -> "Tap surface corners, then finish the polygon."
+                                else -> "Place at least four circular-search seed points."
+                            },
+                            color = TextSecondary, fontSize = 10.sp
+                        )
+                    } else if (selectedTrackingMode == "Motion Tracking") {
+                        ToolEntry("Motion Search", "Point search, circle search and per-point options", Icons.Outlined.GpsFixed) {
+                            onOpenToolSettings("Motion Tracker")
+                        }
+                    } else {
+                        ToolEntry("Camera Tracking Tools", "Camera solve and reconstruction settings", Icons.Outlined.ViewInAr) {
+                            onOpenToolSettings("3D Cam Tracker")
+                        }
+                    }
+                }
+            }
+            CollapsibleSection("Tracker Settings", icon = Icons.Outlined.Build) {
+                Column(Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    val activeSettings = when (selectedTrackingMode) {
+                        "Motion Tracking" -> "Motion Tracker"
+                        "Planar Tracker" -> "Planar Tracker"
+                        else -> "3D Cam Tracker"
+                    }
+                    ToolEntry(activeSettings, "Settings for the active tracker", Icons.Outlined.Build) {
+                        onOpenToolSettings(activeSettings)
+                    }
+                    ToolEntry("Tracker Style", "Shared point and tracking-overlay appearance", Icons.Outlined.Build, onOpenTrackerTools)
+                }
+            }
+            CollapsibleSection("Selection Management", icon = Icons.Outlined.ScatterPlot) {
+                Column(Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    if (selectedTrackingMode == "Planar Tracker") {
+                        if (planarSelectionTool == "Polygon") {
+                            ToolEntry("Finish Polygon", "Confirm the selected planar boundary", Icons.Outlined.Edit, onPlanarFinishPolygon)
+                        }
+                        ToolEntry("Clear Planar Selection", "Clear only the current Planar selection", Icons.Outlined.DeleteOutline, onPlanarClearSurface)
+                    } else if (selectedTrackingMode == "Motion Tracking") {
+                        ToolEntry("Clear Motion Points", "Remove the current Motion Tracker points", Icons.Outlined.DeleteOutline, onClearMotionPoints)
+                    } else {
+                        Text("Camera-track selections are managed by the camera tracking workflow.", color = TextSecondary, fontSize = 10.sp)
+                    }
+                }
+            }
+            CollapsibleSection("Tracking Objects", icon = Icons.Outlined.ViewInAr) {
+                Column(Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    ToolEntry("3D TrackStudio Logo & Anchor", "Anchor position, axes and logo transform controls", Icons.Outlined.ViewInAr, onOpen3DTest)
+                    ToolEntry("3D Reconstruction", "Inspect the solved camera path and 3D landmarks", Icons.Outlined.ViewInAr, onOpenReconstruction)
+                }
+            }
         }
     }
 }

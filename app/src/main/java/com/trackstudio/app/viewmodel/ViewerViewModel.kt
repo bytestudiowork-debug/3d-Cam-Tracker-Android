@@ -1061,6 +1061,10 @@ class ViewerViewModel(
             planarObjectRotationX = rotationX, planarObjectRotationY = rotationY) }
     }
 
+    fun setPlanarTrackingError(message: String) {
+        _uiState.update { it.copy(planarTrackingError = message) }
+    }
+
     fun clearPlanarSurface() {
         planarTrackingJob?.cancel()
         planarTrackingJob = null
@@ -1075,7 +1079,8 @@ class ViewerViewModel(
     fun startPlanarAutoTrack(
         surface: PlanarSurface?,
         mode: PlanarTrackingMode,
-        manualPoints: List<PlanarPoint> = emptyList()
+        manualPoints: List<PlanarPoint> = emptyList(),
+        manualSearchRadiusPx: Float = 36f
     ) {
         val initial = _uiState.value
         if (initial.isPlanarTracking || initial.isMotionTracking || initial.isAutoTracking) {
@@ -1130,6 +1135,7 @@ class ViewerViewModel(
             try {
                 check(OpenCvRuntime.ensureLoaded()) { "OpenCV could not be initialized on this device." }
                 if (pointBasedMode) pointEngine = PointBasedPlanarTracker(
+                    searchRadiusPx = manualSearchRadiusPx.coerceIn(12f, 240f),
                     useColmapRecovery = mode == PlanarTrackingMode.OPENCV_COLMAP_SIFT
                 )
                 else engine = MultiFeaturePlanarTracker(variant = variant)

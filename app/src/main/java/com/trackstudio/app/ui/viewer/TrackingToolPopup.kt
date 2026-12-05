@@ -99,6 +99,8 @@ internal fun TrackingToolPopup(
     onPlanarFeatureModeChanged: (String) -> Unit,
     planarPointCount: Int,
     planarManualPointCount: Int,
+    planarManualSearchRadiusPx: Float,
+    onPlanarManualSearchRadiusChanged: (Float) -> Unit,
     onPlanarFinishPolygon: () -> Unit,
     onPlanarClearSurface: () -> Unit,
     onAnchorPositionChanged: (Double, Double, Double) -> Unit,
@@ -185,6 +187,17 @@ internal fun TrackingToolPopup(
                     )
                     if (planarSelectionTool == "Manual Points") {
                         Text("Selected surface points · $planarPointCount / 4 minimum", color = Color(0xFF42E6A4), fontSize = 12.sp)
+                        Text("CIRCLE SEARCH", color = AccentPrimary, fontSize = 11.sp)
+                        Text("Search radius · ${planarManualSearchRadiusPx.toInt()} px", color = TextPrimary, fontSize = 12.sp)
+                        Slider(
+                            value = planarManualSearchRadiusPx.coerceIn(12f, 240f),
+                            onValueChange = onPlanarManualSearchRadiusChanged,
+                            valueRange = 12f..240f
+                        )
+                        Text(
+                            "Each manual seed uses the Planar tracker's existing circular feature search. This adjusts its radius; the tracking algorithm is unchanged.",
+                            color = TextSecondary, fontSize = 10.sp
+                        )
                     } else {
                         Text("Surface boundary points · $planarPointCount", color = TextPrimary, fontSize = 12.sp)
                         Text("Manual seed points · $planarManualPointCount", color = Color(0xFF42E6A4), fontSize = 12.sp)

@@ -164,6 +164,7 @@ fun ViewerScreen(
     var planarSelectionTool by remember { mutableStateOf("Rectangle") }
     var planarDragHistoryGroup by remember { mutableStateOf("") }
     var planarFeatureMode by remember { mutableStateOf("OpenCV") }
+    var planarManualSearchRadiusPx by remember { mutableFloatStateOf(36f) }
     var planarSurface by remember { mutableStateOf<PlanarSurface?>(null) }
     LaunchedEffect(state.planarDraftPoints) {
         planarSurface = runCatching { PlanarSurface(state.planarDraftPoints) }.getOrNull()
@@ -233,12 +234,25 @@ fun ViewerScreen(
             planarDragHistoryGroup = "planar_boundary_drag_${java.util.UUID.randomUUID()}"
         }
         val bitmap = state.currentBitmap ?: return
-        // If a tracked surface is being adjusted on a later frame, use the visible
-        // frame's boundary as the new reference instead of the old first-frame polygon.
-        val points = state.planarBoundariesByFrame[state.playback.currentFrame] ?: state.planarDraftPoints
-        if (index !in points.indices) return
         val trackingWidth = if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1) else bitmap.width
         val trackingHeight = if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1) else bitmap.height
+        if (planarSelectionTool == "Manual Points") {
+            // Manual seeds are stored separately from rectangle/polygon drafts.
+            // Update the list actually rendered in Manual Points mode.
+            val points = state.planarBoundariesByFrame[state.playback.currentFrame] ?: state.planarManualPoints
+            if (index !in points.indices) return
+            val updated = points.toMutableList()
+            updated[index] = PlanarPoint(
+                x.toDouble().coerceIn(0.0, (trackingWidth - 1).toDouble()),
+                y.toDouble().coerceIn(0.0, (trackingHeight - 1).toDouble())
+            )
+            viewModel.setPlanarManualPoints(updated, planarDragHistoryGroup)
+            viewModel.clearPlanarSurface()
+            return
+        }
+        // Rectangle and polygon boundary editing retains its existing draft workflow.
+        val points = state.planarBoundariesByFrame[state.playback.currentFrame] ?: state.planarDraftPoints
+        if (index !in points.indices) return
         val updated = points.toMutableList()
         updated[index] = PlanarPoint(
             x.toDouble().coerceIn(0.0, (trackingWidth - 1).toDouble()),
@@ -371,6 +385,7 @@ fun ViewerScreen(
                             planarManualPoints = if (selectedTrackingMode == "Planar Tracker") {
                                 if (planarSelectionTool == "Manual Points") state.planarBoundariesByFrame[state.playback.currentFrame] ?: state.planarManualPoints else state.planarManualPoints
                             } else emptyList(),
+                            planarManualSearchRadiusPx = planarManualSearchRadiusPx,
                             allowPointEditing = selectedTrackingMode == "Motion Tracking" && !(state.isMotionTracking || state.isAutoTracking || state.isPlanarTracking),
                             // Video observations are measured in the smaller tracking
                             // proxy and projected onto the clearer viewer proxy.
@@ -442,14 +457,36 @@ fun ViewerScreen(
                             hasCameraSolve = state.cameraSolveAvailable,
                             trackingExportMessage = state.trackingExportMessage,
                             onExportCameraSolve = exportCameraSolve,
-                            onAutoTrack = { when (selectedTrackingMode) {
-                                "Motion Tracking" -> viewModel.startMotionAutoTrack(
-                                    useColmapRecovery = colmapRecoveryEnabled,
-                                    endFrameInclusive = motionTrackEndFrame
-                                )
-                                "3D Cam Track" -> viewModel.startAutoTrack()
-                                "Planar Tracker" -> if (planarSelectionTool == "Manual Points") viewModel.startPlanarAutoTrack(null, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV, state.planarManualPoints) else planarSurface?.let { surface -> viewModel.startPlanarAutoTrack(surface, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV) }
-                            } },
+                            onAutoTrack = {
+                                when (selectedTrackingMode) {
+                                    "Motion Tracking" -> viewModel.startMotionAutoTrack(
+                                        useColmapRecovery = colmapRecoveryEnabled,
+                                        endFrameInclusive = motionTrackEndFrame
+                                    )
+                                    "3D Cam Track" -> viewModel.startAutoTrack()
+                                    "Planar Tracker" -> {
+                                        val planarMode = if (planarFeatureMode == "OpenCV + COLMAP SIFT") {
+                                            PlanarTrackingMode.OPENCV_COLMAP_SIFT
+                                        } else PlanarTrackingMode.OPENCV
+                                        if (planarSelectionTool == "Manual Points") {
+                                            viewModel.startPlanarAutoTrack(
+                                                null, planarMode, state.planarManualPoints,
+                                                planarManualSearchRadiusPx
+                                            )
+                                        } else {
+                                            // Polygon mode can have enough draft vertices before Finish.
+                                            // Build the same surface here so Start never silently no-ops.
+                                            val surface = planarSurface ?: runCatching {
+                                                PlanarSurface(state.planarDraftPoints)
+                                            }.getOrNull()
+                                            if (surface != null) viewModel.startPlanarAutoTrack(surface, planarMode)
+                                            else viewModel.setPlanarTrackingError(
+                                                "Complete a valid rectangle or polygon before starting Planar Tracking."
+                                            )
+                                        }
+                                    }
+                                }
+                            },
                             selectedTrackingMode = selectedTrackingMode,
                             onTrackingModeSelected = { selectedTrackingMode = it },
                             motionPointCount = state.motionPoints.size,
@@ -606,8 +643,10 @@ fun ViewerScreen(
                 onPlanarSelectionToolChanged = ::selectPlanarSelectionTool,
                 planarFeatureMode = planarFeatureMode,
                 onPlanarFeatureModeChanged = { planarFeatureMode = it },
-                planarPointCount = planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
+                planarPointCount = if (planarSelectionTool == "Manual Points") state.planarManualPoints.size else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
                 planarManualPointCount = state.planarManualPoints.size,
+                planarManualSearchRadiusPx = planarManualSearchRadiusPx,
+                onPlanarManualSearchRadiusChanged = { planarManualSearchRadiusPx = it.coerceIn(12f, 240f) },
                 onPlanarFinishPolygon = ::finishPlanarPolygon,
                 onPlanarClearSurface = ::clearPlanarSelection,
                 anchorX = state.anchorPositionX,
@@ -676,6 +715,7 @@ private fun ViewerPanel(
     onPlanarPointMoved: ((Int, Float, Float) -> Unit)?,
     planarBoundary: List<PlanarPoint>,
     planarManualPoints: List<PlanarPoint>,
+    planarManualSearchRadiusPx: Float,
     allowPointEditing: Boolean,
     trackingCoordinateWidth: Int,
     trackingCoordinateHeight: Int,
@@ -736,6 +776,7 @@ private fun ViewerPanel(
             onPlanarPointMoved = onPlanarPointMoved,
             planarBoundary = planarBoundary,
             planarManualPoints = planarManualPoints,
+            planarManualSearchRadiusPx = planarManualSearchRadiusPx,
             allowPointEditing = allowPointEditing,
             trackingCoordinateWidth = trackingCoordinateWidth,
             trackingCoordinateHeight = trackingCoordinateHeight,

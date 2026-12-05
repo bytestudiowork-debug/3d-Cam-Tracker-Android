@@ -354,7 +354,10 @@ private fun TimelineStrip(
         ) {
             Text(formatTimecode(visibleStart, fps), color = TextSecondary, fontSize = if (compact) 8.sp else 9.sp)
             Spacer(Modifier.weight(1f))
-            Text(formatTimecode(currentFrame, fps), color = TextPrimary, fontSize = if (compact) 8.sp else 9.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(formatTimecode(currentFrame, fps), color = TextPrimary, fontSize = if (compact) 8.sp else 9.sp)
+                Text("F ${currentFrame + 1}", color = AccentPrimary, fontSize = if (compact) 8.sp else 9.sp)
+            }
             Spacer(Modifier.weight(1f))
             Text(formatTimecode(visibleEnd, fps), color = TextSecondary, fontSize = if (compact) 8.sp else 9.sp)
             Spacer(Modifier.width(8.dp))

@@ -103,6 +103,7 @@ fun ViewerCanvas(
     allowPointEditing: Boolean = true,
     planarBoundary: List<PlanarPoint> = emptyList(),
     planarManualPoints: List<PlanarPoint> = emptyList(),
+    planarManualSearchRadiusPx: Float = 36f,
     onPlanarCoordinateTap: ((Float, Float) -> Unit)? = null,
     onPlanarPointMoveStarted: (() -> Unit)? = null,
     onPlanarPointMoved: ((Int, Float, Float) -> Unit)? = null,
@@ -545,7 +546,22 @@ fun ViewerCanvas(
                             style = Stroke(width = 0.8.dp.toPx()))
                     }
                     planarManualPoints.forEach { point ->
-                        drawPlanarPointReticle(projectSurfacePoint(point), Color(0xFF42E6A4).copy(alpha = markerOpacity))
+                        val center = projectSurfacePoint(point)
+                        val circleColor = Color(0xFF42E6A4).copy(alpha = 0.62f * markerOpacity)
+                        val searchRadius = planarManualSearchRadiusPx.coerceIn(12f, 240f) *
+                            coordinateScaleX * fitScale
+                        // Manual Planar seeds use the PointBasedPlanarTracker's existing
+                        // circular feature search. Only the ROI size is exposed here.
+                        drawCircle(
+                            color = circleColor,
+                            radius = searchRadius,
+                            center = center,
+                            style = Stroke(
+                                width = 0.75.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
+                            )
+                        )
+                        drawCircle(Color(0xFF42E6A4).copy(alpha = markerOpacity), 1.35.dp.toPx(), center)
                     }
                     if (showAnchorAxes) anchorSegments.forEach { segment ->
                         val startPoint = Offset(
