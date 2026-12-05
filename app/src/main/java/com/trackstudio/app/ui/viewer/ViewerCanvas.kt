@@ -541,10 +541,34 @@ fun ViewerCanvas(
                         val p10 = projectSurfacePoint(planarBoundary[1])
                         val p11 = projectSurfacePoint(planarBoundary[2])
                         val p01 = projectSurfacePoint(planarBoundary[3])
+                        val dx1 = (p10.x - p11.x).toDouble()
+                        val dx2 = (p01.x - p11.x).toDouble()
+                        val dx3 = (p00.x - p10.x + p11.x - p01.x).toDouble()
+                        val dy1 = (p10.y - p11.y).toDouble()
+                        val dy2 = (p01.y - p11.y).toDouble()
+                        val dy3 = (p00.y - p10.y + p11.y - p01.y).toDouble()
+                        val projectiveDenominator = dx1 * dy2 - dx2 * dy1
+                        val projectiveG = if (kotlin.math.abs(projectiveDenominator) > 1e-8)
+                            (dx3 * dy2 - dx2 * dy3) / projectiveDenominator else 0.0
+                        val projectiveH = if (kotlin.math.abs(projectiveDenominator) > 1e-8)
+                            (dx1 * dy3 - dx3 * dy1) / projectiveDenominator else 0.0
+                        val projectiveA = p10.x - p00.x + projectiveG * p10.x
+                        val projectiveB = p01.x - p00.x + projectiveH * p01.x
+                        val projectiveD = p10.y - p00.y + projectiveG * p10.y
+                        val projectiveE = p01.y - p00.y + projectiveH * p01.y
                         fun surfacePoint(u: Float, v: Float): Offset {
-                            val top = p00 + (p10 - p00) * u
-                            val bottom = p01 + (p11 - p01) * u
-                            return top + (bottom - top) * v
+                            val uf = u.toDouble()
+                            val vf = v.toDouble()
+                            val denominator = projectiveG * uf + projectiveH * vf + 1.0
+                            if (kotlin.math.abs(denominator) < 1e-8) {
+                                val top = p00 + (p10 - p00) * u
+                                val bottom = p01 + (p11 - p01) * u
+                                return top + (bottom - top) * v
+                            }
+                            return Offset(
+                                ((projectiveA * uf + projectiveB * vf + p00.x) / denominator).toFloat(),
+                                ((projectiveD * uf + projectiveE * vf + p00.y) / denominator).toFloat()
+                            )
                         }
                         val gridColor = Color(0xFF70D6FF).copy(alpha = 0.72f * markerOpacity)
                         val gridStroke = 0.85.dp.toPx()
