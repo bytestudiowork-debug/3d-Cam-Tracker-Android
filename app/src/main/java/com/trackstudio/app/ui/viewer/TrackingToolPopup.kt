@@ -61,6 +61,7 @@ import com.trackstudio.app.ui.theme.TextPrimary
 import com.trackstudio.app.ui.theme.TextSecondary
 import kotlin.math.roundToInt
 import kotlin.math.atan2
+import kotlin.math.max
 import android.graphics.Color as AndroidColor
 
 @Composable
@@ -548,6 +549,8 @@ private fun MarkerColourSelector(selectedArgb: Int, onSelected: (Int) -> Unit) {
         val hsv = FloatArray(3)
         AndroidColor.colorToHSV(selectedArgb, hsv)
         hsv[0] = hue
+        hsv[1] = maxOf(hsv[1], 0.85f)
+        hsv[2] = maxOf(hsv[2], 0.95f)
         onSelected(AndroidColor.HSVToColor(hsv))
     }
     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {

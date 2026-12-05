@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -534,64 +535,96 @@ fun ViewerCanvas(
                         }
                         drawCircle(color, 1.15.dp.toPx(), center)
                     }
-                    if (showPlaneGrid && planarBoundary.size >= 4) {
-                        // The current planar quad is supplied per frame by the existing tracker.
-                        // Map a unit grid onto that quad; this is a visual overlay only.
-                        val p00 = projectSurfacePoint(planarBoundary[0])
-                        val p10 = projectSurfacePoint(planarBoundary[1])
-                        val p11 = projectSurfacePoint(planarBoundary[2])
-                        val p01 = projectSurfacePoint(planarBoundary[3])
-                        val dx1 = (p10.x - p11.x).toDouble()
-                        val dx2 = (p01.x - p11.x).toDouble()
-                        val dx3 = (p00.x - p10.x + p11.x - p01.x).toDouble()
-                        val dy1 = (p10.y - p11.y).toDouble()
-                        val dy2 = (p01.y - p11.y).toDouble()
-                        val dy3 = (p00.y - p10.y + p11.y - p01.y).toDouble()
-                        val projectiveDenominator = dx1 * dy2 - dx2 * dy1
-                        val projectiveG = if (kotlin.math.abs(projectiveDenominator) > 1e-8)
-                            (dx3 * dy2 - dx2 * dy3) / projectiveDenominator else 0.0
-                        val projectiveH = if (kotlin.math.abs(projectiveDenominator) > 1e-8)
-                            (dx1 * dy3 - dx3 * dy1) / projectiveDenominator else 0.0
-                        val projectiveA = p10.x - p00.x + projectiveG * p10.x
-                        val projectiveB = p01.x - p00.x + projectiveH * p01.x
-                        val projectiveD = p10.y - p00.y + projectiveG * p10.y
-                        val projectiveE = p01.y - p00.y + projectiveH * p01.y
-                        fun surfacePoint(u: Float, v: Float): Offset {
-                            val uf = u.toDouble()
-                            val vf = v.toDouble()
-                            val denominator = projectiveG * uf + projectiveH * vf + 1.0
-                            if (kotlin.math.abs(denominator) < 1e-8) {
-                                val top = p00 + (p10 - p00) * u
-                                val bottom = p01 + (p11 - p01) * u
-                                return top + (bottom - top) * v
+                    if (showPlaneGrid && planarBoundary.size >= 3) {
+                        // Build a convex surface outline from the current tracked boundary/seeds.
+                        // This supports rectangles, polygons and manual circular-search seeds.
+                        val sortedBoundary = planarBoundary.map(::projectSurfacePoint)
+                            .sortedWith(compareBy<Offset> { it.x }.thenBy { it.y })
+                        fun cross(o: Offset, a: Offset, b: Offset): Float =
+                            (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+                        val lowerHull = mutableListOf<Offset>()
+                        sortedBoundary.forEach { point ->
+                            while (lowerHull.size >= 2 && cross(lowerHull[lowerHull.lastIndex - 1], lowerHull.last(), point) <= 0f) {
+                                lowerHull.removeAt(lowerHull.lastIndex)
                             }
-                            return Offset(
-                                ((projectiveA * uf + projectiveB * vf + p00.x) / denominator).toFloat(),
-                                ((projectiveD * uf + projectiveE * vf + p00.y) / denominator).toFloat()
-                            )
+                            lowerHull.add(point)
                         }
-                        val gridColor = Color(0xFF70D6FF).copy(alpha = 0.72f * markerOpacity)
-                        val gridStroke = 0.85.dp.toPx()
-                        for (index in 0..10) {
-                            val t = index / 10f
-                            val major = index == 0 || index == 5 || index == 10
-                            drawLine(
-                                if (index == 5) Color(0xFFFF6B6B).copy(alpha = markerOpacity) else gridColor,
-                                surfacePoint(t, 0f), surfacePoint(t, 1f),
-                                strokeWidth = if (major) gridStroke * 1.6f else gridStroke
-                            )
-                            drawLine(
-                                if (index == 5) Color(0xFF65D98B).copy(alpha = markerOpacity) else gridColor,
-                                surfacePoint(0f, t), surfacePoint(1f, t),
-                                strokeWidth = if (major) gridStroke * 1.6f else gridStroke
-                            )
+                        val upperHull = mutableListOf<Offset>()
+                        sortedBoundary.asReversed().forEach { point ->
+                            while (upperHull.size >= 2 && cross(upperHull[upperHull.lastIndex - 1], upperHull.last(), point) <= 0f) {
+                                upperHull.removeAt(upperHull.lastIndex)
+                            }
+                            upperHull.add(point)
                         }
-                        val gridOutline = Path().apply {
-                            moveTo(p00.x, p00.y); lineTo(p10.x, p10.y)
-                            lineTo(p11.x, p11.y); lineTo(p01.x, p01.y); close()
+                        val hull = (lowerHull.dropLast(1) + upperHull.dropLast(1)).distinct()
+                        if (hull.size >= 3) {
+                            val p00 = hull.minBy { it.x + it.y }
+                            val p10 = hull.maxBy { it.x - it.y }
+                            val p11 = hull.maxBy { it.x + it.y }
+                            val p01Candidate = hull.minBy { it.x - it.y }
+                            fun distanceSquared(a: Offset, b: Offset): Float {
+                                val dx = a.x - b.x
+                                val dy = a.y - b.y
+                                return dx * dx + dy * dy
+                            }
+                            val p01 = if (listOf(p00, p10, p11).any { distanceSquared(it, p01Candidate) < 1f }) {
+                                p00 + (p11 - p10)
+                            } else p01Candidate
+                            val dx1 = (p10.x - p11.x).toDouble()
+                            val dx2 = (p01.x - p11.x).toDouble()
+                            val dx3 = (p00.x - p10.x + p11.x - p01.x).toDouble()
+                            val dy1 = (p10.y - p11.y).toDouble()
+                            val dy2 = (p01.y - p11.y).toDouble()
+                            val dy3 = (p00.y - p10.y + p11.y - p01.y).toDouble()
+                            val projectiveDenominator = dx1 * dy2 - dx2 * dy1
+                            val projectiveG = if (kotlin.math.abs(projectiveDenominator) > 1e-8)
+                                (dx3 * dy2 - dx2 * dy3) / projectiveDenominator else 0.0
+                            val projectiveH = if (kotlin.math.abs(projectiveDenominator) > 1e-8)
+                                (dx1 * dy3 - dx3 * dy1) / projectiveDenominator else 0.0
+                            val projectiveA = p10.x - p00.x + projectiveG * p10.x
+                            val projectiveB = p01.x - p00.x + projectiveH * p01.x
+                            val projectiveD = p10.y - p00.y + projectiveG * p10.y
+                            val projectiveE = p01.y - p00.y + projectiveH * p01.y
+                            fun surfacePoint(u: Float, v: Float): Offset {
+                                val uf = u.toDouble()
+                                val vf = v.toDouble()
+                                val denominator = projectiveG * uf + projectiveH * vf + 1.0
+                                if (kotlin.math.abs(denominator) < 1e-8) {
+                                    val top = p00 + (p10 - p00) * u
+                                    val bottom = p01 + (p11 - p01) * u
+                                    return top + (bottom - top) * v
+                                }
+                                return Offset(
+                                    ((projectiveA * uf + projectiveB * vf + p00.x) / denominator).toFloat(),
+                                    ((projectiveD * uf + projectiveE * vf + p00.y) / denominator).toFloat()
+                                )
+                            }
+                            val surfacePath = Path().apply {
+                                moveTo(hull.first().x, hull.first().y)
+                                hull.drop(1).forEach { lineTo(it.x, it.y) }
+                                close()
+                            }
+                            val gridColor = Color(0xFF70D6FF).copy(alpha = 0.82f * markerOpacity)
+                            val gridStroke = 0.95.dp.toPx()
+                            clipPath(surfacePath) {
+                                for (index in 0..10) {
+                                    val t = index / 10f
+                                    val major = index == 0 || index == 5 || index == 10
+                                    drawLine(
+                                        if (index == 5) Color(0xFFFF6B6B).copy(alpha = markerOpacity) else gridColor,
+                                        surfacePoint(t, 0f), surfacePoint(t, 1f),
+                                        strokeWidth = if (major) gridStroke * 1.7f else gridStroke
+                                    )
+                                    drawLine(
+                                        if (index == 5) Color(0xFF65D98B).copy(alpha = markerOpacity) else gridColor,
+                                        surfacePoint(0f, t), surfacePoint(1f, t),
+                                        strokeWidth = if (major) gridStroke * 1.7f else gridStroke
+                                    )
+                                }
+                            }
+                            drawPath(surfacePath, Color(0xFF70D6FF).copy(alpha = markerOpacity),
+                                style = Stroke(width = 1.5.dp.toPx()))
                         }
-                        drawPath(gridOutline, Color(0xFF70D6FF).copy(alpha = markerOpacity),
-                            style = Stroke(width = 1.4.dp.toPx()))
                     }
                     if (planarBoundary.isNotEmpty()) {
                         val path = Path()
@@ -607,7 +640,7 @@ fun ViewerCanvas(
                     }
                     planarManualPoints.forEach { point ->
                         val center = projectSurfacePoint(point)
-                        val circleColor = Color(0xFF42E6A4).copy(alpha = 0.62f * markerOpacity)
+                        val circleColor = visibleMarkerColor.copy(alpha = visibleMarkerColor.alpha * 0.62f)
                         val searchRadius = planarManualSearchRadiusPx.coerceIn(12f, 240f) *
                             coordinateScaleX * fitScale
                         // Manual Planar seeds use the PointBasedPlanarTracker's existing
@@ -621,7 +654,7 @@ fun ViewerCanvas(
                                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
                             )
                         )
-                        drawCircle(Color(0xFF42E6A4).copy(alpha = markerOpacity), 1.35.dp.toPx(), center)
+                        drawCircle(visibleMarkerColor, 1.35.dp.toPx(), center)
                     }
                     if (showAnchorAxes) anchorSegments.forEach { segment ->
                         val startPoint = Offset(

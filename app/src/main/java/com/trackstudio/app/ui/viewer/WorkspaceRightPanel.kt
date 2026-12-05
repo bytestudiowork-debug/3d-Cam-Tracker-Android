@@ -508,101 +508,30 @@ private fun QuickActionsCard(
     onPlanarClearSurface: () -> Unit,
     onClearMotionPoints: () -> Unit
 ) {
-    val activeSettings = when (selectedTrackingMode) {
-        "Motion Tracking" -> "Motion Tracker"
-        "Planar Tracker" -> "Planar Tracker"
-        else -> "3D Cam Tracker"
-    }
     PanelCard(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            CollapsibleSection("Search Tools", icon = Icons.Outlined.GpsFixed) {
-                Column(Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("ENGINE SELECTION", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        listOf("3D Cam Track" to "CAMERA", "Motion Tracking" to "MOTION", "Planar Tracker" to "PLANAR").forEach { (mode, label) ->
-                            val selected = selectedTrackingMode == mode
-                            Box(
-                                Modifier.clip(RoundedCornerShape(7.dp))
-                                    .background(if (selected) AccentPrimary.copy(alpha = 0.20f) else PanelSurfaceRaised)
-                                    .border(1.dp, if (selected) AccentPrimary else PanelBorder, RoundedCornerShape(7.dp))
-                                    .clickable(enabled = !isAutoTracking) { onTrackingModeSelected(mode) }
-                                    .padding(horizontal = 9.dp, vertical = 10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(if (selected) "✓ $label" else label, color = if (selected) AccentPrimary else TextSecondary,
-                                    fontSize = 9.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false)
-                            }
-                        }
-                    }
-                    if (isAutoTracking) Text("Engine selection is locked while tracking is running.", color = TextSecondary, fontSize = 9.sp)
-                    SectionDivider()
-                    when (selectedTrackingMode) {
-                        "Planar Tracker" -> {
-                            Text("PLANAR SEARCH", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf("Rectangle", "Polygon", "Manual Points").forEach { tool ->
-                                    val active = planarSelectionTool == tool
-                                    val label = if (tool == "Manual Points") "Circle Search" else tool
-                                    Box(Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
-                                        .background(if (active) AccentPrimary.copy(alpha = 0.20f) else PanelSurfaceRaised)
-                                        .border(1.dp, if (active) AccentPrimary else PanelBorder, RoundedCornerShape(8.dp))
-                                        .clickable(enabled = !isAutoTracking) { onPlanarSelectionToolChanged(tool) }
-                                        .padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                                        Text(if (active) "✓ $label" else label, color = if (active) AccentPrimary else TextPrimary, fontSize = 10.sp)
-                                    }
-                                }
-                            }
-                            Text(when (planarSelectionTool) {
-                                "Rectangle" -> "Select two opposite corners on the footage."
-                                "Polygon" -> "Tap surface corners, then finish the polygon."
-                                else -> "Place at least four circular-search seed points."
-                            }, color = TextSecondary, fontSize = 10.sp)
-                        }
-                        "Motion Tracking" -> ToolEntry("Point Search · Circle Search",
-                            "Add points on the viewer; choose Point or Circle mode in settings.", Icons.Outlined.GpsFixed) {
-                            onOpenToolSettings("Motion Tracker")
-                        }
-                        else -> {
-                            ToolEntry("Camera Feature Search", "Camera feature detection and solve controls.", Icons.Outlined.ViewInAr) {
-                                onOpenToolSettings("3D Cam Tracker")
-                            }
-                            ToolEntry("3D Reconstruction", "Inspect the solved camera path and 3D landmarks.", Icons.Outlined.ViewInAr, onOpenReconstruction)
-                        }
-                    }
-                }
-            }
-            CollapsibleSection("Tracker Settings", icon = Icons.Outlined.Build) {
-                Column(Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    ToolEntry(activeSettings, "Only the selected engine's settings are shown.", Icons.Outlined.Build) {
-                        onOpenToolSettings(activeSettings)
-                    }
-                }
-            }
-            CollapsibleSection("Tracker Style", icon = Icons.Outlined.Build) {
-                Column(Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    ToolEntry("Shared Tracker Style", "Colour wheel, marker size, outline and opacity.", Icons.Outlined.Build, onOpenTrackerTools)
-                }
-            }
-            CollapsibleSection("Selection Management", icon = Icons.Outlined.ScatterPlot) {
-                Column(Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    if (selectedTrackingMode == "Planar Tracker") {
-                        if (planarSelectionTool == "Polygon") ToolEntry("Finish Polygon", "Confirm the selected planar boundary", Icons.Outlined.Edit, onPlanarFinishPolygon)
-                        ToolEntry("Clear Planar Selection", "Clear only the current Planar selection", Icons.Outlined.DeleteOutline, onPlanarClearSurface)
-                    } else if (selectedTrackingMode == "Motion Tracking") {
-                        ToolEntry("Clear Motion Points", "Remove the current Motion Tracker points", Icons.Outlined.DeleteOutline, onClearMotionPoints)
-                    } else Text("Camera-track selections are managed by the camera tracking workflow.", color = TextSecondary, fontSize = 10.sp)
-                }
-            }
-            CollapsibleSection("Tracking Objects", icon = Icons.Outlined.ViewInAr) {
-                Column(Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    if (selectedTrackingMode == "Planar Tracker") {
-                        ToolEntry("Plane Grid", "Toggle a perspective grid mapped to the tracked planar surface.", Icons.Outlined.ViewInAr, onOpen3DTest)
-                    } else Text("Plane Grid is available when Planar Tracker is selected.", color = TextSecondary, fontSize = 10.sp)
-                    ToolEntry("Push Pin", "Open the selected tracker settings to show and style the pin.", Icons.Outlined.GpsFixed) {
-                        onOpenToolSettings(activeSettings)
-                    }
-                }
-            }
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ToolEntry(
+                "Motion Tracker",
+                "Point and Circle Search, engine selection and motion controls.",
+                Icons.Outlined.GpsFixed
+            ) { onOpenToolSettings("Motion Tracker") }
+            ToolEntry(
+                "Planar Tracker",
+                "Rectangle, Polygon and Circle Search, engine selection and surface controls.",
+                Icons.Outlined.ViewInAr
+            ) { onOpenToolSettings("Planar Tracker") }
+            ToolEntry(
+                "Tracker Settings",
+                "Shared colour, size, outline, opacity and track-point appearance.",
+                Icons.Outlined.Build,
+                onOpenTrackerTools
+            )
+            ToolEntry(
+                "Test Object",
+                "Plane Grid, Push Pin and their display settings.",
+                Icons.Outlined.ViewInAr,
+                onOpen3DTest
+            )
         }
     }
 }
