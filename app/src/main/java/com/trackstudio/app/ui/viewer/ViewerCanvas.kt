@@ -102,6 +102,7 @@ fun ViewerCanvas(
     onImageCoordinateTap: ((x: Float, y: Float) -> Unit)? = null,
     allowPointEditing: Boolean = true,
     planarBoundary: List<PlanarPoint> = emptyList(),
+    showPlaneGrid: Boolean = false,
     planarManualPoints: List<PlanarPoint> = emptyList(),
     planarManualSearchRadiusPx: Float = 36f,
     onPlanarCoordinateTap: ((Float, Float) -> Unit)? = null,
@@ -230,7 +231,7 @@ fun ViewerCanvas(
                     }
                 }
             }
-            .pointerInput(bitmap, containerSize, transform, trackingCoordinateWidth, trackingCoordinateHeight, allowPointEditing) {
+            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight, allowPointEditing) {
                 if (allowPointEditing) awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val image = currentBitmap
@@ -284,7 +285,7 @@ fun ViewerCanvas(
                     }
                 }
             }
-            .pointerInput(bitmap, containerSize, transform, trackingCoordinateWidth, trackingCoordinateHeight, currentPlanarManualPoints) {
+            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight) {
                 if (currentOnPlanarPointMoved != null && currentPlanarManualPoints.isNotEmpty()) awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val image = currentBitmap ?: return@awaitEachGesture
@@ -328,7 +329,7 @@ fun ViewerCanvas(
                     }
                 }
             }
-            .pointerInput(bitmap, containerSize, transform, trackingCoordinateWidth, trackingCoordinateHeight) {
+            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight) {
                 if (currentOnPlanarPointMoved != null && currentPlanarBoundary.isNotEmpty()) awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val image = currentBitmap ?: return@awaitEachGesture
@@ -380,7 +381,7 @@ fun ViewerCanvas(
                     }
                 }
             }
-            .pointerInput(bitmap, containerSize, transform, trackingCoordinateWidth, trackingCoordinateHeight) {
+            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight) {
                 detectTapGestures(
                     onDoubleTap = { position ->
                         val image = currentBitmap ?: return@detectTapGestures
@@ -532,6 +533,41 @@ fun ViewerCanvas(
                             drawLine(color, start, end, strokeWidth = thinStroke)
                         }
                         drawCircle(color, 1.15.dp.toPx(), center)
+                    }
+                    if (showPlaneGrid && planarBoundary.size >= 4) {
+                        // The current planar quad is supplied per frame by the existing tracker.
+                        // Map a unit grid onto that quad; this is a visual overlay only.
+                        val p00 = projectSurfacePoint(planarBoundary[0])
+                        val p10 = projectSurfacePoint(planarBoundary[1])
+                        val p11 = projectSurfacePoint(planarBoundary[2])
+                        val p01 = projectSurfacePoint(planarBoundary[3])
+                        fun surfacePoint(u: Float, v: Float): Offset {
+                            val top = p00 + (p10 - p00) * u
+                            val bottom = p01 + (p11 - p01) * u
+                            return top + (bottom - top) * v
+                        }
+                        val gridColor = Color(0xFF70D6FF).copy(alpha = 0.72f * markerOpacity)
+                        val gridStroke = 0.85.dp.toPx()
+                        for (index in 0..10) {
+                            val t = index / 10f
+                            val major = index == 0 || index == 5 || index == 10
+                            drawLine(
+                                if (index == 5) Color(0xFFFF6B6B).copy(alpha = markerOpacity) else gridColor,
+                                surfacePoint(t, 0f), surfacePoint(t, 1f),
+                                strokeWidth = if (major) gridStroke * 1.6f else gridStroke
+                            )
+                            drawLine(
+                                if (index == 5) Color(0xFF65D98B).copy(alpha = markerOpacity) else gridColor,
+                                surfacePoint(0f, t), surfacePoint(1f, t),
+                                strokeWidth = if (major) gridStroke * 1.6f else gridStroke
+                            )
+                        }
+                        val gridOutline = Path().apply {
+                            moveTo(p00.x, p00.y); lineTo(p10.x, p10.y)
+                            lineTo(p11.x, p11.y); lineTo(p01.x, p01.y); close()
+                        }
+                        drawPath(gridOutline, Color(0xFF70D6FF).copy(alpha = markerOpacity),
+                            style = Stroke(width = 1.4.dp.toPx()))
                     }
                     if (planarBoundary.isNotEmpty()) {
                         val path = Path()

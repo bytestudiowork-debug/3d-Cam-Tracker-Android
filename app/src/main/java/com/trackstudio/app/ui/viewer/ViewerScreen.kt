@@ -143,6 +143,7 @@ fun ViewerScreen(
     var motionPinRotationDegrees by remember { mutableFloatStateOf(0f) }
     var showAnchorOverlay by remember { mutableStateOf(false) }
     var showAnchorPin by remember { mutableStateOf(false) }
+    var showPlaneGrid by remember { mutableStateOf(false) }
     var trackingMarkerStyle by remember { mutableStateOf("PIN") }
     var logoRotationX by remember { mutableFloatStateOf(0f) }
     var logoRotationY by remember { mutableFloatStateOf(0f) }
@@ -344,6 +345,7 @@ fun ViewerScreen(
                             trackingPoints = if (selectedTrackingMode == "3D Cam Track" && showTrackPointsOverlay) state.trackingPointsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             anchorSegments = if (selectedTrackingMode == "3D Cam Track" && (showAnchorOverlay || (showAnchorPin && trackingMarkerStyle == "LOGO"))) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             showAnchorAxes = showAnchorOverlay,
+                            showPlaneGrid = showPlaneGrid && selectedTrackingMode == "Planar Tracker",
                             showAnchorPin = showAnchorPin && if (trackingMarkerStyle == "LOGO") {
                                 !state.isMotionTracking && !state.isPlanarTracking && !state.isAutoTracking &&
                                     ((selectedTrackingMode == "3D Cam Track" && state.cameraSolveAvailable) ||
@@ -505,7 +507,7 @@ fun ViewerScreen(
                             onPlanarClearSurface = ::clearPlanarSelection,
                             onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack(); viewModel.cancelPlanarAutoTrack() },
                             onToggleTrackingPause = { if (state.isTrackingPaused) viewModel.resumeAutoTrack() else viewModel.pauseAutoTrack() },
-                            onOpen3DTest = { activeToolPopup = "Anchor" },
+                            onOpen3DTest = { showPlaneGrid = !showPlaneGrid },
                             onOpenTrackerTools = { activeToolPopup = "Tracker Tools" },
                             onOpenToolSettings = { tool -> selectedTrackingMode = when (tool) {
                                 "3D Cam Tracker" -> "3D Cam Track"
@@ -568,7 +570,7 @@ fun ViewerScreen(
                         onPlanarClearSurface = ::clearPlanarSelection,
                         onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack(); viewModel.cancelPlanarAutoTrack() },
                         onToggleTrackingPause = { if (state.isTrackingPaused) viewModel.resumeAutoTrack() else viewModel.pauseAutoTrack() },
-                        onOpen3DTest = { activeToolPopup = "Anchor" },
+                        onOpen3DTest = { showPlaneGrid = !showPlaneGrid },
                         onOpenTrackerTools = { activeToolPopup = "Tracker Tools" },
                         onOpenToolSettings = { tool -> selectedTrackingMode = when (tool) {
                             "3D Cam Tracker" -> "3D Cam Track"
@@ -695,6 +697,7 @@ private fun ViewerPanel(
     anchorSegments: List<TrackingAnchorSegment>,
     showAnchorAxes: Boolean,
     showAnchorPin: Boolean,
+    showPlaneGrid: Boolean,
     trackingMarkerStyle: String,
     logoRotationX: Float,
     logoRotationY: Float,
@@ -775,6 +778,7 @@ private fun ViewerPanel(
             onPlanarPointMoveStarted = onPlanarPointMoveStarted,
             onPlanarPointMoved = onPlanarPointMoved,
             planarBoundary = planarBoundary,
+            showPlaneGrid = showPlaneGrid,
             planarManualPoints = planarManualPoints,
             planarManualSearchRadiusPx = planarManualSearchRadiusPx,
             allowPointEditing = allowPointEditing,

@@ -1,5 +1,6 @@
 package com.trackstudio.app.ui.viewer
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -57,6 +59,8 @@ import com.trackstudio.app.ui.theme.PanelSurfaceRaised
 import com.trackstudio.app.ui.theme.TextPrimary
 import com.trackstudio.app.ui.theme.TextSecondary
 import kotlin.math.roundToInt
+import kotlin.math.atan2
+import android.graphics.Color as AndroidColor
 
 @Composable
 internal fun TrackingToolPopup(
@@ -481,7 +485,7 @@ internal fun TrackingToolPopup(
                     Text("TRACKING MARKER", color = AccentPrimary, fontSize = 11.sp)
                     PopupSwitch(if (trackingMarkerStyle == "LOGO") "Show tracked object" else "Show tracking markers", showAnchorPin, onAnchorPinChanged)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("PIN" to "Pushpin", "LOGO" to "TrackStudio logo").forEach { (style, label) ->
+                        listOf("PIN" to "Pushpin").forEach { (style, label) ->
                             val selected = trackingMarkerStyle == style
                             Box(
                                 Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
@@ -536,15 +540,56 @@ private fun PopupSlider(
 @Composable
 private fun MarkerColourSelector(selectedArgb: Int, onSelected: (Int) -> Unit) {
     val colours = listOf(0xFF00E5FF.toInt(), 0xFFFFD740.toInt(), 0xFF76FF03.toInt(), 0xFFFF4081.toInt(), 0xFFB388FF.toInt(), 0xFFFFFFFF.toInt())
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        colours.forEach { argb ->
-            val selected = argb == selectedArgb
-            Box(
-                Modifier.size(27.dp).clip(CircleShape)
+    fun chooseHue(position: Offset, width: Float, height: Float) {
+        val dx = position.x - width * 0.5f
+        val dy = position.y - height * 0.5f
+        val hue = ((Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())) + 360.0) % 360.0).toFloat()
+        val hsv = FloatArray(3)
+        AndroidColor.colorToHSV(selectedArgb, hsv)
+        hsv[0] = hue
+        onSelected(AndroidColor.HSVToColor(hsv))
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Canvas(Modifier.size(112.dp)
+                .pointerInput(selectedArgb) {
+                    detectDragGestures { change, _ ->
+                        change.consume()
+                        chooseHue(change.position, size.width.toFloat(), size.height.toFloat())
+                    }
+                }
+                .pointerInput(selectedArgb) {
+                    androidx.compose.foundation.gestures.detectTapGestures { position ->
+                        chooseHue(position, size.width.toFloat(), size.height.toFloat())
+                    }
+                }
+            ) {
+                val ringRadius = size.minDimension * 0.5f - 9.dp.toPx()
+                drawCircle(
+                    brush = Brush.sweepGradient(listOf(Color.Red, Color(0xFFFF00A8), Color.Blue, Color.Cyan, Color.Green, Color.Yellow, Color.Red)),
+                    radius = ringRadius,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 16.dp.toPx())
+                )
+                drawCircle(Color(selectedArgb.toLong() and 0xFFFFFFFFL), radius = 21.dp.toPx())
+                drawCircle(Color.White.copy(alpha = 0.9f), radius = 21.dp.toPx(),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("Custom colour wheel", color = TextPrimary, fontSize = 12.sp)
+                Text("Drag around the ring to choose a hue. Current saturation and brightness are preserved.",
+                    color = TextSecondary, fontSize = 10.sp)
+                Box(Modifier.fillMaxWidth().height(26.dp).clip(RoundedCornerShape(6.dp))
+                    .background(Color(selectedArgb.toLong() and 0xFFFFFFFFL)))
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            colours.forEach { argb ->
+                val selected = argb == selectedArgb
+                Box(Modifier.size(25.dp).clip(CircleShape)
                     .background(Color(argb.toLong() and 0xFFFFFFFFL))
                     .border(if (selected) 2.dp else 1.dp, if (selected) TextPrimary else TextSecondary.copy(alpha = 0.45f), CircleShape)
-                    .clickable { onSelected(argb) }
-            )
+                    .clickable { onSelected(argb) })
+            }
         }
     }
 }
