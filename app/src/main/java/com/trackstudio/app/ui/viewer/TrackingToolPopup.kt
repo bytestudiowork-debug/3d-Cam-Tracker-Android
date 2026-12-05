@@ -173,6 +173,7 @@ internal fun TrackingToolPopup(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("Rectangle", "Polygon", "Manual Points").forEach { tool ->
                             val selected = planarSelectionTool == tool
+                            val label = if (tool == "Manual Points") "Circle Search" else tool
                             Box(
                                 Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
                                     .background(if (selected) AccentPrimary.copy(alpha = 0.22f) else PanelSurfaceRaised)
@@ -181,7 +182,7 @@ internal fun TrackingToolPopup(
                                     .padding(vertical = 12.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(if (selected) "✓ $tool" else tool,
+                                Text(if (selected) "✓ $label" else label,
                                     color = if (selected) AccentPrimary else TextPrimary, fontSize = 12.sp)
                             }
                         }

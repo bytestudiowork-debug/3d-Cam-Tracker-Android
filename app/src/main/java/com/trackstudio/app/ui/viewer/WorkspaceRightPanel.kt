@@ -282,7 +282,8 @@ private fun TrackingToolsCard(
             TrackingOptionSelector(
                 selected = selectedTrackingMode,
                 options = listOf("3D Cam Track", "Motion Tracking", "Planar Tracker"),
-                onSelected = onTrackingModeSelected
+                onSelected = onTrackingModeSelected,
+                enabled = !isAutoTracking
             )
             Box(
                 modifier = Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(8.dp))
@@ -407,13 +408,14 @@ private fun TrackingToolsCard(
 private fun TrackingOptionSelector(
     selected: String,
     options: List<String>,
-    onSelected: (String) -> Unit
+    onSelected: (String) -> Unit,
+    enabled: Boolean = true
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier = Modifier.padding(horizontal = 10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                .background(PanelSurfaceRaised).clickable { expanded = true }
+                 .background(PanelSurfaceRaised).clickable(enabled = enabled) { expanded = true }
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -423,6 +425,7 @@ private fun TrackingOptionSelector(
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { option ->
                 DropdownMenuItem(
+                    enabled = enabled,
                     text = { Text(option) },
                     onClick = { onSelected(option); expanded = false }
                 )
