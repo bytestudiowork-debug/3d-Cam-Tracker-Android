@@ -32,7 +32,6 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -640,16 +639,17 @@ fun ViewerCanvas(
                                     gridCenter.y + (rotatedY + planeGridTranslationY) * gridUnitY * perspective
                                 )
                             }
-                            val transformedHull = hull.map(::transformGridPoint)
-                            val surfacePath = Path().apply {
-                                moveTo(transformedHull.first().x, transformedHull.first().y)
-                                transformedHull.drop(1).forEach { lineTo(it.x, it.y) }
+                            val trackedSurfacePath = Path().apply {
+                                moveTo(hull.first().x, hull.first().y)
+                                hull.drop(1).forEach { lineTo(it.x, it.y) }
                                 close()
                             }
                             val gridColor = Color(0xFF70D6FF).copy(alpha = 0.82f * markerOpacity)
                             val gridStroke = 0.95.dp.toPx()
-                            clipPath(surfacePath) {
-                                for (index in 0..10) {
+                            // The grid is an independently movable test object on the
+                            // tracked plane. Keep the tracked boundary fixed while applying
+                            // translation/rotation to the grid itself.
+                            for (index in 0..10) {
                                     val t = index / 10f
                                     val major = index == 0 || index == 5 || index == 10
                                     drawLine(
@@ -664,9 +664,8 @@ fun ViewerCanvas(
                                         transformGridPoint(surfacePoint(1f, t)),
                                         strokeWidth = if (major) gridStroke * 1.7f else gridStroke
                                     )
-                                }
                             }
-                            drawPath(surfacePath, Color(0xFF70D6FF).copy(alpha = markerOpacity),
+                            drawPath(trackedSurfacePath, Color(0xFF70D6FF).copy(alpha = markerOpacity * 0.72f),
                                 style = Stroke(width = 1.5.dp.toPx()))
                         }
                     }

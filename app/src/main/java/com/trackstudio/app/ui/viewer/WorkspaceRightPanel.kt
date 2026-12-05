@@ -411,23 +411,33 @@ private fun TrackingOptionSelector(
     onSelected: (String) -> Unit,
     enabled: Boolean = true
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    Box(modifier = Modifier.padding(horizontal = 10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                 .background(PanelSurfaceRaised).clickable(enabled = enabled) { expanded = true }
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(selected, color = TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, tint = TextSecondary)
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { option ->
-                DropdownMenuItem(
-                    enabled = enabled,
-                    text = { Text(option) },
-                    onClick = { onSelected(option); expanded = false }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        options.forEach { option ->
+            val label = when (option) {
+                "3D Cam Track" -> "3D Cam"
+                "Motion Tracking" -> "Motion"
+                "Planar Tracker" -> "Planar"
+                else -> option
+            }
+            val isSelected = selected == option
+            Box(
+                modifier = Modifier.weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (isSelected) AccentPrimary.copy(alpha = 0.22f) else PanelSurfaceRaised)
+                    .border(1.dp, if (isSelected) AccentPrimary else PanelBorder, RoundedCornerShape(8.dp))
+                    .clickable(enabled = enabled) { onSelected(option) }
+                    .padding(horizontal = 4.dp, vertical = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    color = if (isSelected) AccentPrimary else TextPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1
                 )
             }
         }

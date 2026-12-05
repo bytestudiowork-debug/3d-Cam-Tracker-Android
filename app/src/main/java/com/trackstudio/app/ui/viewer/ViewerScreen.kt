@@ -392,7 +392,7 @@ fun ViewerScreen(
                             planarBoundary = state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.size >= 3 }
                                 ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints
                                 else planarSurface?.boundary ?: state.planarDraftPoints,
-                            connectPlanarBoundary = planarSelectionTool != "Manual Points",
+                            connectPlanarBoundary = planarSelectionTool == "Rectangle" || planarSelectionTool == "Polygon",
                             planeGridTranslationX = planeGridTranslationX,
                             planeGridTranslationY = planeGridTranslationY,
                             planeGridTranslationZ = planeGridTranslationZ,
@@ -639,8 +639,6 @@ fun ViewerScreen(
                 anchorSegmentCount = state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty().size,
                 showAnchor = showAnchorOverlay,
                 showAnchorPin = showAnchorPin,
-                trackingMarkerStyle = trackingMarkerStyle,
-                onTrackingMarkerStyleChanged = { trackingMarkerStyle = it },
                 colmapRecoveryEnabled = colmapRecoveryEnabled,
                 motionSearchMode = state.motionPoints.firstOrNull { it.id == selectedMotionPointId }?.searchMode ?: motionSearchMode,
                 onMotionSearchModeChanged = { mode ->

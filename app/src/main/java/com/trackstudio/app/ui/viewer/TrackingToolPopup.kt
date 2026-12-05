@@ -73,8 +73,6 @@ internal fun TrackingToolPopup(
     anchorSegmentCount: Int,
     showAnchor: Boolean,
     showAnchorPin: Boolean,
-    trackingMarkerStyle: String,
-    onTrackingMarkerStyleChanged: (String) -> Unit,
     colmapRecoveryEnabled: Boolean,
     anchorX: Double,
     anchorY: Double,
@@ -468,16 +466,16 @@ internal fun TrackingToolPopup(
                     Text("PLANAR TEST OBJECT", color = AccentPrimary, fontSize = 11.sp)
                     PopupSwitch("Show Plane Grid", showPlaneGrid, onPlaneGridChanged)
                     Text(
-                        "The grid is attached to the planar track and follows its tracked surface. Use these controls to offset and rotate the grid relative to that surface.",
+                        "The grid stays attached to the moving planar track. These controls move and rotate the grid independently while the tracked surface remains fixed.",
                         color = TextSecondary, fontSize = 10.sp
                     )
                     Text("GRID TRANSLATION", color = AccentPrimary, fontSize = 11.sp)
                     Text("X · ${String.format(java.util.Locale.US, "%.2f", planeGridTranslationX)}", color = TextPrimary, fontSize = 12.sp)
-                    PopupSlider("Grid translation X", planeGridTranslationX, { onPlaneGridTranslationChanged(it, planeGridTranslationY, planeGridTranslationZ) }, -1f..1f, onPopupTransparencyChanged)
+                    PopupSlider("Grid translation X", planeGridTranslationX, { onPlaneGridTranslationChanged(it, planeGridTranslationY, planeGridTranslationZ) }, -2f..2f, onPopupTransparencyChanged)
                     Text("Y · ${String.format(java.util.Locale.US, "%.2f", planeGridTranslationY)}", color = TextPrimary, fontSize = 12.sp)
-                    PopupSlider("Grid translation Y", planeGridTranslationY, { onPlaneGridTranslationChanged(planeGridTranslationX, it, planeGridTranslationZ) }, -1f..1f, onPopupTransparencyChanged)
+                    PopupSlider("Grid translation Y", planeGridTranslationY, { onPlaneGridTranslationChanged(planeGridTranslationX, it, planeGridTranslationZ) }, -2f..2f, onPopupTransparencyChanged)
                     Text("Z / depth · ${String.format(java.util.Locale.US, "%.2f", planeGridTranslationZ)}", color = TextPrimary, fontSize = 12.sp)
-                    PopupSlider("Grid translation Z", planeGridTranslationZ, { onPlaneGridTranslationChanged(planeGridTranslationX, planeGridTranslationY, it) }, -1f..1f, onPopupTransparencyChanged)
+                    PopupSlider("Grid translation Z", planeGridTranslationZ, { onPlaneGridTranslationChanged(planeGridTranslationX, planeGridTranslationY, it) }, -2f..2f, onPopupTransparencyChanged)
                     Text("GRID ROTATION", color = AccentPrimary, fontSize = 11.sp)
                     Text("Rotation X · ${planeGridRotationX.toInt()}°", color = TextPrimary, fontSize = 12.sp)
                     PopupSlider("Grid rotation X", planeGridRotationX, { onPlaneGridRotationChanged(it, planeGridRotationY, planeGridRotationZ) }, -180f..180f, onPopupTransparencyChanged)
@@ -532,39 +530,7 @@ internal fun TrackingToolPopup(
                         color = TextSecondary, fontSize = 11.sp
                     )
                 }
-                if (title == "Planar Tracker" || title == "Motion Tracker" || title == "3D Cam Tracker") {
-                    Text("TRACKING MARKER", color = AccentPrimary, fontSize = 11.sp)
-                    PopupSwitch(if (trackingMarkerStyle == "LOGO") "Show tracked object" else "Show tracking markers", showAnchorPin, onAnchorPinChanged)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("PIN" to "Pushpin").forEach { (style, label) ->
-                            val selected = trackingMarkerStyle == style
-                            Box(
-                                Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
-                                    .background(if (selected) AccentPrimary.copy(alpha = 0.22f) else PanelSurfaceRaised)
-                                    .border(1.dp, if (selected) AccentPrimary else PanelBorder, RoundedCornerShape(9.dp))
-                                    .clickable { onTrackingMarkerStyleChanged(style) }
-                                    .padding(horizontal = 7.dp, vertical = 11.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(if (selected) "✓ $label" else label,
-                                    color = if (selected) AccentPrimary else TextPrimary, fontSize = 10.sp)
-                            }
-                        }
-                    }
-                    if (trackingMarkerStyle == "PIN") {
-                        Text("Pin rotation · ${motionPinRotationDegrees.toInt()}°", color = TextPrimary, fontSize = 12.sp)
-                        PopupSlider(
-                            label = "Pin rotation",
-                            value = motionPinRotationDegrees.coerceIn(-180f, 180f),
-                            onValueChange = onMotionPinRotationChanged,
-                            valueRange = -180f..180f,
 
-                        
-                        onDraggingChanged = onPopupTransparencyChanged)
-                    } else {
-                        Text("The single TrackStudio object follows the planar surface and stays hidden while tracking.", color = TextSecondary, fontSize = 10.sp)
-                    }
-                }
 
             }
         }
