@@ -364,13 +364,17 @@ fun ViewerCanvas(
                                 movePoint(nearest, x, y)
                             }
                         }
-                        updateVertex(drag.position)
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!pointer.pressed) break
-                            updateVertex(pointer.position)
-                            pointer.consume()
+                        try {
+                            updateVertex(drag.position)
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!pointer.pressed) break
+                                updateVertex(pointer.position)
+                                pointer.consume()
+                            }
+                        } finally {
+                            magnifierImagePosition = null
                         }
                     }
                 }
@@ -524,10 +528,9 @@ fun ViewerCanvas(
                                 drawLine(Color.Black.copy(alpha = 0.9f * markerOpacity), start, end,
                                     strokeWidth = thinStroke + 0.8.dp.toPx())
                             }
-                            drawLine(color.copy(alpha = color.alpha * markerOpacity), start, end,
-                                strokeWidth = thinStroke)
+                            drawLine(color, start, end, strokeWidth = thinStroke)
                         }
-                        drawCircle(color.copy(alpha = color.alpha * markerOpacity), 1.15.dp.toPx(), center)
+                        drawCircle(color, 1.15.dp.toPx(), center)
                     }
                     if (planarBoundary.isNotEmpty()) {
                         val path = Path()
@@ -542,7 +545,7 @@ fun ViewerCanvas(
                             style = Stroke(width = 0.8.dp.toPx()))
                     }
                     planarManualPoints.forEach { point ->
-                        drawPlanarPointReticle(projectSurfacePoint(point), Color(0xFF42E6A4))
+                        drawPlanarPointReticle(projectSurfacePoint(point), Color(0xFF42E6A4).copy(alpha = markerOpacity))
                     }
                     if (showAnchorAxes) anchorSegments.forEach { segment ->
                         val startPoint = Offset(
