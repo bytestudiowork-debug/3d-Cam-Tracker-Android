@@ -560,7 +560,7 @@ private fun MarkerColourSelector(selectedArgb: Int, onSelected: (Int) -> Unit) {
                     }
                 }
                 .pointerInput(selectedArgb) {
-                    androidx.compose.foundation.gestures.detectTapGestures { position ->
+                    detectTapGestures { position ->
                         chooseHue(position, size.width.toFloat(), size.height.toFloat())
                     }
                 }
