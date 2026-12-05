@@ -484,7 +484,7 @@ internal fun TrackingToolPopup(
                     Text("Rotation Y · ${planeGridRotationY.toInt()}°", color = TextPrimary, fontSize = 12.sp)
                     PopupSlider("Grid rotation Y", planeGridRotationY, { onPlaneGridRotationChanged(planeGridRotationX, it, planeGridRotationZ) }, -180f..180f, onPopupTransparencyChanged)
                     Text("Rotation Z · ${planeGridRotationZ.toInt()}°", color = TextPrimary, fontSize = 12.sp)
-                    PopupSlider("Grid rotation Z", planeGridRotationZ, { onPlaneGridRotationChanged(planeGridRotationX, planeGridTranslationY, it) }, -180f..180f, onPopupTransparencyChanged)
+                    PopupSlider("Grid rotation Z", planeGridRotationZ, { onPlaneGridRotationChanged(planeGridRotationX, planeGridRotationY, it) }, -180f..180f, onPopupTransparencyChanged)
                     Text("Translation and rotation are applied in the tracked surface's local preview space. Z uses perspective scale in this 2D viewer; it is not a metric world-depth measurement.", color = TextSecondary, fontSize = 10.sp)
                     Text("Reset grid transform", color = AccentPrimary, fontSize = 12.sp,
                         modifier = Modifier.clickable(onClick = onResetPlaneGridTransform).padding(5.dp))
