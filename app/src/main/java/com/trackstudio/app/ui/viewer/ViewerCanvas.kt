@@ -639,16 +639,13 @@ fun ViewerCanvas(
                                     gridCenter.y + (rotatedY + planeGridTranslationY) * gridUnitY * perspective
                                 )
                             }
-                            val trackedSurfacePath = Path().apply {
-                                moveTo(hull.first().x, hull.first().y)
-                                hull.drop(1).forEach { lineTo(it.x, it.y) }
-                                close()
-                            }
                             val gridColor = Color(0xFF70D6FF).copy(alpha = 0.82f * markerOpacity)
                             val gridStroke = 0.95.dp.toPx()
-                            // The grid is an independently movable test object on the
-                            // tracked plane. Keep the tracked boundary fixed while applying
-                            // translation/rotation to the grid itself.
+                            // Draw only the matchmoved grid. The tracked feature points are
+                            // tracking data, not a polygon outline, so never connect them here.
+                            // planarBoundary is selected from the current frame's tracked
+                            // boundary; rebuilding the surface projection per frame makes
+                            // this grid follow the planar homography throughout playback.
                             for (index in 0..10) {
                                     val t = index / 10f
                                     val major = index == 0 || index == 5 || index == 10
@@ -665,8 +662,6 @@ fun ViewerCanvas(
                                         strokeWidth = if (major) gridStroke * 1.7f else gridStroke
                                     )
                             }
-                            drawPath(trackedSurfacePath, Color(0xFF70D6FF).copy(alpha = markerOpacity * 0.72f),
-                                style = Stroke(width = 1.5.dp.toPx()))
                         }
                     }
                     if (planarBoundary.isNotEmpty()) {
