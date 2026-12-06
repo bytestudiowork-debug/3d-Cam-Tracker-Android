@@ -548,6 +548,7 @@ fun ViewerScreen(
                             selectedTrackingMode = "Motion Tracking"
                             activeToolPopup = null
                             },
+                            onExitManualTracking = { manualTrackingActive = false },
                             onAddKeyframe = {
                             val frame = state.playback.currentFrame
                             when (selectedTrackingMode) {
