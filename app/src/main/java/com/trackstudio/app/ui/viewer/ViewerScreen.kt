@@ -140,6 +140,7 @@ fun ViewerScreen(
     var cleanupCloneSnapshot by remember { mutableStateOf<Bitmap?>(null) }
     var cleanupFrames by remember { mutableStateOf<Map<Int, Bitmap>>(emptyMap()) }
     var selectedPlanarManualPointIndex by remember { mutableIntStateOf(-1) }
+    var selectedPlanarPointKind by remember { mutableStateOf("manual") }
     // Camera solve results should be visible immediately after a successful solve,
     // including when reopening a project with a saved camera reconstruction.
     LaunchedEffect(state.cameraSolveAvailable) {
@@ -429,7 +430,7 @@ fun ViewerScreen(
                                 { planarDragHistoryGroup = "planar_boundary_drag_${java.util.UUID.randomUUID()}" }
                             } else null,
                             onPlanarPointMoved = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") { index, x, y -> movePlanarSelectionPoint(index, x, y) } else null,
-                            onPlanarPointSelected = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") { index -> selectedPlanarManualPointIndex = index } else null,
+                            onPlanarPointSelected = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") { kind, index -> selectedPlanarPointKind = kind; selectedPlanarManualPointIndex = index } else null,
                             planarBoundary = state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.size >= 3 }
                                 ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints
                                 else planarSurface?.boundary ?: state.planarDraftPoints,
@@ -605,10 +606,15 @@ planeGridRotationX = planeGridRotationX,
                             selectedPlanarManualPointIndex = selectedPlanarManualPointIndex,
                             onDeleteSelectedPlanarPoint = {
                                 val index = selectedPlanarManualPointIndex
-                                if (index in state.planarManualPoints.indices) {
+                                if (selectedPlanarPointKind == "manual" && index in state.planarManualPoints.indices) {
                                     viewModel.setPlanarManualPoints(
                                         state.planarManualPoints.filterIndexed { pointIndex, _ -> pointIndex != index },
                                         "planar_manual_delete_${java.util.UUID.randomUUID()}"
+                                    )
+                                } else if (selectedPlanarPointKind == "boundary" && index in state.planarDraftPoints.indices) {
+                                    viewModel.setPlanarDraftPoints(
+                                        state.planarDraftPoints.filterIndexed { pointIndex, _ -> pointIndex != index },
+                                        "planar_boundary_delete_${java.util.UUID.randomUUID()}"
                                     )
                                 }
                                 selectedPlanarManualPointIndex = -1
@@ -913,7 +919,7 @@ private fun ViewerPanel(
     showMotionPlanarPoints: Boolean,
     cleanupBrushActive: Boolean,
     onCleanupStroke: ((List<Offset>) -> Unit)?,
-    onPlanarPointSelected: ((Int) -> Unit)?,
+    onPlanarPointSelected: ((String, Int) -> Unit)?,
     markerColorArgb: Int,
     markerSizeDp: Float,
     markerOutline: Boolean,
