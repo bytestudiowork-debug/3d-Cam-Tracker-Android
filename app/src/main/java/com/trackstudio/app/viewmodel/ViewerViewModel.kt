@@ -991,6 +991,22 @@ class ViewerViewModel(
                                 motionObservationsByFrame = MotionTrackHistory.mergeFrame(
                                     state.motionObservationsByFrame, trackedIds, frameIndex, result.observations
                                 ),
+                                editorKeyframes = result.observations.fold(state.editorKeyframes) { keyframes, observation ->
+                                    if (observation.status != MotionTrackStatus.TRACKED) keyframes else {
+                                        val existing = keyframes.firstOrNull {
+                                            it.targetId == observation.pointId && it.frameIndex == frameIndex
+                                        }
+                                        if (existing?.source == "MANUAL" || existing?.locked == true) keyframes
+                                        else (keyframes.filterNot {
+                                            it.targetId == observation.pointId && it.frameIndex == frameIndex
+                                        } + EditorKeyframe(
+                                            id = existing?.id ?: "kf-auto-${observation.pointId}-$frameIndex",
+                                            frameIndex = frameIndex, targetId = observation.pointId,
+                                            targetType = "MOTION_POINT", values = listOf(observation.x, observation.y),
+                                            source = "AUTO", confidence = observation.confidence.coerceIn(0f, 1f)
+                                        )).sortedBy { it.frameIndex }
+                                    }
+                                },
                                 motionTrackingProgress = (frameIndex - startFrame).toFloat() /
                                     (endFrame - startFrame).coerceAtLeast(1)
                             )
@@ -1255,6 +1271,21 @@ class ViewerViewModel(
                                 planarBoundariesByFrame = state.planarBoundariesByFrame +
                                     (frameIndex to if (isTracked) trackedPoints else
                                         state.planarBoundariesByFrame[frameIndex - 1] ?: trackedPoints),
+                                editorKeyframes = if (!isTracked) state.editorKeyframes else {
+                                    val existing = state.editorKeyframes.firstOrNull {
+                                        it.targetId == "planar-surface" && it.frameIndex == frameIndex
+                                    }
+                                    if (existing?.source == "MANUAL" || existing?.locked == true) state.editorKeyframes
+                                    else (state.editorKeyframes.filterNot {
+                                        it.targetId == "planar-surface" && it.frameIndex == frameIndex
+                                    } + EditorKeyframe(
+                                        id = existing?.id ?: "kf-auto-planar-$frameIndex",
+                                        frameIndex = frameIndex, targetId = "planar-surface",
+                                        targetType = "PLANAR_SURFACE",
+                                        values = trackedPoints.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) },
+                                        source = "AUTO", confidence = 1f
+                                    )).sortedBy { it.frameIndex }
+                                },
                                 planarTrackingProgress = (frameIndex - startFrame).toFloat() /
                                     (trimEndFrame - startFrame).coerceAtLeast(1)
                             )
