@@ -754,6 +754,7 @@ fun ViewerScreen(
                 },
                 onResetPlaneGridTransform = {
                     planeGridTranslationX = 0f; planeGridTranslationY = 0f; planeGridTranslationZ = 0f
+                    planeGridScale = 1f
                     planeGridRotationX = 0f; planeGridRotationY = 0f; planeGridRotationZ = 0f
                 },
                 anchorX = state.anchorPositionX,
