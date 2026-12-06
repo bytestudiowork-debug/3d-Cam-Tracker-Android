@@ -934,7 +934,17 @@ class ViewerViewModel(
                 motionPoints = state.motionPoints.map { original ->
                     points.firstOrNull { it.id == original.id } ?: original
                 },
-                motionObservationsByFrame = updatedHistory
+                motionObservationsByFrame = updatedHistory,
+                editorKeyframes = points.fold(state.editorKeyframes) { keyframes, point ->
+                    val existing = keyframes.firstOrNull { it.targetId == point.id && it.frameIndex == startFrame }
+                    if (existing?.source == "MANUAL" || existing?.locked == true) keyframes
+                    else (keyframes.filterNot { it.targetId == point.id && it.frameIndex == startFrame } +
+                        EditorKeyframe(
+                            id = existing?.id ?: "kf-seed-${point.id}-$startFrame",
+                            frameIndex = startFrame, targetId = point.id, targetType = "MOTION_POINT",
+                            values = listOf(point.x, point.y), source = "MANUAL"
+                        ))
+                }
             )
         }
         motionTrackingJob = viewModelScope.launch {
@@ -1181,7 +1191,22 @@ class ViewerViewModel(
                 isPlanarTracking = true,
                 planarTrackingProgress = 0f,
                 planarTrackingError = null,
-                planarBoundariesByFrame = mapOf(startFrame to initialTrackedPoints)
+                planarBoundariesByFrame = mapOf(startFrame to initialTrackedPoints),
+                editorKeyframes = run {
+                    val existing = state.editorKeyframes.firstOrNull {
+                        it.targetId == "planar-surface" && it.frameIndex == startFrame
+                    }
+                    if (existing?.source == "MANUAL" || existing?.locked == true) state.editorKeyframes
+                    else state.editorKeyframes.filterNot {
+                        it.targetId == "planar-surface" && it.frameIndex == startFrame
+                    } + EditorKeyframe(
+                        id = existing?.id ?: "kf-seed-planar-$startFrame",
+                        frameIndex = startFrame, targetId = "planar-surface",
+                        targetType = "PLANAR_SURFACE",
+                        values = initialTrackedPoints.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) },
+                        source = "MANUAL"
+                    )
+                }
             )
         }
         planarTrackingJob = viewModelScope.launch {
