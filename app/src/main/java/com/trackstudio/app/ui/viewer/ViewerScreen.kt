@@ -1,6 +1,7 @@
 package com.trackstudio.app.ui.viewer
 
 import android.graphics.Bitmap
+import android.graphics.PointF
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -45,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
@@ -131,6 +133,12 @@ fun ViewerScreen(
     var panelOpen by remember { mutableStateOf(true) }
     var showTrackPointsOverlay by remember { mutableStateOf(false) }
     var showMotionPlanarPoints by remember { mutableStateOf(true) }
+    var cleanupBrushMode by remember { mutableStateOf("OFF") }
+    var cleanupBrushColorArgb by remember { mutableIntStateOf(0xFFFF5252.toInt()) }
+    var cleanupBrushRadiusPx by remember { mutableFloatStateOf(18f) }
+    var cleanupCloneSource by remember { mutableStateOf<Offset?>(null) }
+    var cleanupCloneSnapshot by remember { mutableStateOf<Bitmap?>(null) }
+    var cleanupFrames by remember { mutableStateOf<Map<Int, Bitmap>>(emptyMap()) }
     var selectedPlanarManualPointIndex by remember { mutableIntStateOf(-1) }
     // Camera solve results should be visible immediately after a successful solve,
     // including when reopening a project with a saved camera reconstruction.
@@ -177,6 +185,10 @@ fun ViewerScreen(
     var planarFeatureMode by remember { mutableStateOf("OpenCV") }
     var planarManualSearchRadiusPx by remember { mutableFloatStateOf(36f) }
     var planarSurface by remember { mutableStateOf<PlanarSurface?>(null) }
+    LaunchedEffect(state.playback.currentFrame) {
+        cleanupCloneSource = null
+        cleanupCloneSnapshot = null
+    }
     LaunchedEffect(state.planarDraftPoints) {
         planarSurface = runCatching { PlanarSurface(state.planarDraftPoints) }.getOrNull()
     }
@@ -319,6 +331,8 @@ fun ViewerScreen(
         observation.pointId to motionPinRotationDegrees
     }
     val motionProgressFrames = (state.motionTrackingProgress * state.playback.frameCount).toInt().coerceIn(0, state.playback.frameCount)
+    val cleanupAvailable = (selectedTrackingMode == "Motion Tracking" && state.motionTrackingProgress >= 1f) ||
+        (selectedTrackingMode == "Planar Tracker" && state.planarTrackingProgress >= 1f)
     val activeTrackingProgress = if (state.isMotionTracking) CameraTrackingProgress(
         motionProgressFrames, state.playback.frameCount, "Motion tracking",
         state.motionTrackingProgress, motionProgressFrames, state.playback.frameCount
@@ -373,7 +387,7 @@ fun ViewerScreen(
                             .fillMaxHeight()
                     ) {
                         ViewerPanel(
-                            bitmap = state.currentBitmap,
+                            bitmap = cleanupFrames[state.playback.currentFrame] ?: state.currentBitmap,
                             trackingPoints = if (selectedTrackingMode == "3D Cam Track" && showTrackPointsOverlay) state.trackingPointsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             anchorSegments = if (selectedTrackingMode == "3D Cam Track" && (showAnchorOverlay || (showAnchorPin && trackingMarkerStyle == "LOGO"))) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             showAnchorAxes = showAnchorOverlay,
@@ -409,13 +423,13 @@ fun ViewerScreen(
                                     viewModel.startMotionAutoTrack(useColmapRecovery = colmapRecoveryEnabled, pointId = id)
                                 }
                             },
-                            onImageCoordinateTap = if (selectedTrackingMode == "Motion Tracking") { x, y -> viewModel.addMotionPoint(x, y, motionSearchMode, motionSearchRadiusPx) } else null,
-                            onPlanarCoordinateTap = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking) ::addPlanarSelectionPoint else null,
-                            onPlanarPointMoveStarted = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking) {
+                            onImageCoordinateTap = if (selectedTrackingMode == "Motion Tracking" && cleanupBrushMode == "OFF") { x, y -> viewModel.addMotionPoint(x, y, motionSearchMode, motionSearchRadiusPx) } else null,
+                            onPlanarCoordinateTap = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") ::addPlanarSelectionPoint else null,
+                            onPlanarPointMoveStarted = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") {
                                 { planarDragHistoryGroup = "planar_boundary_drag_${java.util.UUID.randomUUID()}" }
                             } else null,
-                            onPlanarPointMoved = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking) { index, x, y -> movePlanarSelectionPoint(index, x, y) } else null,
-                            onPlanarPointSelected = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking) { index -> selectedPlanarManualPointIndex = index } else null,
+                            onPlanarPointMoved = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") { index, x, y -> movePlanarSelectionPoint(index, x, y) } else null,
+                            onPlanarPointSelected = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") { index -> selectedPlanarManualPointIndex = index } else null,
                             planarBoundary = state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.size >= 3 }
                                 ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints
                                 else planarSurface?.boundary ?: state.planarDraftPoints,
@@ -434,7 +448,7 @@ planeGridRotationX = planeGridRotationX,
                                 if (planarSelectionTool == "Manual Points") state.planarBoundariesByFrame[state.playback.currentFrame] ?: state.planarManualPoints else state.planarManualPoints
                             } else emptyList(),
                             planarManualSearchRadiusPx = planarManualSearchRadiusPx,
-                            allowPointEditing = selectedTrackingMode == "Motion Tracking" && !(state.isMotionTracking || state.isAutoTracking || state.isPlanarTracking),
+                            allowPointEditing = selectedTrackingMode == "Motion Tracking" && cleanupBrushMode == "OFF" && !(state.isMotionTracking || state.isAutoTracking || state.isPlanarTracking),
                             // Video observations are measured in the smaller tracking
                             // proxy and projected onto the clearer viewer proxy.
                             trackingCoordinateWidth = if ((selectedTrackingMode == "Motion Tracking" || selectedTrackingMode == "Planar Tracker") && videoUri != null) {
@@ -451,6 +465,35 @@ planeGridRotationX = planeGridRotationX,
                             } else 0,
                             showTrackPointsOverlay = showTrackPointsOverlay,
                             showMotionPlanarPoints = showMotionPlanarPoints,
+                            cleanupBrushActive = cleanupBrushMode != "OFF" && cleanupAvailable,
+                            onCleanupStroke = { stroke ->
+                                val frameIndex = state.playback.currentFrame
+                                val base = cleanupFrames[frameIndex] ?: state.currentBitmap
+                                if (base != null && stroke.isNotEmpty()) {
+                                    val points = stroke.map { PointF(it.x, it.y) }
+                                    when (cleanupBrushMode) {
+                                        "PICKER" -> {
+                                            cleanupBrushColorArgb = FootageCleanupBrush.sampleColor(base, points.first())
+                                            cleanupBrushMode = "COLOR"
+                                        }
+                                        "COLOR" -> {
+                                            val edited = FootageCleanupBrush.paintColor(base, points, cleanupBrushRadiusPx, cleanupBrushColorArgb)
+                                            cleanupFrames = cleanupFrames + (frameIndex to edited)
+                                        }
+                                        "CLONE" -> {
+                                            val source = cleanupCloneSource
+                                            if (source == null) {
+                                                cleanupCloneSource = stroke.first()
+                                                cleanupCloneSnapshot = base.copy(Bitmap.Config.ARGB_8888, false)
+                                            } else {
+                                                val snapshot = cleanupCloneSnapshot ?: base
+                                                val edited = FootageCleanupBrush.cloneTexture(base, snapshot, points, PointF(source.x, source.y), cleanupBrushRadiusPx)
+                                                cleanupFrames = cleanupFrames + (frameIndex to edited)
+                                            }
+                                        }
+                                    }
+                                }
+                            },
                             markerColorArgb = markerColorArgb,
                             markerSizeDp = markerSizeDp,
                             markerOutline = markerOutline,
@@ -548,6 +591,17 @@ planeGridRotationX = planeGridRotationX,
                             onClearMotionPoints = viewModel::clearMotionPoints,
                             showMotionPlanarPoints = showMotionPlanarPoints,
                             onMotionPlanarPointsChanged = { showMotionPlanarPoints = it },
+                            cleanupAvailable = cleanupAvailable,
+                            cleanupBrushMode = cleanupBrushMode,
+                            cleanupBrushColorArgb = cleanupBrushColorArgb,
+                            cleanupBrushRadiusPx = cleanupBrushRadiusPx,
+                            onCleanupBrushModeChanged = { mode ->
+                                cleanupBrushMode = mode
+                                if (mode == "CLONE") { cleanupCloneSource = null; cleanupCloneSnapshot = null }
+                            },
+                            onCleanupBrushColorChanged = { cleanupBrushColorArgb = it },
+                            onCleanupBrushRadiusChanged = { cleanupBrushRadiusPx = it.coerceIn(4f, 90f) },
+                            onResetCleanupCloneSource = { cleanupCloneSource = null; cleanupCloneSnapshot = null },
                             selectedPlanarManualPointIndex = selectedPlanarManualPointIndex,
                             onDeleteSelectedPlanarPoint = {
                                 val index = selectedPlanarManualPointIndex
@@ -857,6 +911,8 @@ private fun ViewerPanel(
     trackingCoordinateHeight: Int,
     showTrackPointsOverlay: Boolean,
     showMotionPlanarPoints: Boolean,
+    cleanupBrushActive: Boolean,
+    onCleanupStroke: ((List<Offset>) -> Unit)?,
     onPlanarPointSelected: ((Int) -> Unit)?,
     markerColorArgb: Int,
     markerSizeDp: Float,
@@ -914,6 +970,8 @@ private fun ViewerPanel(
             onPlanarPointMoved = onPlanarPointMoved,
             onPlanarPointSelected = onPlanarPointSelected,
             showTrackPointMarkers = showMotionPlanarPoints,
+            cleanupBrushActive = cleanupBrushActive,
+            onCleanupStroke = onCleanupStroke,
             planarBoundary = planarBoundary,
             planarReferenceBoundary = planarReferenceBoundary,
             connectPlanarBoundary = connectPlanarBoundary,
