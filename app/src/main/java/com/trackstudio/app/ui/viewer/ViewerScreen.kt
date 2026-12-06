@@ -281,9 +281,31 @@ fun ViewerScreen(
         }
     }
     val currentMotionObservations = state.motionObservationsByFrame[state.playback.currentFrame].orEmpty().ifEmpty {
-        if (state.motionStartFrame == state.playback.currentFrame) state.motionPoints.map { point ->
+        val frame = state.playback.currentFrame
+        val interpolated = state.editorKeyframes
+            .filter { it.targetType == "MOTION_POINT" && it.values.size >= 2 }
+            .groupBy { it.targetId }
+            .mapNotNull { (pointId, samples) ->
+                val ordered = samples.sortedBy { it.frameIndex }
+                val before = ordered.lastOrNull { it.frameIndex <= frame }
+                val after = ordered.firstOrNull { it.frameIndex >= frame }
+                val values = when {
+                    before != null && after != null && before.frameIndex != after.frameIndex ->
+                        com.trackstudio.app.viewmodel.EditorKeyframeInterpolator.interpolate(before, after, frame)
+                    before != null -> before.values
+                    after != null -> after.values
+                    else -> null
+                } ?: return@mapNotNull null
+                com.trackstudio.app.motion.model.MotionTrackObservation(
+                    pointId, frame, values[0], values[1],
+                    minOf(before?.confidence ?: 1f, after?.confidence ?: 1f),
+                    com.trackstudio.app.motion.model.MotionTrackStatus.TRACKED
+                )
+            }
+        if (interpolated.isNotEmpty()) interpolated
+        else if (state.motionStartFrame == frame) state.motionPoints.map { point ->
             com.trackstudio.app.motion.model.MotionTrackObservation(
-                point.id, state.playback.currentFrame, point.x, point.y, 1f,
+                point.id, frame, point.x, point.y, 1f,
                 com.trackstudio.app.motion.model.MotionTrackStatus.TRACKED
             )
         } else emptyList()
