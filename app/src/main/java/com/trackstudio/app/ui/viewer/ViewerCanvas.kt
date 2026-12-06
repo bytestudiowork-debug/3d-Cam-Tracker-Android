@@ -576,15 +576,17 @@ fun ViewerCanvas(
                             val d = p10.y - p00.y + g * p10.y
                             val e = p01.y - p00.y + h * p01.y
                             fun surfacePoint(u: Float, v: Float): Offset {
-                                val denominator = g * u + h * v + 1.0
+                                val uf = u.toDouble()
+                                val vf = v.toDouble()
+                                val denominator = g * uf + h * vf + 1.0
                                 if (kotlin.math.abs(denominator) < 1e-8) {
                                     val top = p00 + (p10 - p00) * u
                                     val bottom = p01 + (p11 - p01) * u
                                     return top + (bottom - top) * v
                                 }
                                 return Offset(
-                                    ((a * u + b * v + p00.x) / denominator).toFloat(),
-                                    ((d * u + e * v + p00.y) / denominator).toFloat()
+                                    ((a * uf + b * vf + p00.x) / denominator).toFloat(),
+                                    ((d * uf + e * vf + p00.y) / denominator).toFloat()
                                 )
                             }
                             val center = Offset(
