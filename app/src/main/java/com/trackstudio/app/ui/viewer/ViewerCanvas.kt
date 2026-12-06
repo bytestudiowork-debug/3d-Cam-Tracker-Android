@@ -102,6 +102,7 @@ fun ViewerCanvas(
     onImageCoordinateTap: ((x: Float, y: Float) -> Unit)? = null,
     allowPointEditing: Boolean = true,
     planarBoundary: List<PlanarPoint> = emptyList(),
+    planarReferenceBoundary: List<PlanarPoint> = emptyList(),
     connectPlanarBoundary: Boolean = true,
     showPlaneGrid: Boolean = false,
     planeGridTranslationX: Float = 0f,
@@ -541,41 +542,28 @@ fun ViewerCanvas(
                         }
                         drawCircle(color, 1.15.dp.toPx(), center)
                     }
-                    if (showPlaneGrid && planarBoundary.size >= 3) {
-                        // Build a convex surface outline from the current tracked boundary/seeds.
-                        // This supports rectangles, polygons and manual circular-search seeds.
-                        val sortedBoundary = planarBoundary.map(::projectSurfacePoint)
-                            .sortedWith(compareBy<Offset> { it.x }.thenBy { it.y })
-                        fun cross(o: Offset, a: Offset, b: Offset): Float =
-                            (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
-                        val lowerHull = mutableListOf<Offset>()
-                        sortedBoundary.forEach { point ->
-                            while (lowerHull.size >= 2 && cross(lowerHull[lowerHull.lastIndex - 1], lowerHull.last(), point) <= 0f) {
-                                lowerHull.removeAt(lowerHull.lastIndex)
-                            }
-                            lowerHull.add(point)
-                        }
-                        val upperHull = mutableListOf<Offset>()
-                        sortedBoundary.asReversed().forEach { point ->
-                            while (upperHull.size >= 2 && cross(upperHull[upperHull.lastIndex - 1], upperHull.last(), point) <= 0f) {
-                                upperHull.removeAt(upperHull.lastIndex)
-                            }
-                            upperHull.add(point)
-                        }
-                        val hull = (lowerHull.dropLast(1) + upperHull.dropLast(1)).distinct()
-                        if (hull.size >= 3) {
-                            val p00 = hull.minBy { it.x + it.y }
-                            val p10 = hull.maxBy { it.x - it.y }
-                            val p11 = hull.maxBy { it.x + it.y }
-                            val p01Candidate = hull.minBy { it.x - it.y }
-                            fun distanceSquared(a: Offset, b: Offset): Float {
-                                val dx = a.x - b.x
-                                val dy = a.y - b.y
-                                return dx * dx + dy * dy
-                            }
-                            val p01 = if (listOf(p00, p10, p11).any { distanceSquared(it, p01Candidate) < 1f }) {
-                                p00 + (p11 - p10)
-                            } else p01Candidate
+                    if (showPlaneGrid && planarBoundary.size >= 4) {
+                        val reference = planarReferenceBoundary.takeIf {
+                            it.size == planarBoundary.size && it.size >= 4
+                        } ?: planarBoundary
+                        val referencePoints = reference.map(::projectSurfacePoint)
+                        val currentPoints = planarBoundary.map(::projectSurfacePoint)
+                        fun chooseCorner(selector: (Offset) -> Float): Int =
+                            referencePoints.indices.maxByOrNull { selector(referencePoints[it]) } ?: 0
+                        val topLeftIndex = chooseCorner { -it.x - it.y }
+                        val topRightIndex = chooseCorner { it.x - it.y }
+                        val bottomRightIndex = chooseCorner { it.x + it.y }
+                        val bottomLeftIndex = chooseCorner { -it.x + it.y }
+                        val cornerIndices = listOf(topLeftIndex, topRightIndex, bottomRightIndex, bottomLeftIndex)
+                        if (cornerIndices.distinct().size == 4) {
+                            // The grid's reference geometry is fixed at the frame where
+                            // tracking began. Each frame supplies the corresponding tracked
+                            // surface points in the SAME order. This is the planar
+                            // matchmove transform; never derive the grid from a fresh hull.
+                            val p00 = currentPoints[topLeftIndex]
+                            val p10 = currentPoints[topRightIndex]
+                            val p11 = currentPoints[bottomRightIndex]
+                            val p01 = currentPoints[bottomLeftIndex]
                             val dx1 = (p10.x - p11.x).toDouble()
                             val dx2 = (p01.x - p11.x).toDouble()
                             val dx3 = (p00.x - p10.x + p11.x - p01.x).toDouble()
@@ -606,11 +594,13 @@ fun ViewerCanvas(
                                 )
                             }
                             val gridCenter = Offset(
-                                hull.map { it.x }.average().toFloat(),
-                                hull.map { it.y }.average().toFloat()
+                                listOf(p00, p10, p11, p01).map { it.x }.average().toFloat(),
+                                listOf(p00, p10, p11, p01).map { it.y }.average().toFloat()
                             )
-                            val gridUnitX = (hull.maxOf { it.x } - hull.minOf { it.x }).coerceAtLeast(1f) * 0.5f
-                            val gridUnitY = (hull.maxOf { it.y } - hull.minOf { it.y }).coerceAtLeast(1f) * 0.5f
+                            val gridUnitX = ((p10 - p00).getDistance() + (p11 - p01).getDistance())
+                                .coerceAtLeast(2f) * 0.25f
+                            val gridUnitY = ((p01 - p00).getDistance() + (p11 - p10).getDistance())
+                                .coerceAtLeast(2f) * 0.25f
                             val rx = Math.toRadians(planeGridRotationX.toDouble())
                             val ry = Math.toRadians(planeGridRotationY.toDouble())
                             val rz = Math.toRadians(planeGridRotationZ.toDouble())
@@ -641,26 +631,21 @@ fun ViewerCanvas(
                             }
                             val gridColor = Color(0xFF70D6FF).copy(alpha = 0.82f * markerOpacity)
                             val gridStroke = 0.95.dp.toPx()
-                            // Draw only the matchmoved grid. The tracked feature points are
-                            // tracking data, not a polygon outline, so never connect them here.
-                            // planarBoundary is selected from the current frame's tracked
-                            // boundary; rebuilding the surface projection per frame makes
-                            // this grid follow the planar homography throughout playback.
                             for (index in 0..10) {
-                                    val t = index / 10f
-                                    val major = index == 0 || index == 5 || index == 10
-                                    drawLine(
-                                        if (index == 5) Color(0xFFFF6B6B).copy(alpha = markerOpacity) else gridColor,
-                                        transformGridPoint(surfacePoint(t, 0f)),
-                                        transformGridPoint(surfacePoint(t, 1f)),
-                                        strokeWidth = if (major) gridStroke * 1.7f else gridStroke
-                                    )
-                                    drawLine(
-                                        if (index == 5) Color(0xFF65D98B).copy(alpha = markerOpacity) else gridColor,
-                                        transformGridPoint(surfacePoint(0f, t)),
-                                        transformGridPoint(surfacePoint(1f, t)),
-                                        strokeWidth = if (major) gridStroke * 1.7f else gridStroke
-                                    )
+                                val t = index / 10f
+                                val major = index == 0 || index == 5 || index == 10
+                                drawLine(
+                                    if (index == 5) Color(0xFFFF6B6B).copy(alpha = markerOpacity) else gridColor,
+                                    transformGridPoint(surfacePoint(t, 0f)),
+                                    transformGridPoint(surfacePoint(t, 1f)),
+                                    strokeWidth = if (major) gridStroke * 1.7f else gridStroke
+                                )
+                                drawLine(
+                                    if (index == 5) Color(0xFF65D98B).copy(alpha = markerOpacity) else gridColor,
+                                    transformGridPoint(surfacePoint(0f, t)),
+                                    transformGridPoint(surfacePoint(1f, t)),
+                                    strokeWidth = if (major) gridStroke * 1.7f else gridStroke
+                                )
                             }
                         }
                     }

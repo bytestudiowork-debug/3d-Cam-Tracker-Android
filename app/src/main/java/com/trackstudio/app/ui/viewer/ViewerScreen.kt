@@ -392,6 +392,9 @@ fun ViewerScreen(
                             planarBoundary = state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.size >= 3 }
                                 ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints
                                 else planarSurface?.boundary ?: state.planarDraftPoints,
+                            planarReferenceBoundary = state.planarBoundariesByFrame.minByOrNull { it.key }?.value
+                                ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints
+                                else planarSurface?.boundary ?: state.planarDraftPoints,
                             connectPlanarBoundary = planarSelectionTool == "Rectangle" || planarSelectionTool == "Polygon",
                             planeGridTranslationX = planeGridTranslationX,
                             planeGridTranslationY = planeGridTranslationY,

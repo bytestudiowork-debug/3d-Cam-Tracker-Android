@@ -1123,8 +1123,7 @@ class ViewerViewModel(
                 isPlanarTracking = true,
                 planarTrackingProgress = 0f,
                 planarTrackingError = null,
-                planarBoundariesByFrame = state.planarBoundariesByFrame.filterKeys { it <= startFrame } +
-                    (startFrame to initialTrackedPoints)
+                planarBoundariesByFrame = mapOf(startFrame to initialTrackedPoints)
             )
         }
         planarTrackingJob = viewModelScope.launch {
@@ -1182,8 +1181,23 @@ class ViewerViewModel(
                         val isTracked: Boolean
                         if (pointBasedMode) {
                             val result = pointEngine!!.trackNext(gray, frameIndex)
-                            trackedPoints = result.trackedPoints
-                            isTracked = result.tracked
+                            isTracked = result.tracked && result.homography != null
+                            val matrix = result.homography
+                            trackedPoints = if (isTracked && matrix != null) {
+                                initialTrackedPoints.map { point ->
+                                    val denominator = matrix[6] * point.x + matrix[7] * point.y + matrix[8]
+                                    if (!denominator.isFinite() || kotlin.math.abs(denominator) < 1e-12) {
+                                        point
+                                    } else {
+                                        PlanarPoint(
+                                            (matrix[0] * point.x + matrix[1] * point.y + matrix[2]) / denominator,
+                                            (matrix[3] * point.x + matrix[4] * point.y + matrix[5]) / denominator
+                                        )
+                                    }
+                                }
+                            } else {
+                                initialTrackedPoints
+                            }
                         } else {
                             val result = engine!!.trackNext(gray, frameIndex)
                             trackedPoints = result.surface.vertices.map { PlanarPoint(it.x, it.y) }
