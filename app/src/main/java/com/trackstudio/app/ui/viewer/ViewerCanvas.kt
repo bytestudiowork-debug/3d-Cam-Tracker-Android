@@ -188,6 +188,8 @@ fun ViewerCanvas(
     onPlanarCoordinateTap: ((Float, Float) -> Unit)? = null,
     onPlanarPointMoveStarted: (() -> Unit)? = null,
     onPlanarPointMoved: ((Int, Float, Float) -> Unit)? = null,
+    onPlanarPointSelected: ((Int) -> Unit)? = null,
+    showTrackPointMarkers: Boolean = true,
     backgroundColor: Color = PanelSurface,
     showZoomLabel: Boolean = true
 ) {
@@ -204,6 +206,7 @@ fun ViewerCanvas(
     val currentPlanarManualPoints by rememberUpdatedState(planarManualPoints)
     val currentOnPlanarPointMoveStarted by rememberUpdatedState(onPlanarPointMoveStarted)
     val currentOnPlanarPointMoved by rememberUpdatedState(onPlanarPointMoved)
+    val currentOnPlanarPointSelected by rememberUpdatedState(onPlanarPointSelected)
     val currentAllowPointEditing by rememberUpdatedState(allowPointEditing)
     val motionHitRadiusPx = with(LocalDensity.current) { 28.dp.toPx() }
     val trackStudioLogoBitmap = remember { createTrackStudioLogoBitmap() }
@@ -367,10 +370,10 @@ fun ViewerCanvas(
                 }
             }
             .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight, currentPlanarManualPoints.size) {
-                if (currentOnPlanarPointMoved != null && currentPlanarManualPoints.isNotEmpty()) awaitEachGesture {
+                if ((currentOnPlanarPointMoved != null || currentOnPlanarPointSelected != null) && currentPlanarManualPoints.isNotEmpty()) awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val image = currentBitmap ?: return@awaitEachGesture
-                    val movePoint = currentOnPlanarPointMoved ?: return@awaitEachGesture
+                    val movePoint = currentOnPlanarPointMoved
                     val imagePosition = screenToImageCoordinates(down.position, image, containerSize, transform)
                         ?: return@awaitEachGesture
                     val scaleX = if (trackingCoordinateWidth > 0) image.width.toFloat() / trackingCoordinateWidth else 1f
@@ -386,9 +389,10 @@ fun ViewerCanvas(
                     val fitScale = min(containerSize.width.toFloat() / image.width, containerSize.height.toFloat() / image.height)
                     val imageHitRadius = motionHitRadiusPx / (fitScale * transform.zoom).coerceAtLeast(0.001f)
                     if (dx * dx + dy * dy > imageHitRadius * imageHitRadius) return@awaitEachGesture
+                    currentOnPlanarPointSelected?.invoke(nearest)
                     down.consume()
                     val drag = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
-                    if (drag != null) {
+                    if (drag != null && movePoint != null) {
                         currentOnPlanarPointMoveStarted?.invoke()
                         fun updatePoint(position: Offset) {
                             val moved = screenToImageCoordinates(position, image, containerSize, transform) ?: return
@@ -699,7 +703,7 @@ fun ViewerCanvas(
                             }
                         }
                     }
-                    if (planarBoundary.isNotEmpty()) {
+                    if (showTrackPointMarkers && planarBoundary.isNotEmpty()) {
                         val path = Path()
                         planarBoundary.forEachIndexed { index, point ->
                             val planarCenter = projectSurfacePoint(point)
@@ -715,7 +719,7 @@ fun ViewerCanvas(
                                 style = Stroke(width = 0.8.dp.toPx()))
                         }
                     }
-                    planarManualPoints.forEach { point ->
+                    if (showTrackPointMarkers) planarManualPoints.forEach { point ->
                         val center = projectSurfacePoint(point)
                         val circleColor = visibleMarkerColor.copy(alpha = visibleMarkerColor.alpha * 0.62f)
                         val searchRadius = planarManualSearchRadiusPx.coerceIn(12f, 240f) *
@@ -750,7 +754,7 @@ fun ViewerCanvas(
                             cap = androidx.compose.ui.graphics.StrokeCap.Round
                         )
                     }
-                    motionObservations.forEach { observation ->
+                    if (showTrackPointMarkers) motionObservations.forEach { observation ->
                         val center = Offset(
                             imageLeft + observation.x * coordinateScaleX * fitScale,
                             imageTop + observation.y * coordinateScaleY * fitScale
