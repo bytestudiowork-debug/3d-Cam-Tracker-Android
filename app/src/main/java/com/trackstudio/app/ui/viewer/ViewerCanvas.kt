@@ -615,9 +615,11 @@ fun ViewerCanvas(
                         }
                         drawCircle(color, 1.15.dp.toPx(), center)
                     }
-                    if (showPlaneGrid && planarBoundary.size >= 4 &&
-                        planarReferenceBoundary.size == planarBoundary.size) {
-                        val referencePoints = planarReferenceBoundary.map(::projectSurfacePoint)
+                    if (showPlaneGrid && planarBoundary.size >= 4) {
+                        val reference = planarReferenceBoundary.takeIf {
+                            it.size == planarBoundary.size && it.size >= 4
+                        } ?: planarBoundary
+                        val referencePoints = reference.map(::projectSurfacePoint)
                         val currentPoints = planarBoundary.map(::projectSurfacePoint)
                         val minX = referencePoints.minOf { it.x }
                         val maxX = referencePoints.maxOf { it.x }
@@ -654,8 +656,8 @@ fun ViewerCanvas(
                                 val y3 = x2 * kotlin.math.sin(rz).toFloat() + y1 * kotlin.math.cos(rz).toFloat()
                                 val perspective = (1f / (1f + z2 * 0.8f + planeGridTranslationZ * 0.15f)
                                     .coerceAtLeast(0.2f)).coerceIn(0.25f, 4f)
-                                val mappedU = (0.5f + x3 + planeGridTranslationX * 0.5f) * perspective
-                                val mappedV = (0.5f + y3 + planeGridTranslationY * 0.5f) * perspective
+                                val mappedU = 0.5f + (x3 + planeGridTranslationX * 0.5f) * perspective
+                                val mappedV = 0.5f + (y3 + planeGridTranslationY * 0.5f) * perspective
                                 return project(mappedU, mappedV)
                             }
                             val left = 0.17f
