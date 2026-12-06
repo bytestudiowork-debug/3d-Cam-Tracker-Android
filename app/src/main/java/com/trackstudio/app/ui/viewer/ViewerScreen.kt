@@ -161,6 +161,7 @@ fun ViewerScreen(
     }
     var anchorLineWidthDp by remember { mutableFloatStateOf(2.2f) }
     var activeToolPopup by remember { mutableStateOf<String?>(null) }
+    var manualTrackingActive by remember { mutableStateOf(false) }
     var showReconstructionViewport by remember { mutableStateOf(false) }
     var selectedTrackingMode by remember { mutableStateOf("3D Cam Track") }
     // The selected tool is user-owned state. A previously completed tracker restored
@@ -517,6 +518,48 @@ fun ViewerScreen(
                             useColmapRecovery = colmapRecoveryEnabled,
                             onColmapRecoveryChanged = { colmapRecoveryEnabled = it },
                             onClearMotionPoints = viewModel::clearMotionPoints,
+                        manualTrackingActive = manualTrackingActive,
+                        keyframeCount = state.editorKeyframes.size,
+                        onManualTrackingSelected = {
+                            manualTrackingActive = true
+                            selectedTrackingMode = "Motion Tracking"
+                            activeToolPopup = null
+                        },
+                        onAddKeyframe = {
+                            val frame = state.playback.currentFrame
+                            when (selectedTrackingMode) {
+                                "Motion Tracking" -> {
+                                    val point = state.motionPoints.firstOrNull { it.id == selectedMotionPointId } ?: state.motionPoints.lastOrNull()
+                                    val observation = point?.let { selected -> state.motionObservationsByFrame[frame].orEmpty().firstOrNull { it.pointId == selected.id } }
+                                    if (point != null) viewModel.addEditorKeyframe(point.id, "MOTION_POINT", listOf(observation?.x ?: point.x, observation?.y ?: point.y), "MANUAL")
+                                }
+                                "Planar Tracker" -> {
+                                    val points = state.planarBoundariesByFrame[frame] ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints else state.planarDraftPoints
+                                    if (points.isNotEmpty()) viewModel.addEditorKeyframe("planar-surface", "PLANAR_SURFACE", points.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) }, "MANUAL")
+                                }
+                            }
+                        },
+                            manualTrackingActive = manualTrackingActive,
+                            keyframeCount = state.editorKeyframes.size,
+                            onManualTrackingSelected = {
+                                manualTrackingActive = true
+                                selectedTrackingMode = "Motion Tracking"
+                                activeToolPopup = null
+                            },
+                            onAddKeyframe = {
+                                val frame = state.playback.currentFrame
+                                when (selectedTrackingMode) {
+                                    "Motion Tracking" -> {
+                                        val point = state.motionPoints.firstOrNull { it.id == selectedMotionPointId } ?: state.motionPoints.lastOrNull()
+                                        val observation = point?.let { selected -> state.motionObservationsByFrame[frame].orEmpty().firstOrNull { it.pointId == selected.id } }
+                                        if (point != null) viewModel.addEditorKeyframe(point.id, "MOTION_POINT", listOf(observation?.x ?: point.x, observation?.y ?: point.y), "MANUAL")
+                                    }
+                                    "Planar Tracker" -> {
+                                        val points = state.planarBoundariesByFrame[frame] ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints else state.planarDraftPoints
+                                        if (points.isNotEmpty()) viewModel.addEditorKeyframe("planar-surface", "PLANAR_SURFACE", points.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) }, "MANUAL")
+                                    }
+                                }
+                            },
                             planarSelectionTool = planarSelectionTool,
                             onPlanarSelectionToolChanged = ::selectPlanarSelectionTool,
                             planarFeatureMode = planarFeatureMode,
