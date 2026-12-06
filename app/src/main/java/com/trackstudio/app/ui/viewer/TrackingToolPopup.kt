@@ -559,7 +559,7 @@ private fun PopupSlider(
 }
 
 @Composable
-private fun MarkerColourSelector(selectedArgb: Int, onSelected: (Int) -> Unit) {
+internal fun MarkerColourSelector(selectedArgb: Int, onSelected: (Int) -> Unit) {
     val colours = listOf(0xFF00E5FF.toInt(), 0xFFFFD740.toInt(), 0xFF76FF03.toInt(), 0xFFFF4081.toInt(), 0xFFB388FF.toInt(), 0xFFFFFFFF.toInt())
     val currentSelectedArgb by rememberUpdatedState(selectedArgb)
     fun chooseHue(position: Offset, width: Float, height: Float) {
