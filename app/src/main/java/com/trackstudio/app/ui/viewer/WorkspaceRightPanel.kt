@@ -109,6 +109,10 @@ fun WorkspaceRightPanel(
     planarPointCount: Int,
     onPlanarFinishPolygon: () -> Unit,
     onPlanarClearSurface: () -> Unit,
+    manualTrackingActive: Boolean = false,
+    keyframeCount: Int = 0,
+    onAddKeyframe: () -> Unit = {},
+    onManualTrackingSelected: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember(projectName) { mutableStateOf("Tracking") }
@@ -168,7 +172,11 @@ fun WorkspaceRightPanel(
                 onPlanarSelectionToolChanged = onPlanarSelectionToolChanged,
                 onPlanarFinishPolygon = onPlanarFinishPolygon,
                 onPlanarClearSurface = onPlanarClearSurface,
-                onClearMotionPoints = onClearMotionPoints
+                onClearMotionPoints = onClearMotionPoints,
+                manualTrackingActive = manualTrackingActive,
+                keyframeCount = keyframeCount,
+                onAddKeyframe = onAddKeyframe,
+                onManualTrackingSelected = onManualTrackingSelected
             )
             else -> ProjectSummaryCard(projectName, fps, frameCount)
         }
@@ -530,10 +538,20 @@ private fun QuickActionsCard(
     onPlanarSelectionToolChanged: (String) -> Unit,
     onPlanarFinishPolygon: () -> Unit,
     onPlanarClearSurface: () -> Unit,
-    onClearMotionPoints: () -> Unit
+    onClearMotionPoints: () -> Unit,
+    manualTrackingActive: Boolean,
+    keyframeCount: Int,
+    onAddKeyframe: () -> Unit,
+    onManualTrackingSelected: () -> Unit
 ) {
     PanelCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ToolEntry(
+                "Manual Tracking",
+                "Place and edit keyframes by scrubbing through the footage.",
+                Icons.Outlined.GpsFixed,
+                onManualTrackingSelected
+            )
             ToolEntry(
                 "Motion Tracker",
                 "Point and Circle Search, engine selection and motion controls.",
@@ -550,6 +568,26 @@ private fun QuickActionsCard(
                 Icons.Outlined.Build,
                 onOpenTrackerTools
             )
+            if (manualTrackingActive) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
+                        .background(PanelSurfaceRaised).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("MANUAL TRACKING", color = AccentPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Scrub to a frame, place or select a Motion point in the viewer, then save its position as a keyframe. Planar surface keyframes can also be saved from the current points.",
+                        color = TextSecondary, fontSize = 10.sp
+                    )
+                    Text("KEYFRAMES · $keyframeCount", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        "＋  ADD KEYFRAME", color = AccentPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                            .background(Color(0x2236D9B5)).clickable(onClick = onAddKeyframe)
+                            .padding(horizontal = 10.dp, vertical = 9.dp)
+                    )
+                }
+            }
             ToolEntry(
                 "Test Object",
                 "Plane Grid, Push Pin and their display settings.",
