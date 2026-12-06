@@ -147,6 +147,7 @@ fun ViewerScreen(
     var planeGridTranslationX by remember { mutableFloatStateOf(0f) }
     var planeGridTranslationY by remember { mutableFloatStateOf(0f) }
     var planeGridTranslationZ by remember { mutableFloatStateOf(0f) }
+    var planeGridScale by remember { mutableFloatStateOf(1f) }
     var planeGridRotationX by remember { mutableFloatStateOf(0f) }
     var planeGridRotationY by remember { mutableFloatStateOf(0f) }
     var planeGridRotationZ by remember { mutableFloatStateOf(0f) }
@@ -739,6 +740,8 @@ fun ViewerScreen(
                 planeGridTranslationX = planeGridTranslationX,
                 planeGridTranslationY = planeGridTranslationY,
                 planeGridTranslationZ = planeGridTranslationZ,
+                planeGridScale = planeGridScale,
+                onPlaneGridScaleChanged = { planeGridScale = it.coerceIn(0.1f, 5f) },
                 planeGridRotationX = planeGridRotationX,
                 planeGridRotationY = planeGridRotationY,
                 planeGridRotationZ = planeGridRotationZ,
@@ -893,6 +896,7 @@ private fun ViewerPanel(
             planeGridTranslationX = planeGridTranslationX,
             planeGridTranslationY = planeGridTranslationY,
             planeGridTranslationZ = planeGridTranslationZ,
+            planeGridScale = planeGridScale,
             planeGridRotationX = planeGridRotationX,
             planeGridRotationY = planeGridRotationY,
             planeGridRotationZ = planeGridRotationZ,
