@@ -135,6 +135,14 @@ fun WorkspaceRightPanel(
                         "Scrub to a frame, select or place a tracking point in the viewer, then save its position as a keyframe. Planar surface keyframes can also be saved from the current tracked points.",
                         color = TextSecondary, fontSize = 11.sp
                     )
+                    Text("TRACKING TYPE", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    TrackingOptionSelector(
+                        selected = selectedTrackingMode,
+                        options = listOf("Motion Tracking", "Planar Tracker"),
+                        onSelected = onTrackingModeSelected,
+                        enabled = !isAutoTracking
+                    )
+                    Text("FRAME $currentFrame", color = TextSecondary, fontSize = 11.sp)
                     Text("KEYFRAMES · $keyframeCount", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     Text(
                         "＋  ADD KEYFRAME", color = AccentPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
