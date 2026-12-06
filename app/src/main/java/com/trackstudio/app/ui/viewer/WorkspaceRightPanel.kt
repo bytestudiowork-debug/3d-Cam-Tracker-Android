@@ -646,7 +646,7 @@ private fun QuickActionsCard(
                     Switch(checked = showMotionPlanarPoints, onCheckedChange = onMotionPlanarPointsChanged)
                 }
             }
-            if (selectedTrackingMode == "Planar Tracker" && planarSelectionTool == "Manual Points" && selectedPlanarManualPointIndex >= 0) {
+            if (selectedTrackingMode == "Planar Tracker" && selectedPlanarManualPointIndex >= 0) {
                 Text(
                     "DELETE SELECTED PLANAR POINT",
                     color = AccentError, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
