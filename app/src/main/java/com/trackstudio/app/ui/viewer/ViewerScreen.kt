@@ -130,6 +130,8 @@ fun ViewerScreen(
     var fullscreen by remember { mutableStateOf(false) }
     var panelOpen by remember { mutableStateOf(true) }
     var showTrackPointsOverlay by remember { mutableStateOf(false) }
+    var showMotionPlanarPoints by remember { mutableStateOf(true) }
+    var selectedPlanarManualPointIndex by remember { mutableIntStateOf(-1) }
     // Camera solve results should be visible immediately after a successful solve,
     // including when reopening a project with a saved camera reconstruction.
     LaunchedEffect(state.cameraSolveAvailable) {
@@ -413,6 +415,7 @@ fun ViewerScreen(
                                 { planarDragHistoryGroup = "planar_boundary_drag_${java.util.UUID.randomUUID()}" }
                             } else null,
                             onPlanarPointMoved = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking) { index, x, y -> movePlanarSelectionPoint(index, x, y) } else null,
+                            onPlanarPointSelected = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking) { index -> selectedPlanarManualPointIndex = index } else null,
                             planarBoundary = state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.size >= 3 }
                                 ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints
                                 else planarSurface?.boundary ?: state.planarDraftPoints,
@@ -447,6 +450,7 @@ planeGridRotationX = planeGridRotationX,
                                 else (state.currentBitmap?.height ?: sourceHeight)
                             } else 0,
                             showTrackPointsOverlay = showTrackPointsOverlay,
+                            showMotionPlanarPoints = showMotionPlanarPoints,
                             markerColorArgb = markerColorArgb,
                             markerSizeDp = markerSizeDp,
                             markerOutline = markerOutline,
@@ -542,6 +546,19 @@ planeGridRotationX = planeGridRotationX,
                             useColmapRecovery = colmapRecoveryEnabled,
                             onColmapRecoveryChanged = { colmapRecoveryEnabled = it },
                             onClearMotionPoints = viewModel::clearMotionPoints,
+                            showMotionPlanarPoints = showMotionPlanarPoints,
+                            onMotionPlanarPointsChanged = { showMotionPlanarPoints = it },
+                            selectedPlanarManualPointIndex = selectedPlanarManualPointIndex,
+                            onDeleteSelectedPlanarPoint = {
+                                val index = selectedPlanarManualPointIndex
+                                if (index in state.planarManualPoints.indices) {
+                                    viewModel.setPlanarManualPoints(
+                                        state.planarManualPoints.filterIndexed { pointIndex, _ -> pointIndex != index },
+                                        "planar_manual_delete_${java.util.UUID.randomUUID()}"
+                                    )
+                                }
+                                selectedPlanarManualPointIndex = -1
+                            },
                             manualTrackingActive = manualTrackingActive,
                             keyframeCount = state.editorKeyframes.size,
                             onManualTrackingSelected = {
@@ -839,6 +856,8 @@ private fun ViewerPanel(
     trackingCoordinateWidth: Int,
     trackingCoordinateHeight: Int,
     showTrackPointsOverlay: Boolean,
+    showMotionPlanarPoints: Boolean,
+    onPlanarPointSelected: ((Int) -> Unit)?,
     markerColorArgb: Int,
     markerSizeDp: Float,
     markerOutline: Boolean,
@@ -893,6 +912,8 @@ private fun ViewerPanel(
             onPlanarCoordinateTap = onPlanarCoordinateTap,
             onPlanarPointMoveStarted = onPlanarPointMoveStarted,
             onPlanarPointMoved = onPlanarPointMoved,
+            onPlanarPointSelected = onPlanarPointSelected,
+            showTrackPointMarkers = showMotionPlanarPoints,
             planarBoundary = planarBoundary,
             planarReferenceBoundary = planarReferenceBoundary,
             connectPlanarBoundary = connectPlanarBoundary,
@@ -920,7 +941,7 @@ private fun ViewerPanel(
 
 
 
-        if (selectedMotionPointId != null && motionObservations.any { it.pointId == selectedMotionPointId }) {
+        if (showMotionPlanarPoints && selectedMotionPointId != null && motionObservations.any { it.pointId == selectedMotionPointId }) {
             val pointNumber = motionObservations.indexOfFirst { it.pointId == selectedMotionPointId } + 1
             Row(
                 modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
