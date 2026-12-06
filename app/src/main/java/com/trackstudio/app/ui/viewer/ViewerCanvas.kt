@@ -70,6 +70,76 @@ data class ViewerTransform(
     }
 }
 
+private fun fitPlanarHomography(
+    reference: List<Offset>,
+    current: List<Offset>
+): DoubleArray? {
+    if (reference.size != current.size || reference.size < 4) return null
+    val weights = DoubleArray(reference.size) { 1.0 }
+    var solution: DoubleArray? = null
+
+    repeat(4) {
+        val normal = Array(8) { DoubleArray(8) }
+        val rhs = DoubleArray(8)
+        fun accumulate(row: DoubleArray, target: Double, weight: Double) {
+            for (r in 0 until 8) {
+                rhs[r] += weight * row[r] * target
+                for (c in 0 until 8) normal[r][c] += weight * row[r] * row[c]
+            }
+        }
+        for (i in reference.indices) {
+            val u = reference[i].x.toDouble()
+            val v = reference[i].y.toDouble()
+            val x = current[i].x.toDouble()
+            val y = current[i].y.toDouble()
+            val w = weights[i]
+            accumulate(doubleArrayOf(u, v, 1.0, 0.0, 0.0, 0.0, -u * x, -v * x), x, w)
+            accumulate(doubleArrayOf(0.0, 0.0, 0.0, u, v, 1.0, -u * y, -v * y), y, w)
+        }
+        val augmented = Array(8) { r -> DoubleArray(9) { c ->
+            if (c == 8) rhs[r] else normal[r][c]
+        } }
+        for (column in 0 until 8) {
+            var pivot = column
+            for (row in column + 1 until 8) {
+                if (kotlin.math.abs(augmented[row][column]) > kotlin.math.abs(augmented[pivot][column])) pivot = row
+            }
+            if (kotlin.math.abs(augmented[pivot][column]) < 1e-10) return null
+            val swap = augmented[column]
+            augmented[column] = augmented[pivot]
+            augmented[pivot] = swap
+            val divisor = augmented[column][column]
+            for (c in column until 9) augmented[column][c] /= divisor
+            for (row in 0 until 8) {
+                if (row == column) continue
+                val factor = augmented[row][column]
+                for (c in column until 9) augmented[row][c] -= factor * augmented[column][c]
+            }
+        }
+        val h = DoubleArray(9) { index -> if (index == 8) 1.0 else augmented[index][8] }
+        solution = h
+        val residuals = reference.indices.map { i ->
+            val u = reference[i].x.toDouble()
+            val v = reference[i].y.toDouble()
+            val denominator = h[6] * u + h[7] * v + 1.0
+            if (kotlin.math.abs(denominator) < 1e-10) Double.POSITIVE_INFINITY else {
+                val px = (h[0] * u + h[1] * v + h[2]) / denominator
+                val py = (h[3] * u + h[4] * v + h[5]) / denominator
+                kotlin.math.hypot(px - current[i].x, py - current[i].y)
+            }
+        }
+        val finite = residuals.filter { it.isFinite() }.sorted()
+        if (finite.isEmpty()) return null
+        val median = finite[finite.size / 2].coerceAtLeast(0.25)
+        val cutoff = median * 1.5
+        for (i in weights.indices) {
+            val residual = residuals[i]
+            weights[i] = if (!residual.isFinite()) 0.0 else if (residual <= cutoff) 1.0 else cutoff / residual
+        }
+    }
+    return solution
+}
+
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun ViewerCanvas(
@@ -544,117 +614,85 @@ fun ViewerCanvas(
                         }
                         drawCircle(color, 1.15.dp.toPx(), center)
                     }
-                    if (showPlaneGrid && planarBoundary.size >= 4) {
-                        val reference = planarReferenceBoundary.takeIf {
-                            it.size == planarBoundary.size && it.size >= 4
-                        } ?: planarBoundary
-                        val referencePoints = reference.map(::projectSurfacePoint)
+                    if (showPlaneGrid && planarBoundary.size >= 4 &&
+                        planarReferenceBoundary.size == planarBoundary.size) {
+                        val referencePoints = planarReferenceBoundary.map(::projectSurfacePoint)
                         val currentPoints = planarBoundary.map(::projectSurfacePoint)
-                        fun chooseCorner(selector: (Offset) -> Float): Int =
-                            referencePoints.indices.maxByOrNull { selector(referencePoints[it]) } ?: 0
-                        val topLeftIndex = chooseCorner { -it.x - it.y }
-                        val topRightIndex = chooseCorner { it.x - it.y }
-                        val bottomRightIndex = chooseCorner { it.x + it.y }
-                        val bottomLeftIndex = chooseCorner { -it.x + it.y }
-                        val cornerIndices = listOf(topLeftIndex, topRightIndex, bottomRightIndex, bottomLeftIndex)
-                        if (cornerIndices.distinct().size == 4) {
-                            val p00 = currentPoints[topLeftIndex]
-                            val p10 = currentPoints[topRightIndex]
-                            val p11 = currentPoints[bottomRightIndex]
-                            val p01 = currentPoints[bottomLeftIndex]
-                            val dx1 = (p10.x - p11.x).toDouble()
-                            val dx2 = (p01.x - p11.x).toDouble()
-                            val dx3 = (p00.x - p10.x + p11.x - p01.x).toDouble()
-                            val dy1 = (p10.y - p11.y).toDouble()
-                            val dy2 = (p01.y - p11.y).toDouble()
-                            val dy3 = (p00.y - p10.y + p11.y - p01.y).toDouble()
-                            val determinant = dx1 * dy2 - dx2 * dy1
-                            val g = if (kotlin.math.abs(determinant) > 1e-8) (dx3 * dy2 - dx2 * dy3) / determinant else 0.0
-                            val h = if (kotlin.math.abs(determinant) > 1e-8) (dx1 * dy3 - dx3 * dy1) / determinant else 0.0
-                            val a = p10.x - p00.x + g * p10.x
-                            val b = p01.x - p00.x + h * p01.x
-                            val d = p10.y - p00.y + g * p10.y
-                            val e = p01.y - p00.y + h * p01.y
-                            fun surfacePoint(u: Float, v: Float): Offset {
-                                val uf = u.toDouble()
-                                val vf = v.toDouble()
-                                val denominator = g * uf + h * vf + 1.0
-                                if (kotlin.math.abs(denominator) < 1e-8) {
-                                    val top = p00 + (p10 - p00) * u
-                                    val bottom = p01 + (p11 - p01) * u
-                                    return top + (bottom - top) * v
-                                }
-                                return Offset(
-                                    ((a * uf + b * vf + p00.x) / denominator).toFloat(),
-                                    ((d * uf + e * vf + p00.y) / denominator).toFloat()
-                                )
+                        val minX = referencePoints.minOf { it.x }
+                        val maxX = referencePoints.maxOf { it.x }
+                        val minY = referencePoints.minOf { it.y }
+                        val maxY = referencePoints.maxOf { it.y }
+                        val spanX = (maxX - minX).coerceAtLeast(1f)
+                        val spanY = (maxY - minY).coerceAtLeast(1f)
+                        val normalizedReference = referencePoints.map {
+                            Offset((it.x - minX) / spanX, (it.y - minY) / spanY)
+                        }
+                        // Fit one projective transform from every reference/current pair.
+                        // Iteratively reweighted least squares keeps all distributed points
+                        // involved while reducing the influence of mismatched features.
+                        val homography = fitPlanarHomography(normalizedReference, currentPoints)
+                        if (homography != null) {
+                            fun project(u: Float, v: Float): Offset? {
+                                val denominator = homography[6] * u + homography[7] * v + homography[8]
+                                if (!denominator.isFinite() || kotlin.math.abs(denominator) < 1e-9) return null
+                                val x = (homography[0] * u + homography[1] * v + homography[2]) / denominator
+                                val y = (homography[3] * u + homography[4] * v + homography[5]) / denominator
+                                return if (x.isFinite() && y.isFinite()) Offset(x.toFloat(), y.toFloat()) else null
                             }
-                            val center = Offset(
-                                listOf(p00, p10, p11, p01).map { it.x }.average().toFloat(),
-                                listOf(p00, p10, p11, p01).map { it.y }.average().toFloat()
-                            )
-                            val unitX = ((p10 - p00).getDistance() + (p11 - p01).getDistance()).coerceAtLeast(2f) * 0.25f
-                            val unitY = ((p01 - p00).getDistance() + (p11 - p10).getDistance()).coerceAtLeast(2f) * 0.25f
-                            val rx = Math.toRadians(planeGridRotationX.toDouble())
-                            val ry = Math.toRadians(planeGridRotationY.toDouble())
-                            val rz = Math.toRadians(planeGridRotationZ.toDouble())
-                            val cx = kotlin.math.cos(rx).toFloat()
-                            val sx = kotlin.math.sin(rx).toFloat()
-                            val cy = kotlin.math.cos(ry).toFloat()
-                            val sy = kotlin.math.sin(ry).toFloat()
-                            val cz = kotlin.math.cos(rz).toFloat()
-                            val sz = kotlin.math.sin(rz).toFloat()
-                            fun transformLogoPoint(point: Offset): Offset {
-                                val lx = (point.x - center.x) / unitX
-                                val ly = (point.y - center.y) / unitY
-                                val xAfterY = lx * cy
-                                val zAfterY = -lx * sy
-                                val yAfterX = ly * cx
-                                val zAfterX = ly * sx
-                                val rotatedZ = zAfterX + zAfterY
-                                val rotatedX = xAfterY * cz - yAfterX * sz
-                                val rotatedY = xAfterY * sz + yAfterX * cz
-                                val perspective = (4f / (4f + rotatedZ + planeGridTranslationZ * 1.5f)
-                                    .coerceAtLeast(1f)).coerceIn(0.25f, 4f)
-                                return Offset(
-                                    center.x + (rotatedX + planeGridTranslationX) * unitX * perspective,
-                                    center.y + (rotatedY + planeGridTranslationY) * unitY * perspective
-                                )
+                            fun transformLogoPoint(u: Float, v: Float): Offset? {
+                                val lx = (u - 0.5f) * planeGridScale.coerceIn(0.1f, 5f)
+                                val ly = (v - 0.5f) * planeGridScale.coerceIn(0.1f, 5f)
+                                val rx = Math.toRadians(planeGridRotationX.toDouble())
+                                val ry = Math.toRadians(planeGridRotationY.toDouble())
+                                val rz = Math.toRadians(planeGridRotationZ.toDouble())
+                                val y1 = ly * kotlin.math.cos(rx).toFloat()
+                                val z1 = ly * kotlin.math.sin(rx).toFloat()
+                                val x2 = lx * kotlin.math.cos(ry).toFloat() + z1 * kotlin.math.sin(ry).toFloat()
+                                val z2 = -lx * kotlin.math.sin(ry).toFloat() + z1 * kotlin.math.cos(ry).toFloat()
+                                val x3 = x2 * kotlin.math.cos(rz).toFloat() - y1 * kotlin.math.sin(rz).toFloat()
+                                val y3 = x2 * kotlin.math.sin(rz).toFloat() + y1 * kotlin.math.cos(rz).toFloat()
+                                val perspective = (1f / (1f + z2 * 0.8f + planeGridTranslationZ * 0.15f)
+                                    .coerceAtLeast(0.2f)).coerceIn(0.25f, 4f)
+                                val mappedU = (0.5f + x3 + planeGridTranslationX * 0.5f) * perspective
+                                val mappedV = (0.5f + y3 + planeGridTranslationY * 0.5f) * perspective
+                                return project(mappedU, mappedV)
                             }
-                            // The logo is a real textured image quad. Its four corners are
-                            // projected through the tracked surface homography each frame.
                             val left = 0.17f
                             val right = 0.83f
                             val top = 0.37f
                             val bottom = 0.63f
-                            val destination = floatArrayOf(
-                                transformLogoPoint(surfacePoint(left, top)).x,
-                                transformLogoPoint(surfacePoint(left, top)).y,
-                                transformLogoPoint(surfacePoint(right, top)).x,
-                                transformLogoPoint(surfacePoint(right, top)).y,
-                                transformLogoPoint(surfacePoint(right, bottom)).x,
-                                transformLogoPoint(surfacePoint(right, bottom)).y,
-                                transformLogoPoint(surfacePoint(left, bottom)).x,
-                                transformLogoPoint(surfacePoint(left, bottom)).y
+                            val corners = listOf(
+                                transformLogoPoint(left, top),
+                                transformLogoPoint(right, top),
+                                transformLogoPoint(right, bottom),
+                                transformLogoPoint(left, bottom)
                             )
-                            val source = floatArrayOf(
-                                0f, 0f,
-                                trackStudioLogoBitmap.width.toFloat(), 0f,
-                                trackStudioLogoBitmap.width.toFloat(), trackStudioLogoBitmap.height.toFloat(),
-                                0f, trackStudioLogoBitmap.height.toFloat()
-                            )
-                            val matrix = android.graphics.Matrix()
-                            if (matrix.setPolyToPoly(source, 0, destination, 0, 4)) {
-                                val nativeCanvas = drawContext.canvas.nativeCanvas
-                                val checkpoint = nativeCanvas.save()
-                                nativeCanvas.concat(matrix)
-                                nativeCanvas.drawBitmap(
-                                    trackStudioLogoBitmap, 0f, 0f,
-                                    android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG).apply {
-                                        alpha = (markerOpacity.coerceIn(0f, 1f) * 255f).roundToInt()
-                                    }
+                            if (corners.all { it != null }) {
+                                val destination = floatArrayOf(
+                                    corners[0]!!.x, corners[0]!!.y,
+                                    corners[1]!!.x, corners[1]!!.y,
+                                    corners[2]!!.x, corners[2]!!.y,
+                                    corners[3]!!.x, corners[3]!!.y
                                 )
-                                nativeCanvas.restoreToCount(checkpoint)
+                                val source = floatArrayOf(
+                                    0f, 0f,
+                                    trackStudioLogoBitmap.width.toFloat(), 0f,
+                                    trackStudioLogoBitmap.width.toFloat(), trackStudioLogoBitmap.height.toFloat(),
+                                    0f, trackStudioLogoBitmap.height.toFloat()
+                                )
+                                val matrix = android.graphics.Matrix()
+                                if (matrix.setPolyToPoly(source, 0, destination, 0, 4)) {
+                                    val nativeCanvas = drawContext.canvas.nativeCanvas
+                                    val checkpoint = nativeCanvas.save()
+                                    nativeCanvas.concat(matrix)
+                                    nativeCanvas.drawBitmap(
+                                        trackStudioLogoBitmap, 0f, 0f,
+                                        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG).apply {
+                                            alpha = (markerOpacity.coerceIn(0f, 1f) * 255f).roundToInt()
+                                        }
+                                    )
+                                    nativeCanvas.restoreToCount(checkpoint)
+                                }
                             }
                         }
                     }
