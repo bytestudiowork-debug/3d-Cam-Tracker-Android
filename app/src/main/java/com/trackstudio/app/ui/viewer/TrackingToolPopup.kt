@@ -113,6 +113,8 @@ internal fun TrackingToolPopup(
     planeGridTranslationX: Float,
     planeGridTranslationY: Float,
     planeGridTranslationZ: Float,
+    planeGridScale: Float,
+    onPlaneGridScaleChanged: (Float) -> Unit,
     planeGridRotationX: Float,
     planeGridRotationY: Float,
     planeGridRotationZ: Float,
@@ -476,6 +478,8 @@ internal fun TrackingToolPopup(
                     PopupSlider("Logo translation Y", planeGridTranslationY, { onPlaneGridTranslationChanged(planeGridTranslationX, it, planeGridTranslationZ) }, -2f..2f, onPopupTransparencyChanged)
                     Text("Z / depth · ${String.format(java.util.Locale.US, "%.2f", planeGridTranslationZ)}", color = TextPrimary, fontSize = 12.sp)
                     PopupSlider("Logo depth", planeGridTranslationZ, { onPlaneGridTranslationChanged(planeGridTranslationX, planeGridTranslationY, it) }, -2f..2f, onPopupTransparencyChanged)
+                    Text("LOGO SCALE · ${String.format(java.util.Locale.US, "%.2f", planeGridScale)}×", color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider("Logo scale", planeGridScale.coerceIn(0.1f, 5f), onPlaneGridScaleChanged, 0.1f..5f, onPopupTransparencyChanged)
                     Text("LOGO ROTATION", color = AccentPrimary, fontSize = 11.sp)
                     Text("Rotation X · ${planeGridRotationX.toInt()}°", color = TextPrimary, fontSize = 12.sp)
                     PopupSlider("Grid rotation X", planeGridRotationX, { onPlaneGridRotationChanged(it, planeGridRotationY, planeGridRotationZ) }, -180f..180f, onPopupTransparencyChanged)
