@@ -646,15 +646,6 @@ private fun QuickActionsCard(
                     Switch(checked = showMotionPlanarPoints, onCheckedChange = onMotionPlanarPointsChanged)
                 }
             }
-            if (selectedTrackingMode == "Planar Tracker" && selectedPlanarManualPointIndex >= 0) {
-                Text(
-                    "DELETE SELECTED PLANAR POINT",
-                    color = AccentError, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp))
-                        .background(AccentError.copy(alpha = 0.12f)).clickable(onClick = onDeleteSelectedPlanarPoint)
-                        .padding(horizontal = 12.dp, vertical = 11.dp)
-                )
-            }
             ToolEntry(
                 "Tracker Settings",
                 "Shared colour, size, outline, opacity and track-point appearance.",
@@ -667,47 +658,51 @@ private fun QuickActionsCard(
                 Icons.Outlined.ViewInAr,
                 onOpen3DTest
             )
-            if (cleanupAvailable) {
+            if (selectedTrackingMode == "Motion Tracking" || selectedTrackingMode == "Planar Tracker") {
                 SectionDivider()
                 Text("FOOTAGE CLEANUP", color = AccentPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                Text("Available after Motion or Planar tracking completes.", color = TextSecondary, fontSize = 10.sp)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text(
-                        "Colour Brush",
-                        color = if (cleanupBrushMode == "COLOR") AccentPrimary else TextPrimary,
-                        fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
-                            .background(PanelSurfaceRaised).clickable { onCleanupBrushModeChanged(if (cleanupBrushMode == "COLOR") "OFF" else "COLOR") }
-                            .padding(vertical = 10.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-                    Text(
-                        "Texture Clone",
-                        color = if (cleanupBrushMode == "CLONE") AccentPrimary else TextPrimary,
-                        fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
-                            .background(PanelSurfaceRaised).clickable { onCleanupBrushModeChanged(if (cleanupBrushMode == "CLONE") "OFF" else "CLONE") }
-                            .padding(vertical = 10.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-                }
-                if (cleanupBrushMode != "OFF") {
-                    Text("Brush size · ${cleanupBrushRadiusPx.toInt()} px", color = TextPrimary, fontSize = 11.sp)
-                    Slider(value = cleanupBrushRadiusPx.coerceIn(4f, 90f), onValueChange = onCleanupBrushRadiusChanged, valueRange = 4f..90f)
-                    if (cleanupBrushMode == "COLOR" || cleanupBrushMode == "PICKER") {
-                        Text("BRUSH COLOUR", color = TextSecondary, fontSize = 10.sp)
-                        MarkerColourSelector(cleanupBrushColorArgb, onCleanupBrushColorChanged)
+                if (!cleanupAvailable) {
+                    Text("Complete Motion or Planar tracking to enable the brushes.", color = TextSecondary, fontSize = 10.sp)
+                } else {
+                    Text("Brush the current footage frame.", color = TextSecondary, fontSize = 10.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text(
-                            "Pick colour from footage",
-                            color = AccentPrimary, fontSize = 11.sp,
-                            modifier = Modifier.fillMaxWidth().clickable { onCleanupBrushModeChanged("PICKER") }.padding(vertical = 6.dp)
+                            "Colour Brush",
+                            color = if (cleanupBrushMode == "COLOR") AccentPrimary else TextPrimary,
+                            fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
+                                .background(PanelSurfaceRaised).clickable { onCleanupBrushModeChanged(if (cleanupBrushMode == "COLOR") "OFF" else "COLOR") }
+                                .padding(vertical = 10.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        Text(
+                            "Texture Clone",
+                            color = if (cleanupBrushMode == "CLONE") AccentPrimary else TextPrimary,
+                            fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
+                                .background(PanelSurfaceRaised).clickable { onCleanupBrushModeChanged(if (cleanupBrushMode == "CLONE") "OFF" else "COLOR") }
+                                .padding(vertical = 10.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
                     }
-                    if (cleanupBrushMode == "CLONE") {
-                        Text("Tap a clean nearby area to set the source, then brush over the object. Source pixels are copied from the original frame.", color = TextSecondary, fontSize = 10.sp)
-                        Text("Set / reset clone source", color = AccentPrimary, fontSize = 11.sp,
-                            modifier = Modifier.fillMaxWidth().clickable(onClick = onResetCleanupCloneSource).padding(vertical = 5.dp))
+                    if (cleanupBrushMode != "OFF") {
+                        Text("Brush size · ${cleanupBrushRadiusPx.toInt()} px", color = TextPrimary, fontSize = 11.sp)
+                        Slider(value = cleanupBrushRadiusPx.coerceIn(4f, 90f), onValueChange = onCleanupBrushRadiusChanged, valueRange = 4f..90f)
+                        if (cleanupBrushMode == "COLOR" || cleanupBrushMode == "PICKER") {
+                            Text("BRUSH COLOUR", color = TextSecondary, fontSize = 10.sp)
+                            MarkerColourSelector(cleanupBrushColorArgb, onCleanupBrushColorChanged)
+                            Text(
+                                "Pick colour from footage",
+                                color = AccentPrimary, fontSize = 11.sp,
+                                modifier = Modifier.fillMaxWidth().clickable { onCleanupBrushModeChanged("PICKER") }.padding(vertical = 6.dp)
+                            )
+                        }
+                        if (cleanupBrushMode == "CLONE") {
+                            Text("Tap a clean nearby area to set the source, then brush over the object. Source pixels are copied from the original frame.", color = TextSecondary, fontSize = 10.sp)
+                            Text("Set / reset clone source", color = AccentPrimary, fontSize = 11.sp,
+                                modifier = Modifier.fillMaxWidth().clickable(onClick = onResetCleanupCloneSource).padding(vertical = 5.dp))
+                        }
+                        Text("Stop brush", color = AccentError, fontSize = 11.sp,
+                            modifier = Modifier.fillMaxWidth().clickable { onCleanupBrushModeChanged("OFF") }.padding(vertical = 6.dp))
                     }
-                    Text("Stop brush", color = AccentError, fontSize = 11.sp,
-                        modifier = Modifier.fillMaxWidth().clickable { onCleanupBrushModeChanged("OFF") }.padding(vertical = 6.dp))
                 }
             }
         }
