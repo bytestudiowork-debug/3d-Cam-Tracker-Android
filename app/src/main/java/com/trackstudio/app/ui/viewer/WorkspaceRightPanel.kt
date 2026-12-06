@@ -102,6 +102,10 @@ fun WorkspaceRightPanel(
     useColmapRecovery: Boolean,
     onColmapRecoveryChanged: (Boolean) -> Unit,
     onClearMotionPoints: () -> Unit,
+    showMotionPlanarPoints: Boolean = true,
+    onMotionPlanarPointsChanged: (Boolean) -> Unit = {},
+    selectedPlanarManualPointIndex: Int = -1,
+    onDeleteSelectedPlanarPoint: () -> Unit = {},
     planarSelectionTool: String,
     onPlanarSelectionToolChanged: (String) -> Unit,
     planarFeatureMode: String,
@@ -210,6 +214,10 @@ fun WorkspaceRightPanel(
                 onPlanarFinishPolygon = onPlanarFinishPolygon,
                 onPlanarClearSurface = onPlanarClearSurface,
                 onClearMotionPoints = onClearMotionPoints,
+                showMotionPlanarPoints = showMotionPlanarPoints,
+                onMotionPlanarPointsChanged = onMotionPlanarPointsChanged,
+                selectedPlanarManualPointIndex = selectedPlanarManualPointIndex,
+                onDeleteSelectedPlanarPoint = onDeleteSelectedPlanarPoint,
                 manualTrackingActive = manualTrackingActive,
                 keyframeCount = keyframeCount,
                 onAddKeyframe = onAddKeyframe,
@@ -577,6 +585,10 @@ private fun QuickActionsCard(
     onPlanarFinishPolygon: () -> Unit,
     onPlanarClearSurface: () -> Unit,
     onClearMotionPoints: () -> Unit,
+    showMotionPlanarPoints: Boolean,
+    onMotionPlanarPointsChanged: (Boolean) -> Unit,
+    selectedPlanarManualPointIndex: Int,
+    onDeleteSelectedPlanarPoint: () -> Unit,
     manualTrackingActive: Boolean,
     keyframeCount: Int,
     onAddKeyframe: () -> Unit,
@@ -600,6 +612,24 @@ private fun QuickActionsCard(
                 "Rectangle, Polygon and Circle Search, engine selection and surface controls.",
                 Icons.Outlined.ViewInAr
             ) { onOpenToolSettings("Planar Tracker") }
+            if (selectedTrackingMode == "Motion Tracking" || selectedTrackingMode == "Planar Tracker") {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Show Track Points", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Text("Hide markers to inspect the tracked footage and test object.", color = TextSecondary, fontSize = 10.sp)
+                    }
+                    Switch(checked = showMotionPlanarPoints, onCheckedChange = onMotionPlanarPointsChanged)
+                }
+            }
+            if (selectedTrackingMode == "Planar Tracker" && planarSelectionTool == "Manual Points" && selectedPlanarManualPointIndex >= 0) {
+                Text(
+                    "DELETE SELECTED PLANAR POINT",
+                    color = AccentError, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp))
+                        .background(AccentError.copy(alpha = 0.12f)).clickable(onClick = onDeleteSelectedPlanarPoint)
+                        .padding(horizontal = 12.dp, vertical = 11.dp)
+                )
+            }
             ToolEntry(
                 "Tracker Settings",
                 "Shared colour, size, outline, opacity and track-point appearance.",
