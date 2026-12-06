@@ -41,6 +41,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -106,6 +107,14 @@ fun WorkspaceRightPanel(
     onMotionPlanarPointsChanged: (Boolean) -> Unit = {},
     selectedPlanarManualPointIndex: Int = -1,
     onDeleteSelectedPlanarPoint: () -> Unit = {},
+    cleanupAvailable: Boolean = false,
+    cleanupBrushMode: String = "OFF",
+    cleanupBrushColorArgb: Int = 0xFFFF5252.toInt(),
+    cleanupBrushRadiusPx: Float = 18f,
+    onCleanupBrushModeChanged: (String) -> Unit = {},
+    onCleanupBrushColorChanged: (Int) -> Unit = {},
+    onCleanupBrushRadiusChanged: (Float) -> Unit = {},
+    onResetCleanupCloneSource: () -> Unit = {},
     planarSelectionTool: String,
     onPlanarSelectionToolChanged: (String) -> Unit,
     planarFeatureMode: String,
@@ -218,6 +227,14 @@ fun WorkspaceRightPanel(
                 onMotionPlanarPointsChanged = onMotionPlanarPointsChanged,
                 selectedPlanarManualPointIndex = selectedPlanarManualPointIndex,
                 onDeleteSelectedPlanarPoint = onDeleteSelectedPlanarPoint,
+                cleanupAvailable = cleanupAvailable,
+                cleanupBrushMode = cleanupBrushMode,
+                cleanupBrushColorArgb = cleanupBrushColorArgb,
+                cleanupBrushRadiusPx = cleanupBrushRadiusPx,
+                onCleanupBrushModeChanged = onCleanupBrushModeChanged,
+                onCleanupBrushColorChanged = onCleanupBrushColorChanged,
+                onCleanupBrushRadiusChanged = onCleanupBrushRadiusChanged,
+                onResetCleanupCloneSource = onResetCleanupCloneSource,
                 manualTrackingActive = manualTrackingActive,
                 keyframeCount = keyframeCount,
                 onAddKeyframe = onAddKeyframe,
@@ -589,6 +606,14 @@ private fun QuickActionsCard(
     onMotionPlanarPointsChanged: (Boolean) -> Unit,
     selectedPlanarManualPointIndex: Int,
     onDeleteSelectedPlanarPoint: () -> Unit,
+    cleanupAvailable: Boolean,
+    cleanupBrushMode: String,
+    cleanupBrushColorArgb: Int,
+    cleanupBrushRadiusPx: Float,
+    onCleanupBrushModeChanged: (String) -> Unit,
+    onCleanupBrushColorChanged: (Int) -> Unit,
+    onCleanupBrushRadiusChanged: (Float) -> Unit,
+    onResetCleanupCloneSource: () -> Unit,
     manualTrackingActive: Boolean,
     keyframeCount: Int,
     onAddKeyframe: () -> Unit,
@@ -642,6 +667,49 @@ private fun QuickActionsCard(
                 Icons.Outlined.ViewInAr,
                 onOpen3DTest
             )
+            if (cleanupAvailable) {
+                SectionDivider()
+                Text("FOOTAGE CLEANUP", color = AccentPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text("Available after Motion or Planar tracking completes.", color = TextSecondary, fontSize = 10.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(
+                        "Colour Brush",
+                        color = if (cleanupBrushMode == "COLOR") AccentPrimary else TextPrimary,
+                        fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
+                            .background(PanelSurfaceRaised).clickable { onCleanupBrushModeChanged(if (cleanupBrushMode == "COLOR") "OFF" else "COLOR") }
+                            .padding(vertical = 10.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Text(
+                        "Texture Clone",
+                        color = if (cleanupBrushMode == "CLONE") AccentPrimary else TextPrimary,
+                        fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
+                            .background(PanelSurfaceRaised).clickable { onCleanupBrushModeChanged(if (cleanupBrushMode == "CLONE") "OFF" else "CLONE") }
+                            .padding(vertical = 10.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
+                if (cleanupBrushMode != "OFF") {
+                    Text("Brush size · ${cleanupBrushRadiusPx.toInt()} px", color = TextPrimary, fontSize = 11.sp)
+                    Slider(value = cleanupBrushRadiusPx.coerceIn(4f, 90f), onValueChange = onCleanupBrushRadiusChanged, valueRange = 4f..90f)
+                    if (cleanupBrushMode == "COLOR" || cleanupBrushMode == "PICKER") {
+                        Text("BRUSH COLOUR", color = TextSecondary, fontSize = 10.sp)
+                        MarkerColourSelector(cleanupBrushColorArgb, onCleanupBrushColorChanged)
+                        Text(
+                            "Pick colour from footage",
+                            color = AccentPrimary, fontSize = 11.sp,
+                            modifier = Modifier.fillMaxWidth().clickable { onCleanupBrushModeChanged("PICKER") }.padding(vertical = 6.dp)
+                        )
+                    }
+                    if (cleanupBrushMode == "CLONE") {
+                        Text("Tap a clean nearby area to set the source, then brush over the object. Source pixels are copied from the original frame.", color = TextSecondary, fontSize = 10.sp)
+                        Text("Set / reset clone source", color = AccentPrimary, fontSize = 11.sp,
+                            modifier = Modifier.fillMaxWidth().clickable(onClick = onResetCleanupCloneSource).padding(vertical = 5.dp))
+                    }
+                    Text("Stop brush", color = AccentError, fontSize = 11.sp,
+                        modifier = Modifier.fillMaxWidth().clickable { onCleanupBrushModeChanged("OFF") }.padding(vertical = 6.dp))
+                }
+            }
         }
     }
 }
