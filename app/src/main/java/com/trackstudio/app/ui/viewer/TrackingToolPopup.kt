@@ -464,19 +464,19 @@ internal fun TrackingToolPopup(
                         onDraggingChanged = onPopupTransparencyChanged)
                 } else if (title == "Test Object") {
                     Text("PLANAR TEST OBJECT", color = AccentPrimary, fontSize = 11.sp)
-                    PopupSwitch("Show Plane Grid", showPlaneGrid, onPlaneGridChanged)
+                    PopupSwitch("Show TrackStudio Logo", showPlaneGrid, onPlaneGridChanged)
                     Text(
-                        "The grid stays attached to the moving planar track. These controls move and rotate the grid independently while the tracked surface remains fixed.",
+                        "The TrackStudio wordmark is projected as an image onto the tracked surface. Translation and rotation adjust the logo independently of the tracking points.",
                         color = TextSecondary, fontSize = 10.sp
                     )
-                    Text("GRID TRANSLATION", color = AccentPrimary, fontSize = 11.sp)
+                    Text("LOGO TRANSLATION", color = AccentPrimary, fontSize = 11.sp)
                     Text("X · ${String.format(java.util.Locale.US, "%.2f", planeGridTranslationX)}", color = TextPrimary, fontSize = 12.sp)
-                    PopupSlider("Grid translation X", planeGridTranslationX, { onPlaneGridTranslationChanged(it, planeGridTranslationY, planeGridTranslationZ) }, -2f..2f, onPopupTransparencyChanged)
+                    PopupSlider("Logo translation X", planeGridTranslationX, { onPlaneGridTranslationChanged(it, planeGridTranslationY, planeGridTranslationZ) }, -2f..2f, onPopupTransparencyChanged)
                     Text("Y · ${String.format(java.util.Locale.US, "%.2f", planeGridTranslationY)}", color = TextPrimary, fontSize = 12.sp)
-                    PopupSlider("Grid translation Y", planeGridTranslationY, { onPlaneGridTranslationChanged(planeGridTranslationX, it, planeGridTranslationZ) }, -2f..2f, onPopupTransparencyChanged)
+                    PopupSlider("Logo translation Y", planeGridTranslationY, { onPlaneGridTranslationChanged(planeGridTranslationX, it, planeGridTranslationZ) }, -2f..2f, onPopupTransparencyChanged)
                     Text("Z / depth · ${String.format(java.util.Locale.US, "%.2f", planeGridTranslationZ)}", color = TextPrimary, fontSize = 12.sp)
-                    PopupSlider("Grid translation Z", planeGridTranslationZ, { onPlaneGridTranslationChanged(planeGridTranslationX, planeGridTranslationY, it) }, -2f..2f, onPopupTransparencyChanged)
-                    Text("GRID ROTATION", color = AccentPrimary, fontSize = 11.sp)
+                    PopupSlider("Logo depth", planeGridTranslationZ, { onPlaneGridTranslationChanged(planeGridTranslationX, planeGridTranslationY, it) }, -2f..2f, onPopupTransparencyChanged)
+                    Text("LOGO ROTATION", color = AccentPrimary, fontSize = 11.sp)
                     Text("Rotation X · ${planeGridRotationX.toInt()}°", color = TextPrimary, fontSize = 12.sp)
                     PopupSlider("Grid rotation X", planeGridRotationX, { onPlaneGridRotationChanged(it, planeGridRotationY, planeGridRotationZ) }, -180f..180f, onPopupTransparencyChanged)
                     Text("Rotation Y · ${planeGridRotationY.toInt()}°", color = TextPrimary, fontSize = 12.sp)
@@ -484,7 +484,7 @@ internal fun TrackingToolPopup(
                     Text("Rotation Z · ${planeGridRotationZ.toInt()}°", color = TextPrimary, fontSize = 12.sp)
                     PopupSlider("Grid rotation Z", planeGridRotationZ, { onPlaneGridRotationChanged(planeGridRotationX, planeGridRotationY, it) }, -180f..180f, onPopupTransparencyChanged)
                     Text("Translation and rotation are applied in the tracked surface's local preview space. Z uses perspective scale in this 2D viewer; it is not a metric world-depth measurement.", color = TextSecondary, fontSize = 10.sp)
-                    Text("Reset grid transform", color = AccentPrimary, fontSize = 12.sp,
+                    Text("Reset logo transform", color = AccentPrimary, fontSize = 12.sp,
                         modifier = Modifier.clickable(onClick = onResetPlaneGridTransform).padding(5.dp))
                     Text("3D OBJECT", color = AccentPrimary, fontSize = 11.sp)
                     PopupSwitch("Show Push Pin", showAnchorPin, onAnchorPinChanged)
