@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
@@ -94,6 +95,7 @@ fun PlaybackPanel(
     onTrimStartChanged: (Int) -> Unit,
     onTrimEndChanged: (Int) -> Unit,
     onResetTrim: () -> Unit,
+    keyframeFrames: List<Int> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val compactLayout = compact || LocalConfiguration.current.screenWidthDp < 430
@@ -142,7 +144,8 @@ fun PlaybackPanel(
                 trimEndFrame = if (playback.trimEndFrame >= 0) playback.trimEndFrame else playback.frameCount - 1,
                 onTrimStartChanged = onTrimStartChanged,
                 onTrimEndChanged = onTrimEndChanged,
-                onResetTrim = onResetTrim
+                onResetTrim = onResetTrim,
+                keyframeFrames = keyframeFrames
             )
         }
     }
@@ -331,7 +334,8 @@ private fun TimelineStrip(
     trimEndFrame: Int,
     onTrimStartChanged: (Int) -> Unit,
     onTrimEndChanged: (Int) -> Unit,
-    onResetTrim: () -> Unit
+    onResetTrim: () -> Unit,
+    keyframeFrames: List<Int> = emptyList()
 ) {
     if (frameCount <= 0) return
 
@@ -455,6 +459,19 @@ private fun TimelineStrip(
                         drawCircle(Color.White, radius = 7.dp.toPx(), center = Offset(rightTrimX, size.height * 0.5f))
                         drawCircle(AccentPrimary, radius = 4.dp.toPx(), center = Offset(leftTrimX, size.height * 0.5f))
                         drawCircle(AccentPrimary, radius = 4.dp.toPx(), center = Offset(rightTrimX, size.height * 0.5f))
+                    }
+                }
+                keyframeFrames.distinct().forEach { frame ->
+                    if (frame in visibleStart..visibleEnd) {
+                        val x = (frame - visibleStart).toFloat() / visibleSpan.coerceAtLeast(1) * size.width
+                        val marker = Path().apply {
+                            moveTo(x, 2.dp.toPx())
+                            lineTo(x + 4.dp.toPx(), 6.dp.toPx())
+                            lineTo(x, 10.dp.toPx())
+                            lineTo(x - 4.dp.toPx(), 6.dp.toPx())
+                            close()
+                        }
+                        drawPath(marker, Color(0xFFFFD166))
                     }
                 }
                 val playheadX = progress * size.width
