@@ -605,17 +605,8 @@ planeGridRotationX = planeGridRotationX,
                             onResetCleanupCloneSource = { cleanupCloneSource = null; cleanupCloneSnapshot = null },
                             selectedPlanarManualPointIndex = selectedPlanarManualPointIndex,
                             onDeleteSelectedPlanarPoint = {
-                                val index = selectedPlanarManualPointIndex
-                                if (selectedPlanarPointKind == "manual" && index in state.planarManualPoints.indices) {
-                                    viewModel.setPlanarManualPoints(
-                                        state.planarManualPoints.filterIndexed { pointIndex, _ -> pointIndex != index },
-                                        "planar_manual_delete_${java.util.UUID.randomUUID()}"
-                                    )
-                                } else if (selectedPlanarPointKind == "boundary" && index in state.planarDraftPoints.indices) {
-                                    viewModel.setPlanarDraftPoints(
-                                        state.planarDraftPoints.filterIndexed { pointIndex, _ -> pointIndex != index },
-                                        "planar_boundary_delete_${java.util.UUID.randomUUID()}"
-                                    )
+                                if (selectedPlanarManualPointIndex >= 0) {
+                                    viewModel.removePlanarPoint(selectedPlanarManualPointIndex, selectedPlanarPointKind)
                                 }
                                 selectedPlanarManualPointIndex = -1
                             },
