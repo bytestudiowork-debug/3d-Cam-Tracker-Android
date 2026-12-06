@@ -179,6 +179,7 @@ fun ViewerCanvas(
     planeGridTranslationX: Float = 0f,
     planeGridTranslationY: Float = 0f,
     planeGridTranslationZ: Float = 0f,
+    planeGridScale: Float = 1f,
     planeGridRotationX: Float = 0f,
     planeGridRotationY: Float = 0f,
     planeGridRotationZ: Float = 0f,
