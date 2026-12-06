@@ -781,6 +781,19 @@ class ViewerViewModel(
             state.copy(
                 motionPoints = existingPoints + point,
                 motionObservationsByFrame = state.motionObservationsByFrame + (frameIndex to updatedFrame),
+                editorKeyframes = run {
+                    val existing = state.editorKeyframes.firstOrNull {
+                        it.targetId == point.id && it.frameIndex == frameIndex
+                    }
+                    if (existing?.source == "MANUAL" || existing?.locked == true) state.editorKeyframes
+                    else (state.editorKeyframes.filterNot {
+                        it.targetId == point.id && it.frameIndex == frameIndex
+                    } + EditorKeyframe(
+                        id = existing?.id ?: "kf-seed-${point.id}-$frameIndex",
+                        frameIndex = frameIndex, targetId = point.id, targetType = "MOTION_POINT",
+                        values = listOf(point.x, point.y), source = "MANUAL"
+                    ))
+                },
                 motionStartFrame = frameIndex,
                 motionTrackingProgress = 0f,
                 motionTrackingError = null
