@@ -188,7 +188,7 @@ fun ViewerCanvas(
     onPlanarCoordinateTap: ((Float, Float) -> Unit)? = null,
     onPlanarPointMoveStarted: (() -> Unit)? = null,
     onPlanarPointMoved: ((Int, Float, Float) -> Unit)? = null,
-    onPlanarPointSelected: ((Int) -> Unit)? = null,
+    onPlanarPointSelected: ((String, Int) -> Unit)? = null,
     showTrackPointMarkers: Boolean = true,
     cleanupBrushActive: Boolean = false,
     onCleanupStroke: ((List<Offset>) -> Unit)? = null,
@@ -392,7 +392,7 @@ fun ViewerCanvas(
                     val fitScale = min(containerSize.width.toFloat() / image.width, containerSize.height.toFloat() / image.height)
                     val imageHitRadius = motionHitRadiusPx / (fitScale * transform.zoom).coerceAtLeast(0.001f)
                     if (dx * dx + dy * dy > imageHitRadius * imageHitRadius) return@awaitEachGesture
-                    currentOnPlanarPointSelected?.invoke(nearest)
+                    currentOnPlanarPointSelected?.invoke("manual", nearest)
                     down.consume()
                     val drag = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
                     if (drag != null && movePoint != null) {
@@ -418,10 +418,10 @@ fun ViewerCanvas(
                 }
             }
             .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight, currentPlanarBoundary.size) {
-                if (currentOnPlanarPointMoved != null && currentPlanarBoundary.isNotEmpty()) awaitEachGesture {
+                if ((currentOnPlanarPointMoved != null || currentOnPlanarPointSelected != null) && currentPlanarBoundary.isNotEmpty()) awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val image = currentBitmap ?: return@awaitEachGesture
-                    val movePoint = currentOnPlanarPointMoved ?: return@awaitEachGesture
+                    val movePoint = currentOnPlanarPointMoved
                     val boundary = currentPlanarBoundary
                     if (boundary.isEmpty()) return@awaitEachGesture
                     val imagePosition = screenToImageCoordinates(down.position, image, containerSize, transform)
@@ -442,9 +442,10 @@ fun ViewerCanvas(
                     )
                     val imageHitRadius = motionHitRadiusPx / (fitScale * transform.zoom).coerceAtLeast(0.001f)
                     if (dx * dx + dy * dy > imageHitRadius * imageHitRadius) return@awaitEachGesture
+                    currentOnPlanarPointSelected?.invoke("boundary", nearest)
                     down.consume()
                     val drag = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
-                    if (drag != null) {
+                    if (drag != null && movePoint != null) {
                         currentOnPlanarPointMoveStarted?.invoke()
                         fun updateVertex(position: Offset) {
                             screenToImageCoordinates(position, image, containerSize, transform)?.let { point ->
