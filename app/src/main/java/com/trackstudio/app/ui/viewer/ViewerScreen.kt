@@ -423,7 +423,8 @@ fun ViewerScreen(
                             planeGridTranslationX = planeGridTranslationX,
                             planeGridTranslationY = planeGridTranslationY,
                             planeGridTranslationZ = planeGridTranslationZ,
-                            planeGridRotationX = planeGridRotationX,
+                            planeGridScale = planeGridScale,
+planeGridRotationX = planeGridRotationX,
                             planeGridRotationY = planeGridRotationY,
                             planeGridRotationZ = planeGridRotationZ,
                             planarManualPoints = if (selectedTrackingMode == "Planar Tracker") {
@@ -828,6 +829,7 @@ private fun ViewerPanel(
     planeGridTranslationX: Float,
     planeGridTranslationY: Float,
     planeGridTranslationZ: Float,
+    planeGridScale: Float,
     planeGridRotationX: Float,
     planeGridRotationY: Float,
     planeGridRotationZ: Float,
