@@ -2,6 +2,7 @@ package com.trackstudio.app.viewmodel
 
 import android.content.Context
 import com.trackstudio.app.motion.model.MotionPoint
+import com.trackstudio.app.viewmodel.EditorKeyframe
 import com.trackstudio.app.motion.model.MotionSearchMode
 import com.trackstudio.app.motion.model.MotionTrackObservation
 import com.trackstudio.app.motion.model.MotionTrackStatus
@@ -26,7 +27,8 @@ internal object EditorTrackingResultStore {
         val planarObjectOffsetXDp: Float,
         val planarObjectOffsetYDp: Float,
         val planarObjectRotationX: Float,
-        val planarObjectRotationY: Float
+        val planarObjectRotationY: Float,
+        val editorKeyframes: List<EditorKeyframe> = emptyList()
     )
 
     private fun file(context: Context, projectId: String) =
@@ -36,7 +38,18 @@ internal object EditorTrackingResultStore {
     fun save(context: Context, projectId: String, snapshot: Snapshot) {
         if (projectId.isBlank()) return
         val json = JSONObject().apply {
-            put("version", 1)
+            put("version", 2)
+            put("editorKeyframes", JSONArray().apply {
+                snapshot.editorKeyframes.forEach { keyframe ->
+                    put(JSONObject().apply {
+                        put("id", keyframe.id); put("frame", keyframe.frameIndex)
+                        put("targetId", keyframe.targetId); put("targetType", keyframe.targetType)
+                        put("source", keyframe.source); put("locked", keyframe.locked)
+                        put("confidence", keyframe.confidence.toDouble())
+                        put("values", JSONArray().apply { keyframe.values.forEach { put(it.toDouble()) } })
+                    })
+                }
+            })
             put("motionStartFrame", snapshot.motionStartFrame)
             put("motionTrackingProgress", snapshot.motionTrackingProgress.toDouble())
             put("planarTrackingProgress", snapshot.planarTrackingProgress.toDouble())
@@ -113,7 +126,7 @@ internal object EditorTrackingResultStore {
         if (!source.isFile) return null
         return runCatching {
             val json = JSONObject(source.readText())
-            require(json.optInt("version", 0) == 1)
+            require(json.optInt("version", 0) in 1..2)
             val motionPoints = mutableListOf<MotionPoint>()
             val pointArray = json.optJSONArray("motionPoints") ?: JSONArray()
             for (i in 0 until pointArray.length()) {
@@ -159,6 +172,22 @@ internal object EditorTrackingResultStore {
                 val item = boundaryArray.getJSONObject(i)
                 boundaries[item.getInt("frame")] = readPoints(item.optJSONArray("points"))
             }
+            val keyframes = mutableListOf<EditorKeyframe>()
+            val keyframeArray = json.optJSONArray("editorKeyframes") ?: JSONArray()
+            for (i in 0 until keyframeArray.length()) {
+                val item = keyframeArray.getJSONObject(i)
+                val values = item.optJSONArray("values") ?: JSONArray()
+                keyframes += EditorKeyframe(
+                    id = item.optString("id", "kf-$i"),
+                    frameIndex = item.optInt("frame", 0).coerceAtLeast(0),
+                    targetId = item.optString("targetId", "legacy"),
+                    targetType = item.optString("targetType", "GENERIC"),
+                    values = (0 until values.length()).map { values.optDouble(it).toFloat() }.filter { it.isFinite() },
+                    source = item.optString("source", "MANUAL"),
+                    locked = item.optBoolean("locked", false),
+                    confidence = item.optDouble("confidence", 1.0).toFloat().coerceIn(0f, 1f)
+                )
+            }
             val transform = json.optJSONObject("objectTransform") ?: JSONObject()
             Snapshot(
                 motionPoints = motionPoints,
@@ -173,7 +202,8 @@ internal object EditorTrackingResultStore {
                 planarObjectOffsetXDp = transform.optDouble("x", 0.0).toFloat(),
                 planarObjectOffsetYDp = transform.optDouble("y", 0.0).toFloat(),
                 planarObjectRotationX = transform.optDouble("rotationX", 0.0).toFloat(),
-                planarObjectRotationY = transform.optDouble("rotationY", 0.0).toFloat()
+                planarObjectRotationY = transform.optDouble("rotationY", 0.0).toFloat(),
+                editorKeyframes = keyframes.sortedWith(compareBy<EditorKeyframe> { it.frameIndex }.thenBy { it.targetId })
             )
         }.getOrNull()
     }

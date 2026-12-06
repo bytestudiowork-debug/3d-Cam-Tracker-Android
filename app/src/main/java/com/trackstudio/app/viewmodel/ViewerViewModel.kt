@@ -35,6 +35,7 @@ import com.trackstudio.app.data.io.ProxyProgress
 import com.trackstudio.app.util.FileUtils
 import com.trackstudio.app.motion.api.MotionTrackingEngine
 import com.trackstudio.app.motion.model.MotionPoint
+import com.trackstudio.app.viewmodel.EditorKeyframe
 import com.trackstudio.app.motion.model.MotionSearchMode
 import com.trackstudio.app.motion.model.MotionTrackObservation
 import com.trackstudio.app.motion.model.MotionTrackHistory
@@ -133,6 +134,7 @@ data class ViewerUiState(
     val planarTrackingProgress: Float = 0f,
     val lastCompletedTrackingMode: String? = null,
     val planarTrackingError: String? = null,
+    val editorKeyframes: List<EditorKeyframe> = emptyList(),
     val canUndo: Boolean = false,
     val canRedo: Boolean = false
 )
@@ -161,7 +163,8 @@ private data class EditorSnapshot(
     val cameraPoses: List<CameraPose>,
     val cameraLandmarks: List<CameraLandmark>,
     val trackingSummary: CameraTrackingSummary?,
-    val cameraSolveAvailable: Boolean
+    val cameraSolveAvailable: Boolean,
+    val editorKeyframes: List<EditorKeyframe>
 )
 
 class ViewerViewModel(
@@ -367,7 +370,8 @@ class ViewerViewModel(
                             planarObjectRotationX = savedEditor.planarObjectRotationX,
                             planarObjectRotationY = savedEditor.planarObjectRotationY,
                             planarTrackingProgress = savedEditor.planarTrackingProgress,
-                            lastCompletedTrackingMode = savedEditor.lastCompletedTrackingMode
+                            lastCompletedTrackingMode = savedEditor.lastCompletedTrackingMode,
+                            editorKeyframes = savedEditor.editorKeyframes
                         )
                     }
                 }
@@ -503,7 +507,8 @@ class ViewerViewModel(
             cameraPoses = state.cameraPoses,
             cameraLandmarks = state.cameraLandmarks,
             trackingSummary = state.trackingSummary,
-            cameraSolveAvailable = state.cameraSolveAvailable
+            cameraSolveAvailable = state.cameraSolveAvailable,
+            editorKeyframes = state.editorKeyframes
         )
     }
 
@@ -564,6 +569,7 @@ class ViewerViewModel(
                 cameraLandmarks = snapshot.cameraLandmarks,
                 trackingSummary = snapshot.trackingSummary,
                 cameraSolveAvailable = snapshot.cameraSolveAvailable,
+                editorKeyframes = snapshot.editorKeyframes,
                 canUndo = undoHistory.isNotEmpty(),
                 canRedo = redoHistory.isNotEmpty()
             )
@@ -661,7 +667,8 @@ class ViewerViewModel(
             planarObjectOffsetXDp = state.planarObjectOffsetXDp,
             planarObjectOffsetYDp = state.planarObjectOffsetYDp,
             planarObjectRotationX = state.planarObjectRotationX,
-            planarObjectRotationY = state.planarObjectRotationY
+            planarObjectRotationY = state.planarObjectRotationY,
+            editorKeyframes = state.editorKeyframes
         )
         val previousSave = editorPersistenceJob
         val saveJob = viewModelScope.launch(Dispatchers.IO) {
@@ -1059,6 +1066,41 @@ class ViewerViewModel(
         recordEditorHistory("planar_object_transform")
         _uiState.update { it.copy(planarObjectOffsetXDp = xDp, planarObjectOffsetYDp = yDp,
             planarObjectRotationX = rotationX, planarObjectRotationY = rotationY) }
+    }
+
+    fun addEditorKeyframe(targetId: String, targetType: String, values: List<Float>, source: String = "MANUAL") {
+        val state = _uiState.value
+        if (targetId.isBlank() || values.isEmpty() || values.any { !it.isFinite() }) return
+        val frame = state.playback.currentFrame
+        val existing = state.editorKeyframes.firstOrNull { it.targetId == targetId && it.frameIndex == frame }
+        if (existing?.values == values && existing.source == source) return
+        recordEditorHistory("editor_keyframe_${targetId}_$frame")
+        val keyframe = EditorKeyframe(
+            id = existing?.id ?: "kf-${java.util.UUID.randomUUID()}",
+            frameIndex = frame, targetId = targetId, targetType = targetType,
+            values = values.toList(), source = source, locked = existing?.locked ?: false,
+            confidence = if (source == "MANUAL") 1f else existing?.confidence ?: 1f
+        )
+        _uiState.update { current ->
+            current.copy(editorKeyframes = (current.editorKeyframes.filterNot {
+                it.targetId == targetId && it.frameIndex == frame
+            } + keyframe).sortedWith(compareBy<EditorKeyframe> { it.frameIndex }.thenBy { it.targetId }))
+        }
+        persistEditorTrackingResults()
+    }
+
+    fun removeEditorKeyframe(id: String) {
+        if (_uiState.value.editorKeyframes.none { it.id == id }) return
+        recordEditorHistory("editor_keyframe_remove")
+        _uiState.update { it.copy(editorKeyframes = it.editorKeyframes.filterNot { keyframe -> keyframe.id == id }) }
+        persistEditorTrackingResults()
+    }
+
+    fun setEditorKeyframeLocked(id: String, locked: Boolean) {
+        _uiState.update { state ->
+            state.copy(editorKeyframes = state.editorKeyframes.map { if (it.id == id) it.copy(locked = locked) else it })
+        }
+        persistEditorTrackingResults()
     }
 
     fun setPlanarTrackingError(message: String) {
