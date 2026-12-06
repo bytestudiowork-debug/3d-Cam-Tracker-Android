@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
@@ -134,6 +135,7 @@ fun ViewerCanvas(
     val currentOnPlanarPointMoved by rememberUpdatedState(onPlanarPointMoved)
     val currentAllowPointEditing by rememberUpdatedState(allowPointEditing)
     val motionHitRadiusPx = with(LocalDensity.current) { 28.dp.toPx() }
+    val trackStudioLogoBitmap = remember { createTrackStudioLogoBitmap() }
 
     LaunchedEffect(requestedZoom, bitmap) {
         if (bitmap != null && requestedZoom != null) {
@@ -556,10 +558,6 @@ fun ViewerCanvas(
                         val bottomLeftIndex = chooseCorner { -it.x + it.y }
                         val cornerIndices = listOf(topLeftIndex, topRightIndex, bottomRightIndex, bottomLeftIndex)
                         if (cornerIndices.distinct().size == 4) {
-                            // The grid's reference geometry is fixed at the frame where
-                            // tracking began. Each frame supplies the corresponding tracked
-                            // surface points in the SAME order. This is the planar
-                            // matchmove transform; never derive the grid from a fresh hull.
                             val p00 = currentPoints[topLeftIndex]
                             val p10 = currentPoints[topRightIndex]
                             val p11 = currentPoints[bottomRightIndex]
@@ -570,82 +568,91 @@ fun ViewerCanvas(
                             val dy1 = (p10.y - p11.y).toDouble()
                             val dy2 = (p01.y - p11.y).toDouble()
                             val dy3 = (p00.y - p10.y + p11.y - p01.y).toDouble()
-                            val projectiveDenominator = dx1 * dy2 - dx2 * dy1
-                            val projectiveG = if (kotlin.math.abs(projectiveDenominator) > 1e-8)
-                                (dx3 * dy2 - dx2 * dy3) / projectiveDenominator else 0.0
-                            val projectiveH = if (kotlin.math.abs(projectiveDenominator) > 1e-8)
-                                (dx1 * dy3 - dx3 * dy1) / projectiveDenominator else 0.0
-                            val projectiveA = p10.x - p00.x + projectiveG * p10.x
-                            val projectiveB = p01.x - p00.x + projectiveH * p01.x
-                            val projectiveD = p10.y - p00.y + projectiveG * p10.y
-                            val projectiveE = p01.y - p00.y + projectiveH * p01.y
+                            val determinant = dx1 * dy2 - dx2 * dy1
+                            val g = if (kotlin.math.abs(determinant) > 1e-8) (dx3 * dy2 - dx2 * dy3) / determinant else 0.0
+                            val h = if (kotlin.math.abs(determinant) > 1e-8) (dx1 * dy3 - dx3 * dy1) / determinant else 0.0
+                            val a = p10.x - p00.x + g * p10.x
+                            val b = p01.x - p00.x + h * p01.x
+                            val d = p10.y - p00.y + g * p10.y
+                            val e = p01.y - p00.y + h * p01.y
                             fun surfacePoint(u: Float, v: Float): Offset {
-                                val uf = u.toDouble()
-                                val vf = v.toDouble()
-                                val denominator = projectiveG * uf + projectiveH * vf + 1.0
+                                val denominator = g * u + h * v + 1.0
                                 if (kotlin.math.abs(denominator) < 1e-8) {
                                     val top = p00 + (p10 - p00) * u
                                     val bottom = p01 + (p11 - p01) * u
                                     return top + (bottom - top) * v
                                 }
                                 return Offset(
-                                    ((projectiveA * uf + projectiveB * vf + p00.x) / denominator).toFloat(),
-                                    ((projectiveD * uf + projectiveE * vf + p00.y) / denominator).toFloat()
+                                    ((a * u + b * v + p00.x) / denominator).toFloat(),
+                                    ((d * u + e * v + p00.y) / denominator).toFloat()
                                 )
                             }
-                            val gridCenter = Offset(
+                            val center = Offset(
                                 listOf(p00, p10, p11, p01).map { it.x }.average().toFloat(),
                                 listOf(p00, p10, p11, p01).map { it.y }.average().toFloat()
                             )
-                            val gridUnitX = ((p10 - p00).getDistance() + (p11 - p01).getDistance())
-                                .coerceAtLeast(2f) * 0.25f
-                            val gridUnitY = ((p01 - p00).getDistance() + (p11 - p10).getDistance())
-                                .coerceAtLeast(2f) * 0.25f
+                            val unitX = ((p10 - p00).getDistance() + (p11 - p01).getDistance()).coerceAtLeast(2f) * 0.25f
+                            val unitY = ((p01 - p00).getDistance() + (p11 - p10).getDistance()).coerceAtLeast(2f) * 0.25f
                             val rx = Math.toRadians(planeGridRotationX.toDouble())
                             val ry = Math.toRadians(planeGridRotationY.toDouble())
                             val rz = Math.toRadians(planeGridRotationZ.toDouble())
-                            val cosX = kotlin.math.cos(rx).toFloat()
-                            val sinX = kotlin.math.sin(rx).toFloat()
-                            val cosY = kotlin.math.cos(ry).toFloat()
-                            val sinY = kotlin.math.sin(ry).toFloat()
-                            val cosZ = kotlin.math.cos(rz).toFloat()
-                            val sinZ = kotlin.math.sin(rz).toFloat()
-                            fun transformGridPoint(point: Offset): Offset {
-                                val localX = (point.x - gridCenter.x) / gridUnitX
-                                val localY = (point.y - gridCenter.y) / gridUnitY
-                                val xAfterY = localX * cosY
-                                val zAfterY = -localX * sinY
-                                val yAfterX = localY * cosX
-                                val zAfterX = localY * sinX
+                            val cx = kotlin.math.cos(rx).toFloat()
+                            val sx = kotlin.math.sin(rx).toFloat()
+                            val cy = kotlin.math.cos(ry).toFloat()
+                            val sy = kotlin.math.sin(ry).toFloat()
+                            val cz = kotlin.math.cos(rz).toFloat()
+                            val sz = kotlin.math.sin(rz).toFloat()
+                            fun transformLogoPoint(point: Offset): Offset {
+                                val lx = (point.x - center.x) / unitX
+                                val ly = (point.y - center.y) / unitY
+                                val xAfterY = lx * cy
+                                val zAfterY = -lx * sy
+                                val yAfterX = ly * cx
+                                val zAfterX = ly * sx
                                 val rotatedZ = zAfterX + zAfterY
-                                val rotatedX = xAfterY * cosZ - yAfterX * sinZ
-                                val rotatedY = xAfterY * sinZ + yAfterX * cosZ
-                                val cameraDistance = 4f
-                                val perspective = (cameraDistance /
-                                    (cameraDistance + rotatedZ + planeGridTranslationZ * 1.5f)
-                                        .coerceAtLeast(1f)).coerceIn(0.25f, 4f)
+                                val rotatedX = xAfterY * cz - yAfterX * sz
+                                val rotatedY = xAfterY * sz + yAfterX * cz
+                                val perspective = (4f / (4f + rotatedZ + planeGridTranslationZ * 1.5f)
+                                    .coerceAtLeast(1f)).coerceIn(0.25f, 4f)
                                 return Offset(
-                                    gridCenter.x + (rotatedX + planeGridTranslationX) * gridUnitX * perspective,
-                                    gridCenter.y + (rotatedY + planeGridTranslationY) * gridUnitY * perspective
+                                    center.x + (rotatedX + planeGridTranslationX) * unitX * perspective,
+                                    center.y + (rotatedY + planeGridTranslationY) * unitY * perspective
                                 )
                             }
-                            val gridColor = Color(0xFF70D6FF).copy(alpha = 0.82f * markerOpacity)
-                            val gridStroke = 0.95.dp.toPx()
-                            for (index in 0..10) {
-                                val t = index / 10f
-                                val major = index == 0 || index == 5 || index == 10
-                                drawLine(
-                                    if (index == 5) Color(0xFFFF6B6B).copy(alpha = markerOpacity) else gridColor,
-                                    transformGridPoint(surfacePoint(t, 0f)),
-                                    transformGridPoint(surfacePoint(t, 1f)),
-                                    strokeWidth = if (major) gridStroke * 1.7f else gridStroke
+                            // The logo is a real textured image quad. Its four corners are
+                            // projected through the tracked surface homography each frame.
+                            val left = 0.17f
+                            val right = 0.83f
+                            val top = 0.37f
+                            val bottom = 0.63f
+                            val destination = floatArrayOf(
+                                transformLogoPoint(surfacePoint(left, top)).x,
+                                transformLogoPoint(surfacePoint(left, top)).y,
+                                transformLogoPoint(surfacePoint(right, top)).x,
+                                transformLogoPoint(surfacePoint(right, top)).y,
+                                transformLogoPoint(surfacePoint(right, bottom)).x,
+                                transformLogoPoint(surfacePoint(right, bottom)).y,
+                                transformLogoPoint(surfacePoint(left, bottom)).x,
+                                transformLogoPoint(surfacePoint(left, bottom)).y
+                            )
+                            val source = floatArrayOf(
+                                0f, 0f,
+                                trackStudioLogoBitmap.width.toFloat(), 0f,
+                                trackStudioLogoBitmap.width.toFloat(), trackStudioLogoBitmap.height.toFloat(),
+                                0f, trackStudioLogoBitmap.height.toFloat()
+                            )
+                            val matrix = android.graphics.Matrix()
+                            if (matrix.setPolyToPoly(source, 0, destination, 0, 4)) {
+                                val nativeCanvas = drawContext.canvas.nativeCanvas
+                                val checkpoint = nativeCanvas.save()
+                                nativeCanvas.concat(matrix)
+                                nativeCanvas.drawBitmap(
+                                    trackStudioLogoBitmap, 0f, 0f,
+                                    android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG).apply {
+                                        alpha = (markerOpacity.coerceIn(0f, 1f) * 255f).roundToInt()
+                                    }
                                 )
-                                drawLine(
-                                    if (index == 5) Color(0xFF65D98B).copy(alpha = markerOpacity) else gridColor,
-                                    transformGridPoint(surfacePoint(0f, t)),
-                                    transformGridPoint(surfacePoint(1f, t)),
-                                    strokeWidth = if (major) gridStroke * 1.7f else gridStroke
-                                )
+                                nativeCanvas.restoreToCount(checkpoint)
                             }
                         }
                     }
@@ -1069,4 +1076,28 @@ private fun screenToImageCoordinates(
         x = (localX / fitScale).coerceIn(0f, imageWidth),
         y = (localY / fitScale).coerceIn(0f, imageHeight)
     )
+}
+
+
+/** Builds the same TrackStudio wordmark used on the home screen as a transparent image texture. */
+private fun createTrackStudioLogoBitmap(): Bitmap {
+    val bitmap = Bitmap.createBitmap(1200, 260, Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bitmap)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+        textSize = 190f
+        textAlign = android.graphics.Paint.Align.LEFT
+        color = android.graphics.Color.WHITE
+    }
+    val track = "Track"
+    val studio = "Studio"
+    val trackWidth = paint.measureText(track)
+    val studioWidth = paint.measureText(studio)
+    val totalWidth = trackWidth + studioWidth
+    val startX = (bitmap.width - totalWidth) * 0.5f
+    val baseline = 195f
+    canvas.drawText(track, startX, baseline, paint)
+    paint.color = android.graphics.Color.rgb(79, 209, 197)
+    canvas.drawText(studio, startX + trackWidth, baseline, paint)
+    return bitmap
 }
