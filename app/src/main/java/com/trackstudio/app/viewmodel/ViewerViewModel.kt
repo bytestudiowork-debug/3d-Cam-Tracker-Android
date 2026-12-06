@@ -1097,6 +1097,26 @@ class ViewerViewModel(
         _uiState.update { it.copy(planarManualPoints = points) }
     }
 
+    fun removePlanarPoint(index: Int, pointKind: String) {
+        val current = _uiState.value
+        val source = if (pointKind == "manual") current.planarManualPoints else current.planarDraftPoints
+        if (index !in source.indices) return
+        recordEditorHistory("planar_point_delete_${java.util.UUID.randomUUID()}")
+        _uiState.update { state ->
+            state.copy(
+                planarManualPoints = if (pointKind == "manual") {
+                    state.planarManualPoints.filterIndexed { pointIndex, _ -> pointIndex != index }
+                } else state.planarManualPoints,
+                planarDraftPoints = if (pointKind == "boundary") {
+                    state.planarDraftPoints.filterIndexed { pointIndex, _ -> pointIndex != index }
+                } else state.planarDraftPoints,
+                planarBoundariesByFrame = state.planarBoundariesByFrame.mapValues { (_, points) ->
+                    points.filterIndexed { pointIndex, _ -> pointIndex != index }
+                }
+            )
+        }
+    }
+
     fun setPlanarObjectTransform(xDp: Float, yDp: Float, rotationX: Float, rotationY: Float) {
         if (!xDp.isFinite() || !yDp.isFinite() || !rotationX.isFinite() || !rotationY.isFinite()) return
         val state = _uiState.value
