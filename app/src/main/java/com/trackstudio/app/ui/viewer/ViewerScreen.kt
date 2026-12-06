@@ -332,8 +332,8 @@ fun ViewerScreen(
         observation.pointId to motionPinRotationDegrees
     }
     val motionProgressFrames = (state.motionTrackingProgress * state.playback.frameCount).toInt().coerceIn(0, state.playback.frameCount)
-    val cleanupAvailable = (selectedTrackingMode == "Motion Tracking" && state.motionTrackingProgress >= 1f) ||
-        (selectedTrackingMode == "Planar Tracker" && state.planarTrackingProgress >= 1f)
+    val cleanupAvailable = (selectedTrackingMode == "Motion Tracking" && state.motionTrackingProgress >= 0.999f) ||
+        (selectedTrackingMode == "Planar Tracker" && state.planarTrackingProgress >= 0.999f)
     val activeTrackingProgress = if (state.isMotionTracking) CameraTrackingProgress(
         motionProgressFrames, state.playback.frameCount, "Motion tracking",
         state.motionTrackingProgress, motionProgressFrames, state.playback.frameCount
@@ -431,6 +431,13 @@ fun ViewerScreen(
                             } else null,
                             onPlanarPointMoved = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") { index, x, y -> movePlanarSelectionPoint(index, x, y) } else null,
                             onPlanarPointSelected = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") { kind, index -> selectedPlanarPointKind = kind; selectedPlanarManualPointIndex = index } else null,
+                            selectedPlanarPointIndex = if (selectedTrackingMode == "Planar Tracker") selectedPlanarManualPointIndex else -1,
+                            selectedPlanarPointKind = selectedPlanarPointKind,
+                            isPlanarTrackerView = selectedTrackingMode == "Planar Tracker",
+                            onDeleteSelectedPlanarPoint = {
+                                if (selectedPlanarManualPointIndex >= 0) viewModel.removePlanarPoint(selectedPlanarManualPointIndex, selectedPlanarPointKind)
+                                selectedPlanarManualPointIndex = -1
+                            },
                             planarBoundary = state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.size >= 3 }
                                 ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints
                                 else planarSurface?.boundary ?: state.planarDraftPoints,
@@ -911,6 +918,10 @@ private fun ViewerPanel(
     cleanupBrushActive: Boolean,
     onCleanupStroke: ((List<Offset>) -> Unit)?,
     onPlanarPointSelected: ((String, Int) -> Unit)?,
+    selectedPlanarPointIndex: Int,
+    selectedPlanarPointKind: String,
+    isPlanarTrackerView: Boolean,
+    onDeleteSelectedPlanarPoint: () -> Unit,
     markerColorArgb: Int,
     markerSizeDp: Float,
     markerOutline: Boolean,
@@ -1032,6 +1043,25 @@ private fun ViewerPanel(
                 Text(
                     "DELETE", color = Color(0xFFFF7A83), fontSize = 10.sp,
                     modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onDeleteSelectedMotionPoint)
+                        .padding(horizontal = 7.dp, vertical = 5.dp)
+                )
+            }
+        }
+
+        if (showMotionPlanarPoints && isPlanarTrackerView && selectedPlanarPointIndex >= 0) {
+            Row(
+                modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(Color(0xE6101820))
+                    .border(BorderStroke(1.dp, Color(0xFF36E0B5)), RoundedCornerShape(9.dp))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("PLANAR ${selectedPlanarPointKind.uppercase()} POINT ${selectedPlanarPointIndex + 1} · SELECTED", color = Color(0xFFB8F8E7), fontSize = 10.sp)
+                Text(
+                    "DELETE", color = Color(0xFFFF7A83), fontSize = 10.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onDeleteSelectedPlanarPoint)
                         .padding(horizontal = 7.dp, vertical = 5.dp)
                 )
             }
