@@ -679,7 +679,7 @@ private fun QuickActionsCard(
                             color = if (cleanupBrushMode == "CLONE") AccentPrimary else TextPrimary,
                             fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
-                                .background(PanelSurfaceRaised).clickable { onCleanupBrushModeChanged(if (cleanupBrushMode == "CLONE") "OFF" else "COLOR") }
+                                .background(PanelSurfaceRaised).clickable { onCleanupBrushModeChanged(if (cleanupBrushMode == "CLONE") "OFF" else "CLONE") }
                                 .padding(vertical = 10.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
                     }
