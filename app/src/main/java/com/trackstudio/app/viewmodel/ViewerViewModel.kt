@@ -1211,7 +1211,8 @@ class ViewerViewModel(
                                 currentBitmap = bitmap,
                                 isLoadingFrame = false,
                                 planarBoundariesByFrame = state.planarBoundariesByFrame +
-                                    (frameIndex to trackedPoints),
+                                    (frameIndex to if (isTracked) trackedPoints else
+                                        state.planarBoundariesByFrame[frameIndex - 1] ?: trackedPoints),
                                 planarTrackingProgress = (frameIndex - startFrame).toFloat() /
                                     (trimEndFrame - startFrame).coerceAtLeast(1)
                             )
