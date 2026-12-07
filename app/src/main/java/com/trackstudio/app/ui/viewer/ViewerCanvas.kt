@@ -280,6 +280,29 @@ fun ViewerCanvas(
                         }
                     }
                 }
+            }
+            .pointerInput(bitmap, containerSize, cleanupBrushActive) {
+                if (cleanupBrushActive) awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val image = currentBitmap ?: return@awaitEachGesture
+                    val stroke = mutableListOf<Offset>()
+                    screenToImageCoordinates(down.position, image, containerSize, transform)?.let(stroke::add)
+                    down.consume()
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (event.changes.count { it.pressed } >= 2) break
+                        val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!pointer.pressed) break
+                        screenToImageCoordinates(pointer.position, image, containerSize, transform)?.let { point ->
+                            val last = stroke.lastOrNull()
+                            if (last == null || kotlin.math.hypot((point.x - last.x).toDouble(), (point.y - last.y).toDouble()) >= 1.5) {
+                                stroke.add(point)
+                            }
+                        }
+                        pointer.consume()
+                    }
+                    if (stroke.isNotEmpty()) currentOnCleanupStroke?.invoke(stroke)
+                }
             },
         contentAlignment = Alignment.Center
     ) {
