@@ -750,6 +750,17 @@ planeGridRotationX = planeGridRotationX,
                             else -> "Planar Tracker"
                         }; activeToolPopup = tool },
                         onOpenReconstruction = { showReconstructionViewport = true },
+                        cleanupAvailable = cleanupAvailable,
+                        cleanupBrushMode = cleanupBrushMode,
+                        cleanupBrushColorArgb = cleanupBrushColorArgb,
+                        cleanupBrushColors = cleanupBrushColors,
+                        cleanupBrushRadiusPx = cleanupBrushRadiusPx,
+                        onCleanupBrushModeChanged = { mode -> cleanupBrushMode = mode },
+                        onCleanupBrushColorChanged = { color ->
+                            cleanupBrushColorArgb = color
+                            if (color !in cleanupBrushColors) cleanupBrushColors = cleanupBrushColors + color
+                        },
+                        onCleanupBrushRadiusChanged = { cleanupBrushRadiusPx = it.coerceIn(4f, 90f) },
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .width(drawerWidth)
