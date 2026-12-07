@@ -876,10 +876,31 @@ class ViewerViewModel(
     }
 
     fun clearMotionPoints() {
-        if (_uiState.value.isMotionTracking || _uiState.value.motionPoints.isEmpty()) return
+        val initial = _uiState.value
+        if (initial.isMotionTracking || initial.motionPoints.isEmpty()) return
         recordEditorHistory("motion_clear_${java.util.UUID.randomUUID()}")
-        _uiState.update { it.copy(motionPoints = emptyList(), motionObservationsByFrame = emptyMap(),
-            motionStartFrame = it.playback.currentFrame, motionTrackingProgress = 0f, motionTrackingError = null) }
+        _uiState.update { state ->
+            state.copy(
+                motionPoints = emptyList(),
+                motionObservationsByFrame = emptyMap(),
+                motionStartFrame = state.playback.currentFrame,
+                motionTrackingProgress = 0f,
+                motionTrackingError = null,
+                editorKeyframes = state.editorKeyframes.filterNot { it.targetType == "MOTION_POINT" }
+            )
+        }
+        persistEditorTrackingResults()
+    }
+
+    fun removeEditorKeyframesForTargetType(targetType: String) {
+        if (targetType.isBlank()) return
+        val state = _uiState.value
+        if (state.editorKeyframes.none { it.targetType == targetType }) return
+        recordEditorHistory("editor_keyframes_clear_${targetType.lowercase()}")
+        _uiState.update { current ->
+            current.copy(editorKeyframes = current.editorKeyframes.filterNot { it.targetType == targetType })
+        }
+        persistEditorTrackingResults()
     }
 
     fun startMotionAutoTrack(
