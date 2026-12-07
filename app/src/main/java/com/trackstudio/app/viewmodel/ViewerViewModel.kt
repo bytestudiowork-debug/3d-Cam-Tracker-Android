@@ -877,7 +877,8 @@ class ViewerViewModel(
 
     fun clearMotionPoints() {
         val initial = _uiState.value
-        if (initial.isMotionTracking || initial.motionPoints.isEmpty()) return
+        if (initial.isMotionTracking) return
+        if (initial.motionPoints.isEmpty() && initial.editorKeyframes.none { it.targetType == "MOTION_POINT" }) return
         recordEditorHistory("motion_clear_${java.util.UUID.randomUUID()}")
         _uiState.update { state ->
             state.copy(
