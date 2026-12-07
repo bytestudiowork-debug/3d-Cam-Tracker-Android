@@ -812,20 +812,20 @@ fun ViewerCanvas(
                             .coerceIn(12f, 240f)
                         val searchRadius = radiusPx * coordinateScaleX * fitScale
                         val mode = pointModel?.searchMode ?: MotionSearchMode.POINT
-                        val regionColor = pointColor.copy(alpha = if (selected) 0.82f else 0.34f)
+                        val regionColor = pointColor.copy(alpha = pointColor.alpha * 0.62f)
                         if (mode == MotionSearchMode.CIRCLE) {
-                            // Thin circular ROI: every detected feature inside this radius
-                            // contributes to the centre's robust motion estimate.
+                            // Match the Planar Circle Search reticle styling only.
+                            // Motion feature detection and tracking remain unchanged.
                             drawCircle(
                                 color = regionColor,
                                 radius = searchRadius,
                                 center = center,
                                 style = Stroke(
-                                    width = if (selected) 0.72.dp.toPx() else 0.52.dp.toPx(),
+                                    width = 0.75.dp.toPx(),
                                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
                                 )
                             )
-                            drawCircle(pointColor, radius = 1.15.dp.toPx(), center = center)
+                            drawCircle(pointColor, radius = 1.35.dp.toPx(), center = center)
                         } else {
                             drawRect(
                                 color = regionColor,
