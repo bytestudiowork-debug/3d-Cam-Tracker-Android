@@ -516,6 +516,7 @@ planeGridRotationX = planeGridRotationX,
                                 if (planarSelectionTool == "Manual Points") state.planarBoundariesByFrame[state.playback.currentFrame] ?: state.planarManualPoints else state.planarManualPoints
                             } else emptyList(),
                             planarManualSearchRadiusPx = planarManualSearchRadiusPx,
+                            onPlanarManualSearchRadiusChanged = { planarManualSearchRadiusPx = it.coerceIn(12f, 240f) },
                             allowPointEditing = selectedTrackingMode == "Motion Tracking" && cleanupBrushMode == "OFF" && !(state.isMotionTracking || state.isAutoTracking || state.isPlanarTracking),
                             // Video observations are measured in the smaller tracking
                             // proxy and projected onto the clearer viewer proxy.
@@ -684,8 +685,6 @@ planeGridRotationX = planeGridRotationX,
                             useColmapRecovery = colmapRecoveryEnabled,
                             onColmapRecoveryChanged = { colmapRecoveryEnabled = it },
                             onClearMotionPoints = viewModel::clearMotionPoints,
-                            showMotionPlanarPoints = showMotionPlanarPoints,
-                            onMotionPlanarPointsChanged = { showMotionPlanarPoints = it },
                             cleanupAvailable = cleanupAvailable,
                             cleanupBrushMode = cleanupBrushMode,
                             cleanupBrushColorArgb = cleanupBrushColorArgb,
@@ -827,7 +826,7 @@ planeGridRotationX = planeGridRotationX,
                         onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack(); viewModel.cancelPlanarAutoTrack() },
                         onToggleTrackingPause = { if (state.isTrackingPaused) viewModel.resumeAutoTrack() else viewModel.pauseAutoTrack() },
                         onOpen3DTest = { showPlaneGrid = !showPlaneGrid },
-                        onOpenTrackerTools = { activeToolPopup = "Tracker Tools" },
+                        onOpenTrackerTools = { activeToolPopup = "Tracker Settings" },
                         onOpenToolSettings = { tool -> selectedTrackingMode = when (tool) {
                             "3D Cam Tracker" -> "3D Cam Track"
                             "Motion Tracker" -> "Motion Tracking"
@@ -958,6 +957,8 @@ planeGridRotationX = planeGridRotationX,
                 onAnchorLineWidthChanged = { anchorLineWidthDp = it },
                 onResetAnchor = viewModel::resetAnchorPosition,
                 showTracks = showTrackPointsOverlay,
+                showMotionPlanarPoints = showMotionPlanarPoints,
+                onMotionPlanarPointsChanged = { showMotionPlanarPoints = it },
                 markerColorArgb = markerColorArgb,
                 markerSizeDp = markerSizeDp,
                 markerOutline = markerOutline,
@@ -1015,6 +1016,7 @@ private fun ViewerPanel(
     planeGridRotationZ: Float,
     planarManualPoints: List<PlanarPoint>,
     planarManualSearchRadiusPx: Float,
+    onPlanarManualSearchRadiusChanged: (Float) -> Unit,
     allowPointEditing: Boolean,
     trackingCoordinateWidth: Int,
     trackingCoordinateHeight: Int,
@@ -1163,7 +1165,22 @@ private fun ViewerPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("PLANAR ${selectedPlanarPointKind.uppercase()} POINT ${selectedPlanarPointIndex + 1} · SELECTED", color = Color(0xFFB8F8E7), fontSize = 10.sp)
+                Text("PLANAR ${selectedPlanarPointKind.uppercase()} ${selectedPlanarPointIndex + 1} · DRAG TO MOVE", color = Color(0xFFB8F8E7), fontSize = 10.sp)
+                if (selectedPlanarPointKind == "manual") {
+                    Text(
+                        "−", color = Color.White, fontSize = 16.sp,
+                        modifier = Modifier.clickable {
+                            onPlanarManualSearchRadiusChanged((planarManualSearchRadiusPx - 8f).coerceAtLeast(12f))
+                        }.padding(horizontal = 3.dp)
+                    )
+                    Text("SEARCH ${planarManualSearchRadiusPx.toInt()} px", color = Color(0xFFB8F8E7), fontSize = 9.sp)
+                    Text(
+                        "+", color = Color.White, fontSize = 16.sp,
+                        modifier = Modifier.clickable {
+                            onPlanarManualSearchRadiusChanged((planarManualSearchRadiusPx + 8f).coerceAtMost(240f))
+                        }.padding(horizontal = 3.dp)
+                    )
+                }
                 Text(
                     "DELETE", color = Color(0xFFFF7A83), fontSize = 10.sp,
                     modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onDeleteSelectedPlanarPoint)
