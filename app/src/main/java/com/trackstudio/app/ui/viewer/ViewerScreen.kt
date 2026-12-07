@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +69,9 @@ import com.trackstudio.app.tracking.PlanarPoint
 import com.trackstudio.app.tracking.PlanarSurface
 import com.trackstudio.app.tracking.PlanarTrackingMode
 import com.trackstudio.app.viewmodel.ViewerViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ViewerScreen(
@@ -87,6 +91,7 @@ fun ViewerScreen(
     onBack: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
+    val brushScope = rememberCoroutineScope()
     val cameraSolveExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -488,8 +493,14 @@ planeGridRotationX = planeGridRotationX,
                                             if (sampled !in cleanupBrushColors) cleanupBrushColors = cleanupBrushColors + sampled
                                         }
                                         "PAINT" -> {
-                                            val edited = FootageCleanupBrush.paintColor(base, points, cleanupBrushRadiusPx, cleanupBrushColorArgb)
-                                            cleanupFrames = cleanupFrames + (frameIndex to edited)
+                                            val paintColor = cleanupBrushColorArgb
+                                            val brushRadius = cleanupBrushRadiusPx
+                                            brushScope.launch {
+                                                val edited = withContext(Dispatchers.Default) {
+                                                    FootageCleanupBrush.paintColor(base, points, brushRadius, paintColor)
+                                                }
+                                                cleanupFrames = cleanupFrames + (frameIndex to edited)
+                                            }
                                         }
                                         "CLONE" -> {
                                             val source = cleanupCloneSource
