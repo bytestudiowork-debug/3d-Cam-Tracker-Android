@@ -104,8 +104,6 @@ fun WorkspaceRightPanel(
     useColmapRecovery: Boolean,
     onColmapRecoveryChanged: (Boolean) -> Unit,
     onClearMotionPoints: () -> Unit,
-    showMotionPlanarPoints: Boolean = true,
-    onMotionPlanarPointsChanged: (Boolean) -> Unit = {},
     selectedPlanarManualPointIndex: Int = -1,
     onDeleteSelectedPlanarPoint: () -> Unit = {},
     cleanupAvailable: Boolean = false,
@@ -260,8 +258,6 @@ fun WorkspaceRightPanel(
                 onPlanarFinishPolygon = onPlanarFinishPolygon,
                 onPlanarClearSurface = onPlanarClearSurface,
                 onClearMotionPoints = onClearMotionPoints,
-                showMotionPlanarPoints = showMotionPlanarPoints,
-                onMotionPlanarPointsChanged = onMotionPlanarPointsChanged,
                 selectedPlanarManualPointIndex = selectedPlanarManualPointIndex,
                 onDeleteSelectedPlanarPoint = onDeleteSelectedPlanarPoint,
                 onOpenBrushSettings = { brushSettingsOpen = true },
@@ -642,8 +638,6 @@ private fun QuickActionsCard(
     onPlanarFinishPolygon: () -> Unit,
     onPlanarClearSurface: () -> Unit,
     onClearMotionPoints: () -> Unit,
-    showMotionPlanarPoints: Boolean,
-    onMotionPlanarPointsChanged: (Boolean) -> Unit,
     selectedPlanarManualPointIndex: Int,
     onDeleteSelectedPlanarPoint: () -> Unit,
     cleanupAvailable: Boolean,
@@ -677,15 +671,6 @@ private fun QuickActionsCard(
                 "Rectangle, Polygon and Circle Search, engine selection and surface controls.",
                 Icons.Outlined.ViewInAr
             ) { onOpenToolSettings("Planar Tracker") }
-            if (selectedTrackingMode == "Motion Tracking" || selectedTrackingMode == "Planar Tracker") {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Show Track Points", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                        Text("Hide markers to inspect the tracked footage and test object.", color = TextSecondary, fontSize = 10.sp)
-                    }
-                    Switch(checked = showMotionPlanarPoints, onCheckedChange = onMotionPlanarPointsChanged)
-                }
-            }
             ToolEntry(
                 "Tracker Settings",
                 "Shared colour, size, outline, opacity and track-point appearance.",
