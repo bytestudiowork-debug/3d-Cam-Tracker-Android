@@ -131,8 +131,8 @@ fun WorkspaceRightPanel(
     onExitManualTracking: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var selectedTab by remember(projectName) { mutableStateOf("Tracking") }
-    var brushSettingsOpen by remember(projectName) { mutableStateOf(false) }
+    var selectedTab by remember { mutableStateOf("Tracking") }
+    var brushSettingsOpen by remember { mutableStateOf(false) }
 
     if (manualTrackingActive) {
         Column(
@@ -705,7 +705,6 @@ private fun QuickActionsCard(
                     "Select colours and paint tracked footage.",
                     Icons.Outlined.Edit
                 ) { onOpenBrushSettings() }
-            }
             }
         }
     }
