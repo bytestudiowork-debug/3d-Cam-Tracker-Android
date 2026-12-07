@@ -135,6 +135,7 @@ fun ViewerScreen(
     var showMotionPlanarPoints by remember { mutableStateOf(true) }
     var cleanupBrushMode by remember { mutableStateOf("OFF") }
     var cleanupBrushColorArgb by remember { mutableIntStateOf(0xFFFF5252.toInt()) }
+    var cleanupBrushColors by remember { mutableStateOf(listOf(0xFFFF5252.toInt())) }
     var cleanupBrushRadiusPx by remember { mutableFloatStateOf(18f) }
     var cleanupCloneSource by remember { mutableStateOf<Offset?>(null) }
     var cleanupCloneSnapshot by remember { mutableStateOf<Bitmap?>(null) }
@@ -250,6 +251,7 @@ fun ViewerScreen(
         val historyGroup = "planar_clear_${java.util.UUID.randomUUID()}"
         viewModel.setPlanarDraftPoints(emptyList(), historyGroup)
         viewModel.setPlanarManualPoints(emptyList(), historyGroup)
+        viewModel.removeEditorKeyframesForTargetType("PLANAR_SURFACE")
         planarSurface = null
         viewModel.clearPlanarSurface()
     }
@@ -480,11 +482,12 @@ planeGridRotationX = planeGridRotationX,
                                 if (base != null && stroke.isNotEmpty()) {
                                     val points = stroke.map { PointF(it.x, it.y) }
                                     when (cleanupBrushMode) {
-                                        "PICKER" -> {
-                                            cleanupBrushColorArgb = FootageCleanupBrush.sampleColor(base, points.first())
-                                            cleanupBrushMode = "COLOR"
+                                        "SELECT" -> {
+                                            val sampled = FootageCleanupBrush.sampleColor(base, points.first())
+                                            cleanupBrushColorArgb = sampled
+                                            if (sampled !in cleanupBrushColors) cleanupBrushColors = cleanupBrushColors + sampled
                                         }
-                                        "COLOR" -> {
+                                        "PAINT" -> {
                                             val edited = FootageCleanupBrush.paintColor(base, points, cleanupBrushRadiusPx, cleanupBrushColorArgb)
                                             cleanupFrames = cleanupFrames + (frameIndex to edited)
                                         }
@@ -605,9 +608,16 @@ planeGridRotationX = planeGridRotationX,
                             cleanupBrushRadiusPx = cleanupBrushRadiusPx,
                             onCleanupBrushModeChanged = { mode ->
                                 cleanupBrushMode = mode
-                                if (mode == "CLONE") { cleanupCloneSource = null; cleanupCloneSnapshot = null }
+                                if (mode == "OFF") {
+                                    cleanupCloneSource = null
+                                    cleanupCloneSnapshot = null
+                                }
                             },
-                            onCleanupBrushColorChanged = { cleanupBrushColorArgb = it },
+                            cleanupBrushColors = cleanupBrushColors,
+                            onCleanupBrushColorChanged = {
+                                cleanupBrushColorArgb = it
+                                if (it !in cleanupBrushColors) cleanupBrushColors = cleanupBrushColors + it
+                            },
                             onCleanupBrushRadiusChanged = { cleanupBrushRadiusPx = it.coerceIn(4f, 90f) },
                             onResetCleanupCloneSource = { cleanupCloneSource = null; cleanupCloneSnapshot = null },
                             selectedPlanarManualPointIndex = selectedPlanarManualPointIndex,
