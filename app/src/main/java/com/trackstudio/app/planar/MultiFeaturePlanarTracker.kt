@@ -195,9 +195,12 @@ class MultiFeaturePlanarTracker(
                 previous, frame, forwardInput, forwardOutput, forwardStatus, forwardErrors,
                 window, LK_PYRAMID_LEVELS, criteria, 0, MIN_EIGEN_THRESHOLD
             )
-            val forward = forwardOutput.toArray()
-            val statuses = forwardStatus.toArray()
-            val errors = forwardErrors.toArray()
+            // OpenCV can leave LK output Mats unallocated when it cannot
+            // estimate a frame (for example, a blank or abruptly changed frame).
+            // Treat that as tracking loss and enter the normal recovery path.
+            val forward = if (!forwardOutput.empty()) forwardOutput.toArray() else emptyArray()
+            val statuses = if (!forwardStatus.empty()) forwardStatus.toArray() else ByteArray(0)
+            val errors = if (!forwardErrors.empty()) forwardErrors.toArray() else FloatArray(0)
             val candidates = oldPoints.indices.mapNotNull { index ->
                 val next = forward.getOrNull(index)
                 val error = errors.getOrNull(index)
@@ -215,8 +218,8 @@ class MultiFeaturePlanarTracker(
                 frame, previous, backwardInput, backwardOutput, backwardStatus, backwardErrors,
                 window, LK_PYRAMID_LEVELS, criteria, 0, MIN_EIGEN_THRESHOLD
             )
-            val returned = backwardOutput.toArray()
-            val backStatuses = backwardStatus.toArray()
+            val returned = if (!backwardOutput.empty()) backwardOutput.toArray() else emptyArray()
+            val backStatuses = if (!backwardStatus.empty()) backwardStatus.toArray() else ByteArray(0)
             val verified = candidates.filterIndexed { index, pair ->
                 val back = returned.getOrNull(index)
                 backStatuses.getOrNull(index)?.toInt() == 1 && back != null &&
