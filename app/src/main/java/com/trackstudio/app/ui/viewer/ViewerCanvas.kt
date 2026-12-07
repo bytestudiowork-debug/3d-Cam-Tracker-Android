@@ -211,6 +211,8 @@ fun ViewerCanvas(
     val currentOnPlanarPointSelected by rememberUpdatedState(onPlanarPointSelected)
     val currentOnCleanupStroke by rememberUpdatedState(onCleanupStroke)
     val currentAllowPointEditing by rememberUpdatedState(allowPointEditing)
+    // Single-finger gestures must remain available to point placement and dragging.
+    val pointEditingEnabled = allowPointEditing || onPlanarPointMoved != null
     val motionHitRadiusPx = with(LocalDensity.current) { 28.dp.toPx() }
     val trackStudioLogoBitmap = remember { createTrackStudioLogoBitmap() }
 
@@ -234,7 +236,7 @@ fun ViewerCanvas(
                 containerSize = size
                 transform = clampTransform(transform, bitmap, size)
             }
-            .pointerInput(containerSize, cleanupBrushActive) {
+            .pointerInput(containerSize, cleanupBrushActive, pointEditingEnabled) {
                 awaitEachGesture {
                     val firstDown = awaitFirstDown(requireUnconsumed = false)
                     var previousCentroid = firstDown.position
@@ -256,7 +258,11 @@ fun ViewerCanvas(
                                 ).toFloat()
                             }.average().toFloat()
                         } else 0f
-                        if (cleanupBrushActive && pressed.size < 2) {
+                        // Do not let the viewport pan recognizer consume one-finger
+                        // movement while a tracking point can be placed or dragged.
+                        // Brush strokes also own one-finger movement; two fingers remain
+                        // reserved for viewport pan/zoom in every mode.
+                        if (pressed.size == 1 && (cleanupBrushActive || pointEditingEnabled)) {
                             previousCentroid = centroid
                             previousSpan = 0f
                             previousPointerCount = pressed.size
