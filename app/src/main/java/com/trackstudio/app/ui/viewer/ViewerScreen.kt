@@ -352,7 +352,7 @@ fun ViewerScreen(
     val motionProgressFrames = (state.motionTrackingProgress * state.playback.frameCount).toInt().coerceIn(0, state.playback.frameCount)
     val cleanupAvailable = (selectedTrackingMode == "Motion Tracking" && state.motionTrackingProgress >= 0.999f) ||
         (selectedTrackingMode == "Planar Tracker" && state.planarTrackingProgress >= 0.999f)
-    LaunchedEffect(state.currentBitmap, state.playback.currentFrame, cleanupStrokeRecords) {
+    LaunchedEffect(state.currentBitmap, state.playback.currentFrame, cleanupStrokeRecords, state.motionObservationsByFrame, state.planarBoundariesByFrame) {
         val sourceBitmap = state.currentBitmap ?: return@LaunchedEffect
         if (cleanupStrokeRecords.isEmpty()) return@LaunchedEffect
         val targetFrame = state.playback.currentFrame
