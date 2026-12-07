@@ -263,11 +263,11 @@ fun ViewerScreen(
             planarSurface = runCatching { PlanarSurface(updated) }.getOrNull()
         }
     }
-    fun clearPlanarSelection() {
+    fun clearPlanarSelection(removeKeyframes: Boolean = false) {
         val historyGroup = "planar_clear_${java.util.UUID.randomUUID()}"
         viewModel.setPlanarDraftPoints(emptyList(), historyGroup)
         viewModel.setPlanarManualPoints(emptyList(), historyGroup)
-        viewModel.removeEditorKeyframesForTargetType("PLANAR_SURFACE")
+        if (removeKeyframes) viewModel.removeEditorKeyframesForTargetType("PLANAR_SURFACE")
         planarSurface = null
         viewModel.clearPlanarSurface()
     }
@@ -739,7 +739,7 @@ planeGridRotationX = planeGridRotationX,
                             onPlanarFeatureModeChanged = { planarFeatureMode = it },
                             planarPointCount = if (planarSelectionTool == "Manual Points") state.planarManualPoints.size else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
                             onPlanarFinishPolygon = ::finishPlanarPolygon,
-                            onPlanarClearSurface = ::clearPlanarSelection,
+                            onPlanarClearSurface = { clearPlanarSelection(removeKeyframes = true) },
                             onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack(); viewModel.cancelPlanarAutoTrack() },
                             onToggleTrackingPause = { if (state.isTrackingPaused) viewModel.resumeAutoTrack() else viewModel.pauseAutoTrack() },
                             onOpen3DTest = { activeToolPopup = "Test Object" },
@@ -823,7 +823,7 @@ planeGridRotationX = planeGridRotationX,
                         onPlanarFeatureModeChanged = { planarFeatureMode = it },
                         planarPointCount = if (planarSelectionTool == "Manual Points") state.planarManualPoints.size else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
                         onPlanarFinishPolygon = ::finishPlanarPolygon,
-                        onPlanarClearSurface = ::clearPlanarSelection,
+                        onPlanarClearSurface = { clearPlanarSelection(removeKeyframes = true) },
                         onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack(); viewModel.cancelPlanarAutoTrack() },
                         onToggleTrackingPause = { if (state.isTrackingPaused) viewModel.resumeAutoTrack() else viewModel.pauseAutoTrack() },
                         onOpen3DTest = { showPlaneGrid = !showPlaneGrid },
@@ -915,7 +915,7 @@ planeGridRotationX = planeGridRotationX,
                 planarManualSearchRadiusPx = planarManualSearchRadiusPx,
                 onPlanarManualSearchRadiusChanged = { planarManualSearchRadiusPx = it.coerceIn(12f, 240f) },
                 onPlanarFinishPolygon = ::finishPlanarPolygon,
-                onPlanarClearSurface = ::clearPlanarSelection,
+                onPlanarClearSurface = { clearPlanarSelection(removeKeyframes = true) },
                 onClearMotionPoints = viewModel::clearMotionPoints,
                 showPlaneGrid = showPlaneGrid,
                 onPlaneGridChanged = { showPlaneGrid = it },
