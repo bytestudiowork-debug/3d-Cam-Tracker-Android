@@ -18,6 +18,129 @@ internal object FootageCleanupBrush {
         return bitmap.getPixel(x, y)
     }
 
+    fun transformPoints(
+        reference: List<PointF>,
+        current: List<PointF>,
+        points: List<PointF>,
+        imageWidth: Int,
+        imageHeight: Int
+    ): List<PointF> {
+        if (reference.isEmpty() || reference.size != current.size || points.isEmpty()) return points
+        val width = imageWidth.coerceAtLeast(1).toFloat()
+        val height = imageHeight.coerceAtLeast(1).toFloat()
+        if (reference.size >= 4) {
+            val normalizedReference = reference.map { PointF(it.x / width, it.y / height) }
+            val normalizedCurrent = current.map { PointF(it.x / width, it.y / height) }
+            val homography = fitHomography(normalizedReference, normalizedCurrent)
+            if (homography != null) {
+                return points.map { point ->
+                    val u = point.x / width
+                    val v = point.y / height
+                    val denominator = homography[6] * u + homography[7] * v + homography[8]
+                    if (!denominator.isFinite() || kotlin.math.abs(denominator) < 1e-9) point else {
+                        val x = (homography[0] * u + homography[1] * v + homography[2]) / denominator
+                        val y = (homography[3] * u + homography[4] * v + homography[5]) / denominator
+                        if (x.isFinite() && y.isFinite()) PointF((x * width).toFloat(), (y * height).toFloat()) else point
+                    }
+                }
+            }
+        }
+
+        // With fewer than four matches, use a least-squares similarity transform
+        // from every available correspondence (translation, rotation and scale).
+        val refX = reference.map { it.x }.average().toFloat()
+        val refY = reference.map { it.y }.average().toFloat()
+        val curX = current.map { it.x }.average().toFloat()
+        val curY = current.map { it.y }.average().toFloat()
+        var a = 0.0
+        var b = 0.0
+        var denominator = 0.0
+        for (i in reference.indices) {
+            val rx = (reference[i].x - refX).toDouble()
+            val ry = (reference[i].y - refY).toDouble()
+            val cx = (current[i].x - curX).toDouble()
+            val cy = (current[i].y - curY).toDouble()
+            a += rx * cx + ry * cy
+            b += rx * cy - ry * cx
+            denominator += rx * rx + ry * ry
+        }
+        val magnitude = kotlin.math.hypot(a, b)
+        val scale = if (denominator > 1e-8) (magnitude / denominator).toFloat() else 1f
+        val cosine = if (magnitude > 1e-8) (a / magnitude).toFloat() else 1f
+        val sine = if (magnitude > 1e-8) (b / magnitude).toFloat() else 0f
+        return points.map { point ->
+            val dx = point.x - refX
+            val dy = point.y - refY
+            PointF(
+                curX + scale * (cosine * dx - sine * dy),
+                curY + scale * (sine * dx + cosine * dy)
+            )
+        }
+    }
+
+    private fun fitHomography(reference: List<PointF>, current: List<PointF>): DoubleArray? {
+        if (reference.size != current.size || reference.size < 4) return null
+        val weights = DoubleArray(reference.size) { 1.0 }
+        var solution: DoubleArray? = null
+        repeat(4) {
+            val normal = Array(8) { DoubleArray(8) }
+            val rhs = DoubleArray(8)
+            fun accumulate(row: DoubleArray, target: Double, weight: Double) {
+                for (r in 0 until 8) {
+                    rhs[r] += weight * row[r] * target
+                    for (col in 0 until 8) normal[r][col] += weight * row[r] * row[col]
+                }
+            }
+            for (i in reference.indices) {
+                val u = reference[i].x.toDouble()
+                val v = reference[i].y.toDouble()
+                val x = current[i].x.toDouble()
+                val y = current[i].y.toDouble()
+                val w = weights[i]
+                accumulate(doubleArrayOf(u, v, 1.0, 0.0, 0.0, 0.0, -u * x, -v * x), x, w)
+                accumulate(doubleArrayOf(0.0, 0.0, 0.0, u, v, 1.0, -u * y, -v * y), y, w)
+            }
+            val augmented = Array(8) { row -> DoubleArray(9) { col -> if (col == 8) rhs[row] else normal[row][col] } }
+            for (column in 0 until 8) {
+                var pivot = column
+                for (row in column + 1 until 8) {
+                    if (kotlin.math.abs(augmented[row][column]) > kotlin.math.abs(augmented[pivot][column])) pivot = row
+                }
+                if (kotlin.math.abs(augmented[pivot][column]) < 1e-10) return null
+                val swap = augmented[column]
+                augmented[column] = augmented[pivot]
+                augmented[pivot] = swap
+                val divisor = augmented[column][column]
+                for (col in column until 9) augmented[column][col] /= divisor
+                for (row in 0 until 8) {
+                    if (row == column) continue
+                    val factor = augmented[row][column]
+                    for (col in column until 9) augmented[row][col] -= factor * augmented[column][col]
+                }
+            }
+            val h = DoubleArray(9) { index -> if (index == 8) 1.0 else augmented[index][8] }
+            solution = h
+            val residuals = reference.indices.map { i ->
+                val u = reference[i].x.toDouble()
+                val v = reference[i].y.toDouble()
+                val denominator = h[6] * u + h[7] * v + 1.0
+                if (kotlin.math.abs(denominator) < 1e-10) Double.POSITIVE_INFINITY else {
+                    val x = (h[0] * u + h[1] * v + h[2]) / denominator
+                    val y = (h[3] * u + h[4] * v + h[5]) / denominator
+                    kotlin.math.hypot(x - current[i].x, y - current[i].y)
+                }
+            }
+            val finite = residuals.filter { it.isFinite() }.sorted()
+            if (finite.isEmpty()) return null
+            val cutoff = (finite[finite.size / 2].coerceAtLeast(0.001)) * 1.5
+            for (i in weights.indices) {
+                val residual = residuals[i]
+                weights[i] = if (!residual.isFinite()) 0.0 else if (residual <= cutoff) 1.0 else cutoff / residual
+            }
+        }
+        return solution
+    }
+
     fun paintColor(bitmap: Bitmap, points: List<PointF>, radius: Float, color: Int): Bitmap {
         return applyStroke(bitmap, bitmap, points, radius, color, null)
     }
