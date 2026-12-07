@@ -290,6 +290,258 @@ fun ViewerCanvas(
                     }
                 }
             }
+            .pointerInteropFilter { event ->
+                if (bitmap == null || event.actionMasked != MotionEvent.ACTION_SCROLL) {
+                    false
+                } else {
+                    val scrollY = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+                    if (scrollY == 0f) {
+                        false
+                    } else {
+                        val oldZoom = transform.zoom
+                        val factor = exp((-scrollY * 0.12f).toDouble()).toFloat()
+                        val newZoom = (oldZoom * factor).coerceIn(
+                            ViewerTransform.MIN_ZOOM,
+                            ViewerTransform.MAX_ZOOM
+                        )
+
+                        if (newZoom != oldZoom) {
+                            val center = Offset(
+                                containerSize.width / 2f,
+                                containerSize.height / 2f
+                            )
+                            val ratio = newZoom / oldZoom
+
+                            transform = clampTransform(
+                                ViewerTransform(
+                                    zoom = newZoom,
+                                    panX = event.x - center.x -
+                                        (event.x - center.x - transform.panX) * ratio,
+                                    panY = event.y - center.y -
+                                        (event.y - center.y - transform.panY) * ratio
+                                ),
+                                bitmap,
+                                containerSize
+                            )
+                            onZoomChanged?.invoke(transform.zoom)
+                        }
+                        true
+                    }
+                }
+            }
+            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight, allowPointEditing) {
+                if (allowPointEditing) awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val image = currentBitmap
+                    val pointId = image?.let { image ->
+                        findMotionPointAt(
+                            down.position, image, containerSize, transform,
+                            currentMotionObservations, trackingCoordinateWidth,
+                            trackingCoordinateHeight, motionHitRadiusPx
+                        )
+                    }
+                    if (pointId != null) {
+                        currentOnMotionPointSelected?.invoke(pointId)
+                        down.consume()
+                        val drag = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                        if (drag != null && image != null) {
+                            fun movePointAt(position: Offset) {
+                                val imagePosition = screenToImageCoordinates(position, image, containerSize, transform)
+                                magnifierImagePosition = imagePosition
+                                imagePosition?.let {
+                                    val x = if (trackingCoordinateWidth > 0) it.x * trackingCoordinateWidth / image.width.toFloat() else it.x
+                                    val y = if (trackingCoordinateHeight > 0) it.y * trackingCoordinateHeight / image.height.toFloat() else it.y
+                                    currentOnMotionPointMoved?.invoke(pointId, x, y)
+                                }
+                            }
+                            try {
+                                movePointAt(drag.position)
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!pointer.pressed) break
+                                    movePointAt(pointer.position)
+                                    pointer.consume()
+                                }
+                            } finally { magnifierImagePosition = null }
+                        }
+                    } else if ((currentOnImageCoordinateTap != null || currentOnPlanarCoordinateTap != null) && image != null) {
+                        // Keep the placement loupe active for the full press. The tap detector
+                        // below remains responsible for committing exactly one new point.
+                        fun updateLoupe(position: Offset) {
+                            magnifierImagePosition = screenToImageCoordinates(position, image, containerSize, transform)
+                        }
+                        try {
+                            updateLoupe(down.position)
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!pointer.pressed) break
+                                updateLoupe(pointer.position)
+                            }
+                        } finally { magnifierImagePosition = null }
+                    }
+                }
+            }
+            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight, currentPlanarManualPoints.size) {
+                if ((currentOnPlanarPointMoved != null || currentOnPlanarPointSelected != null) && currentPlanarManualPoints.isNotEmpty()) awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val image = currentBitmap ?: return@awaitEachGesture
+                    val movePoint = currentOnPlanarPointMoved
+                    val imagePosition = screenToImageCoordinates(down.position, image, containerSize, transform)
+                        ?: return@awaitEachGesture
+                    val scaleX = if (trackingCoordinateWidth > 0) image.width.toFloat() / trackingCoordinateWidth else 1f
+                    val scaleY = if (trackingCoordinateHeight > 0) image.height.toFloat() / trackingCoordinateHeight else 1f
+                    val nearest = currentPlanarManualPoints.indices.minByOrNull { index ->
+                        val dx = currentPlanarManualPoints[index].x.toFloat() * scaleX - imagePosition.x
+                        val dy = currentPlanarManualPoints[index].y.toFloat() * scaleY - imagePosition.y
+                        dx * dx + dy * dy
+                    } ?: return@awaitEachGesture
+                    val point = currentPlanarManualPoints[nearest]
+                    val dx = point.x.toFloat() * scaleX - imagePosition.x
+                    val dy = point.y.toFloat() * scaleY - imagePosition.y
+                    val fitScale = min(containerSize.width.toFloat() / image.width, containerSize.height.toFloat() / image.height)
+                    val imageHitRadius = motionHitRadiusPx / (fitScale * transform.zoom).coerceAtLeast(0.001f)
+                    if (dx * dx + dy * dy > imageHitRadius * imageHitRadius) return@awaitEachGesture
+                    currentOnPlanarPointSelected?.invoke("manual", nearest)
+                    down.consume()
+                    val drag = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                    if (drag != null && movePoint != null) {
+                        currentOnPlanarPointMoveStarted?.invoke()
+                        fun updatePoint(position: Offset) {
+                            val moved = screenToImageCoordinates(position, image, containerSize, transform) ?: return
+                            magnifierImagePosition = moved
+                            val x = if (trackingCoordinateWidth > 0) moved.x * trackingCoordinateWidth / image.width.toFloat() else moved.x
+                            val y = if (trackingCoordinateHeight > 0) moved.y * trackingCoordinateHeight / image.height.toFloat() else moved.y
+                            movePoint(nearest, x, y)
+                        }
+                        try {
+                            updatePoint(drag.position)
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!pointer.pressed) break
+                                updatePoint(pointer.position)
+                                pointer.consume()
+                            }
+                        } finally { magnifierImagePosition = null }
+                    }
+                }
+            }
+            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight, currentPlanarBoundary.size) {
+                if ((currentOnPlanarPointMoved != null || currentOnPlanarPointSelected != null) && currentPlanarBoundary.isNotEmpty()) awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val image = currentBitmap ?: return@awaitEachGesture
+                    val movePoint = currentOnPlanarPointMoved
+                    val boundary = currentPlanarBoundary
+                    if (boundary.isEmpty()) return@awaitEachGesture
+                    val imagePosition = screenToImageCoordinates(down.position, image, containerSize, transform)
+                        ?: return@awaitEachGesture
+                    val scaleX = if (trackingCoordinateWidth > 0) image.width.toFloat() / trackingCoordinateWidth else 1f
+                    val scaleY = if (trackingCoordinateHeight > 0) image.height.toFloat() / trackingCoordinateHeight else 1f
+                    val nearest = boundary.indices.minByOrNull { index ->
+                        val dx = boundary[index].x.toFloat() * scaleX - imagePosition.x
+                        val dy = boundary[index].y.toFloat() * scaleY - imagePosition.y
+                        dx * dx + dy * dy
+                    } ?: return@awaitEachGesture
+                    val vertex = boundary[nearest]
+                    val dx = vertex.x.toFloat() * scaleX - imagePosition.x
+                    val dy = vertex.y.toFloat() * scaleY - imagePosition.y
+                    val fitScale = min(
+                        containerSize.width.toFloat() / image.width,
+                        containerSize.height.toFloat() / image.height
+                    )
+                    val imageHitRadius = motionHitRadiusPx / (fitScale * transform.zoom).coerceAtLeast(0.001f)
+                    if (dx * dx + dy * dy > imageHitRadius * imageHitRadius) return@awaitEachGesture
+                    currentOnPlanarPointSelected?.invoke("boundary", nearest)
+                    down.consume()
+                    val drag = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                    if (drag != null && movePoint != null) {
+                        currentOnPlanarPointMoveStarted?.invoke()
+                        fun updateVertex(position: Offset) {
+                            screenToImageCoordinates(position, image, containerSize, transform)?.let { point ->
+                                magnifierImagePosition = point
+                                val x = if (trackingCoordinateWidth > 0) point.x * trackingCoordinateWidth / image.width.toFloat() else point.x
+                                val y = if (trackingCoordinateHeight > 0) point.y * trackingCoordinateHeight / image.height.toFloat() else point.y
+                                movePoint(nearest, x, y)
+                            }
+                        }
+                        try {
+                            updateVertex(drag.position)
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!pointer.pressed) break
+                                updateVertex(pointer.position)
+                                pointer.consume()
+                            }
+                        } finally {
+                            magnifierImagePosition = null
+                        }
+                    }
+                }
+            }
+            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight) {
+                detectTapGestures(
+                    onDoubleTap = { position ->
+                        val image = currentBitmap ?: return@detectTapGestures
+
+                        val nextZoom = when {
+                            transform.zoom < 1.5f -> 2f
+                            transform.zoom < 3f -> 4f
+                            else -> 1f
+                        }
+
+                        if (nextZoom == 1f) {
+                            transform = ViewerTransform()
+                        } else {
+                            val center = Offset(
+                                containerSize.width / 2f,
+                                containerSize.height / 2f
+                            )
+                            val ratio = nextZoom / transform.zoom
+
+                            transform = clampTransform(
+                                ViewerTransform(
+                                    zoom = nextZoom,
+                                    panX = position.x - center.x -
+                                        (position.x - center.x - transform.panX) * ratio,
+                                    panY = position.y - center.y -
+                                        (position.y - center.y - transform.panY) * ratio
+                                ),
+                                image,
+                                containerSize
+                            )
+                        }
+
+                        onZoomChanged?.invoke(transform.zoom)
+                    },
+                    onTap = { position ->
+                        val image = currentBitmap
+                        if (currentOnPlanarCoordinateTap != null && image != null) {
+                            screenToImageCoordinates(position, image, containerSize, transform)?.let { imagePosition ->
+                                currentOnPlanarCoordinateTap?.invoke(imagePosition.x, imagePosition.y)
+                            }
+                        } else if (currentAllowPointEditing && image != null) {
+                            val pointId = findMotionPointAt(
+                                position, image, containerSize, transform,
+                                currentMotionObservations, trackingCoordinateWidth,
+                                trackingCoordinateHeight, motionHitRadiusPx
+                            )
+                            if (pointId != null) {
+                                currentOnMotionPointSelected?.invoke(pointId)
+                            } else {
+                                currentOnMotionPointSelected?.invoke(null)
+                                if (currentOnImageCoordinateTap != null) {
+                                    screenToImageCoordinates(position, image, containerSize, transform)?.let { imagePosition ->
+                                        currentOnImageCoordinateTap?.invoke(imagePosition.x, imagePosition.y)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                )
+            }
             .pointerInput(bitmap, containerSize, cleanupBrushActive) {
                 if (cleanupBrushActive) awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -304,9 +556,7 @@ fun ViewerCanvas(
                         if (!pointer.pressed) break
                         screenToImageCoordinates(pointer.position, image, containerSize, transform)?.let { point ->
                             val last = stroke.lastOrNull()
-                            if (last == null || kotlin.math.hypot((point.x - last.x).toDouble(), (point.y - last.y).toDouble()) >= 1.5) {
-                                stroke.add(point)
-                            }
+                            if (last == null || kotlin.math.hypot((point.x - last.x).toDouble(), (point.y - last.y).toDouble()) >= 1.5) stroke.add(point)
                         }
                         pointer.consume()
                     }
