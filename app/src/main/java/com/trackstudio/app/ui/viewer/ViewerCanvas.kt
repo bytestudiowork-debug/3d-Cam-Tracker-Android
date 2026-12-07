@@ -239,6 +239,7 @@ fun ViewerCanvas(
                     val firstDown = awaitFirstDown(requireUnconsumed = false)
                     var previousCentroid = firstDown.position
                     var previousSpan = 0f
+                    var previousPointerCount = 1
                     while (true) {
                         val event = awaitPointerEvent()
                         val pressed = event.changes.filter { it.pressed }
@@ -247,11 +248,6 @@ fun ViewerCanvas(
                             pressed.map { it.position.x }.average().toFloat(),
                             pressed.map { it.position.y }.average().toFloat()
                         )
-                        if (cleanupBrushActive && pressed.size < 2) {
-                            previousCentroid = centroid
-                            previousSpan = 0f
-                            continue
-                        }
                         val span = if (pressed.size >= 2) {
                             pressed.map { change ->
                                 kotlin.math.hypot(
@@ -260,6 +256,18 @@ fun ViewerCanvas(
                                 ).toFloat()
                             }.average().toFloat()
                         } else 0f
+                        if (cleanupBrushActive && pressed.size < 2) {
+                            previousCentroid = centroid
+                            previousSpan = 0f
+                            previousPointerCount = pressed.size
+                            continue
+                        }
+                        if (pressed.size != previousPointerCount) {
+                            previousCentroid = centroid
+                            previousSpan = span
+                            previousPointerCount = pressed.size
+                            continue
+                        }
                         val pan = centroid - previousCentroid
                         val zoomChange = if (pressed.size >= 2 && previousSpan > 0f && span > 0f) span / previousSpan else 1f
                         val image = currentBitmap
@@ -275,6 +283,7 @@ fun ViewerCanvas(
                         }
                         previousCentroid = centroid
                         previousSpan = span
+                        previousPointerCount = pressed.size
                         if (!cleanupBrushActive || pressed.size >= 2) {
                             event.changes.forEach { change -> if (change.pressed) change.consume() }
                         }
