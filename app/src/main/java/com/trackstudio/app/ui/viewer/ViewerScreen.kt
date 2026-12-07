@@ -150,7 +150,7 @@ fun ViewerScreen(
     var showMotionPlanarPoints by remember { mutableStateOf(true) }
     var cleanupBrushMode by remember { mutableStateOf("OFF") }
     var cleanupBrushColorArgb by remember { mutableIntStateOf(0xFFFF5252.toInt()) }
-    var cleanupBrushColors by remember { mutableStateOf(listOf(0xFFFF5252.toInt())) }
+    var cleanupBrushColors by remember { mutableStateOf(emptyList<Int>()) }
     var cleanupBrushRadiusPx by remember { mutableFloatStateOf(18f) }
     var cleanupCloneSource by remember { mutableStateOf<Offset?>(null) }
     var cleanupCloneSnapshot by remember { mutableStateOf<Bitmap?>(null) }
