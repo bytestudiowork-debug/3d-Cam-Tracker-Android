@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -711,7 +712,7 @@ private fun QuickActionsCard(
 }
 
 @Composable
-private fun BrushModeButton(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun RowScope.BrushModeButton(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     Text(
         label,
         color = if (selected) AccentPrimary else if (enabled) TextPrimary else TextSecondary,
