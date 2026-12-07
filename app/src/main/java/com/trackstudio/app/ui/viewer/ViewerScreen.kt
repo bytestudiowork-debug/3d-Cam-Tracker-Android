@@ -73,6 +73,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private data class TrackedCleanupStroke(
+    val frameIndex: Int,
+    val points: List<PointF>,
+    val radius: Float,
+    val color: Int,
+    val trackingMode: String,
+    val referencePointIds: List<String>,
+    val referencePoints: List<PointF>
+)
+
 @Composable
 fun ViewerScreen(
     videoUri: Uri?,
@@ -145,6 +155,7 @@ fun ViewerScreen(
     var cleanupCloneSource by remember { mutableStateOf<Offset?>(null) }
     var cleanupCloneSnapshot by remember { mutableStateOf<Bitmap?>(null) }
     var cleanupFrames by remember { mutableStateOf<Map<Int, Bitmap>>(emptyMap()) }
+    var cleanupStrokeRecords by remember { mutableStateOf<List<TrackedCleanupStroke>>(emptyList()) }
     var selectedPlanarManualPointIndex by remember { mutableIntStateOf(-1) }
     var selectedPlanarPointKind by remember { mutableStateOf("manual") }
     // Camera solve results should be visible immediately after a successful solve,
@@ -341,6 +352,48 @@ fun ViewerScreen(
     val motionProgressFrames = (state.motionTrackingProgress * state.playback.frameCount).toInt().coerceIn(0, state.playback.frameCount)
     val cleanupAvailable = (selectedTrackingMode == "Motion Tracking" && state.motionTrackingProgress >= 0.999f) ||
         (selectedTrackingMode == "Planar Tracker" && state.planarTrackingProgress >= 0.999f)
+    LaunchedEffect(state.currentBitmap, state.playback.currentFrame, cleanupStrokeRecords) {
+        val sourceBitmap = state.currentBitmap ?: return@LaunchedEffect
+        if (cleanupStrokeRecords.isEmpty()) return@LaunchedEffect
+        val targetFrame = state.playback.currentFrame
+        val targetTrackingWidth = if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1) else sourceBitmap.width
+        val targetTrackingHeight = if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1) else sourceBitmap.height
+        val targetScaleX = sourceBitmap.width.toFloat() / targetTrackingWidth.coerceAtLeast(1)
+        val targetScaleY = sourceBitmap.height.toFloat() / targetTrackingHeight.coerceAtLeast(1)
+        val records = cleanupStrokeRecords
+        val processed = withContext(Dispatchers.Default) {
+            var output = sourceBitmap
+            records.forEach { record ->
+                val transformed = if (record.frameIndex == targetFrame) record.points else {
+                    val currentPairs = if (record.trackingMode == "Motion Tracking") {
+                        val observations = state.motionObservationsByFrame[targetFrame].orEmpty().associateBy { it.pointId }
+                        record.referencePointIds.mapIndexedNotNull { index, id ->
+                            val observation = observations[id] ?: return@mapIndexedNotNull null
+                            if (index !in record.referencePoints.indices || !observation.x.isFinite() || !observation.y.isFinite()) null
+                            else record.referencePoints[index] to PointF(observation.x * targetScaleX, observation.y * targetScaleY)
+                        }
+                    } else {
+                        val boundary = state.planarBoundariesByFrame[targetFrame].orEmpty()
+                        record.referencePointIds.mapNotNull { id ->
+                            val index = id.toIntOrNull() ?: return@mapNotNull null
+                            if (index !in record.referencePoints.indices || index !in boundary.indices) null
+                            else record.referencePoints[index] to PointF(boundary[index].x.toFloat() * targetScaleX, boundary[index].y.toFloat() * targetScaleY)
+                        }
+                    }
+                    if (currentPairs.isEmpty()) emptyList() else FootageCleanupBrush.transformPoints(
+                        currentPairs.map { it.first }, currentPairs.map { it.second },
+                        record.points, sourceBitmap.width, sourceBitmap.height
+                    )
+                }
+                if (transformed.isNotEmpty()) {
+                    output = FootageCleanupBrush.paintColor(output, transformed, record.radius, record.color)
+                }
+            }
+            output
+        }
+        cleanupFrames = cleanupFrames + (targetFrame to processed)
+    }
+
     val activeTrackingProgress = if (state.isMotionTracking) CameraTrackingProgress(
         motionProgressFrames, state.playback.frameCount, "Motion tracking",
         state.motionTrackingProgress, motionProgressFrames, state.playback.frameCount
@@ -495,12 +548,32 @@ planeGridRotationX = planeGridRotationX,
                                         "PAINT" -> {
                                             val paintColor = cleanupBrushColorArgb
                                             val brushRadius = cleanupBrushRadiusPx
-                                            brushScope.launch {
-                                                val edited = withContext(Dispatchers.Default) {
-                                                    FootageCleanupBrush.paintColor(base, points, brushRadius, paintColor)
+                                            val trackingWidth = if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1) else base.width
+                                            val trackingHeight = if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1) else base.height
+                                            val scaleX = base.width.toFloat() / trackingWidth.coerceAtLeast(1)
+                                            val scaleY = base.height.toFloat() / trackingHeight.coerceAtLeast(1)
+                                            val motionRefs = state.motionObservationsByFrame[frameIndex].orEmpty()
+                                            val referenceIds: List<String>
+                                            val referencePoints: List<PointF>
+                                            if (selectedTrackingMode == "Motion Tracking") {
+                                                val observations = motionRefs.filter { it.x.isFinite() && it.y.isFinite() }
+                                                if (observations.isNotEmpty()) {
+                                                    referenceIds = observations.map { it.pointId }
+                                                    referencePoints = observations.map { PointF(it.x * scaleX, it.y * scaleY) }
+                                                } else {
+                                                    referenceIds = state.motionPoints.map { it.id }
+                                                    referencePoints = state.motionPoints.map { PointF(it.x * scaleX, it.y * scaleY) }
                                                 }
-                                                cleanupFrames = cleanupFrames + (frameIndex to edited)
+                                            } else {
+                                                val boundary = state.planarBoundariesByFrame[frameIndex]
+                                                    ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints else state.planarDraftPoints
+                                                referenceIds = boundary.indices.map { it.toString() }
+                                                referencePoints = boundary.map { PointF(it.x.toFloat() * scaleX, it.y.toFloat() * scaleY) }
                                             }
+                                            cleanupStrokeRecords = cleanupStrokeRecords + TrackedCleanupStroke(
+                                                frameIndex, points.toList(), brushRadius, paintColor,
+                                                selectedTrackingMode, referenceIds, referencePoints
+                                            )
                                         }
                                         "CLONE" -> {
                                             val source = cleanupCloneSource
