@@ -505,7 +505,6 @@ internal fun TrackingToolPopup(
                     Text("Grid and pin visibility are independent of the tracking engine.", color = TextSecondary, fontSize = 10.sp)
                 } else {
                     PopupSwitch("Show feature tracks", showTracks, onTracksChanged)
-                    SectionDivider()
                     Text("MOTION AND PLANAR", color = AccentPrimary, fontSize = 11.sp)
                     PopupSwitch("Show Track Points", showMotionPlanarPoints, onMotionPlanarPointsChanged)
                     Text("Controls the Motion and Planar point markers in the viewer.", color = TextSecondary, fontSize = 10.sp)
