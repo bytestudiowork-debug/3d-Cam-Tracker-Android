@@ -941,6 +941,7 @@ class ViewerViewModel(
         playbackController.pause()
         recordEditorHistory("motion_tracking_${java.util.UUID.randomUUID()}")
         motionTrackingJob?.cancel()
+        val runId = ++motionTrackingRunId
         val startObservations = initial.motionObservationsByFrame[startFrame].orEmpty()
         val requestedPoints = initial.motionPoints.filter { pointId == null || it.id == pointId }
         if (pointId != null && requestedPoints.isEmpty()) {
@@ -1035,6 +1036,7 @@ class ViewerViewModel(
 
                 for (frameIndex in startFrame + 1..endFrame) {
                     currentCoroutineContext().ensureActive()
+                    if (runId != motionTrackingRunId) throw CancellationException("Motion Tracking run was superseded.")
                     if (generation != sequenceGeneration) throw CancellationException("Footage changed while Motion Tracking was running.")
                     val bitmap = if (decoder != null) {
                         withContext(Dispatchers.IO) { decoder!!.nextFrame() }
@@ -1046,10 +1048,11 @@ class ViewerViewModel(
                     val gray = bitmapToGrayMat(bitmap)
                     try {
                         val result = engine.trackNext(gray, frameIndex)
+                        if (runId != motionTrackingRunId) throw CancellationException("Motion Tracking run was superseded.")
                         val oldPreview = previousPreviewBitmap
                         previousPreviewBitmap = bitmap
                         _uiState.update { state ->
-                            state.copy(
+                            if (runId != motionTrackingRunId) state else state.copy(
                                 playback = state.playback.copy(currentFrame = frameIndex),
                                 currentBitmap = bitmap,
                                 isLoadingFrame = false,
@@ -1087,19 +1090,21 @@ class ViewerViewModel(
                         throw failure
                     } finally { gray.release() }
                 }
-                _uiState.update { it.copy(motionTrackingProgress = 1f, lastCompletedTrackingMode = "Motion Tracking") }
-                persistEditorTrackingResults()?.join()
-                _uiState.update { it.copy(isMotionTracking = false) }
+                if (runId == motionTrackingRunId) {
+                    _uiState.update { it.copy(motionTrackingProgress = 1f, lastCompletedTrackingMode = "Motion Tracking") }
+                    persistEditorTrackingResults()?.join()
+                    _uiState.update { if (runId == motionTrackingRunId) it.copy(isMotionTracking = false) else it }
+                }
             } catch (cancelled: CancellationException) {
-                _uiState.update { it.copy(isMotionTracking = false) }
+                if (runId == motionTrackingRunId) _uiState.update { it.copy(isMotionTracking = false) }
                 throw cancelled
             } catch (failure: Throwable) {
-                _uiState.update { it.copy(isMotionTracking = false,
+                if (runId == motionTrackingRunId) _uiState.update { it.copy(isMotionTracking = false,
                     motionTrackingError = failure.message ?: "Motion Tracking failed.") }
             } finally {
                 engine?.close()
                 decoder?.close()
-                motionTrackingJob = null
+                if (runId == motionTrackingRunId) motionTrackingJob = null
             }
         }
     }
