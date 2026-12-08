@@ -126,7 +126,6 @@ fun WorkspaceRightPanel(
     manualTrackingActive: Boolean = false,
     keyframeCount: Int = 0,
     keyframes: List<EditorKeyframe> = emptyList(),
-    onSelectKeyframe: (Int) -> Unit = {},
     onDeleteKeyframe: (String) -> Unit = {},
     onToggleKeyframeLock: (EditorKeyframe) -> Unit = {},
     onAddKeyframe: () -> Unit = {},
