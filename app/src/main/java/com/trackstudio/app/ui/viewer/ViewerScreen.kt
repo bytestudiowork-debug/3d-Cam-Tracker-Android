@@ -640,13 +640,17 @@ fun ViewerScreen(
                                 if (selectedPlanarManualPointIndex >= 0) viewModel.removePlanarPoint(selectedPlanarManualPointIndex, selectedPlanarPointKind)
                                 selectedPlanarManualPointIndex = -1
                             },
-                            planarBoundary = state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.size >= 3 }
-                                ?: currentPlanarKeyframeBoundary.takeIf { it.size >= 3 }
-                                ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints
-                                else planarSurface?.boundary ?: state.planarDraftPoints,
-                            planarReferenceBoundary = state.planarBoundariesByFrame.minByOrNull { it.key }?.value
-                                ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints
-                                else planarSurface?.boundary ?: state.planarDraftPoints,
+                            planarBoundary = if (selectedTrackingMode == "Planar Tracker") {
+                                state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.size >= 3 }
+                                    ?: currentPlanarKeyframeBoundary.takeIf { it.size >= 3 }
+                                    ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints
+                                    else planarSurface?.boundary ?: state.planarDraftPoints
+                            } else emptyList(),
+                            planarReferenceBoundary = if (selectedTrackingMode == "Planar Tracker") {
+                                state.planarBoundariesByFrame.minByOrNull { it.key }?.value
+                                    ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints
+                                    else planarSurface?.boundary ?: state.planarDraftPoints
+                            } else emptyList(),
                             connectPlanarBoundary = planarSelectionTool == "Rectangle" || planarSelectionTool == "Polygon",
                             planeGridTranslationX = planeGridTranslationX,
                             planeGridTranslationY = planeGridTranslationY,
@@ -1068,7 +1072,11 @@ planeGridRotationX = planeGridRotationX,
                                     ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
                                     ?: state.planarManualPoints).size
                             } else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
-                planarManualPointCount = state.planarManualPoints.size,
+                planarManualPointCount = if (planarSelectionTool == "Manual Points") {
+                    (state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
+                        ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                        ?: state.planarManualPoints).size
+                } else state.planarManualPoints.size,
                 planarManualSearchRadiusPx = planarManualSearchRadiusPx,
                 onPlanarManualSearchRadiusChanged = { planarManualSearchRadiusPx = it.coerceIn(12f, 240f) },
                 onPlanarFinishPolygon = ::finishPlanarPolygon,
