@@ -349,8 +349,7 @@ fun ViewerScreen(
         if (planarSelectionTool == "Manual Points") {
             // Manual seeds are stored separately from rectangle/polygon drafts.
             // Update the list actually rendered in Manual Points mode.
-            val points = currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
-                ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() } ?: state.planarManualPoints
+            val points = currentPlanarManualSeedPoints
             if (index !in points.indices) return
             val updated = points.toMutableList()
             updated[index] = PlanarPoint(
@@ -383,8 +382,7 @@ fun ViewerScreen(
     }
     fun finishPlanarPointMove() {
         val points = planarDragEditedPoints.ifEmpty { if (planarSelectionTool == "Manual Points") {
-            currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
-                ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() } ?: state.planarManualPoints
+            currentPlanarManualSeedPoints
         } else {
             currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
                 ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() } ?: state.planarDraftPoints
@@ -889,9 +887,10 @@ planeGridRotationX = planeGridRotationX,
                             }
                             }
                             "Planar Tracker" -> {
-                            val points = currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
-                                ?: state.planarBoundariesByFrame[frame]?.takeIf { it.isNotEmpty() }
-                                ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints else state.planarDraftPoints
+                            val points = if (planarSelectionTool == "Manual Points") currentPlanarManualSeedPoints
+                                else currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                                    ?: state.planarBoundariesByFrame[frame]?.takeIf { it.isNotEmpty() }
+                                    ?: state.planarDraftPoints
                             if (points.isNotEmpty()) viewModel.addEditorKeyframe("planar-surface", "PLANAR_SURFACE", points.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) }, "MANUAL")
                             }
                             }
