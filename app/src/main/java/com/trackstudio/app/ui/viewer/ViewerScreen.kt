@@ -738,6 +738,8 @@ planeGridRotationX = planeGridRotationX,
                                 if (mode == "OFF") {
                                     cleanupCloneSource = null
                                     cleanupCloneSnapshot = null
+                                    cleanupBrushColors = emptyList()
+                                    cleanupBrushColorArgb = 0xFFFF5252.toInt()
                                 }
                             },
                             cleanupBrushColors = cleanupBrushColors,
