@@ -944,11 +944,19 @@ class ViewerViewModel(
         }
         val points = requestedPoints.mapNotNull { point ->
             val observation = startObservations.firstOrNull { it.pointId == point.id }
-            if (pointId == null && observation?.status == MotionTrackStatus.LOST) null
-            else observation?.let { point.copy(x = it.x, y = it.y) } ?: point
+            val hasTrackingHistory = initial.motionObservationsByFrame.values.any { frameObservations ->
+                frameObservations.any { it.pointId == point.id }
+            }
+            MotionTrackSeedResolver.resolve(
+                point = point,
+                observation = observation,
+                keyframes = initial.editorKeyframes,
+                frameIndex = startFrame,
+                hasTrackingHistory = hasTrackingHistory
+            )
         }
         if (points.isEmpty()) {
-            _uiState.update { it.copy(motionTrackingError = "All existing points are lost on this frame. Move to a frame where a point is visible, or add a new point.") }
+            _uiState.update { it.copy(motionTrackingError = "No reliable start position is available on this frame. Use an exact manual keyframe or move to a frame with a tracked point.") }
             return
         }
         val trackedIds = points.mapTo(mutableSetOf()) { it.id }
