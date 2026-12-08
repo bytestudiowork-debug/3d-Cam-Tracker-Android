@@ -213,24 +213,15 @@ fun ViewerScreen(
     LaunchedEffect(state.planarDraftPoints) {
         planarSurface = runCatching { PlanarSurface(state.planarDraftPoints) }.getOrNull()
     }
-    val currentPlanarKeyframeBoundary = remember(state.editorKeyframes, state.playback.currentFrame) {
-        val samples = state.editorKeyframes
-            .filter { it.targetType == "PLANAR_SURFACE" && it.targetId == "planar-surface" }
-            .sortedBy { it.frameIndex }
-        val frame = state.playback.currentFrame
-        val before = samples.lastOrNull { it.frameIndex <= frame }
-        val after = samples.firstOrNull { it.frameIndex >= frame }
-        val values = when {
-            before != null && after != null && before.frameIndex != after.frameIndex ->
-                com.trackstudio.app.viewmodel.EditorKeyframeInterpolator.interpolate(before, after, frame)
-                    ?: before.values
-            before != null -> before.values
-            after != null -> after.values
-            else -> null
-        }
-        values?.chunked(2)?.mapNotNull { pair ->
-            if (pair.size < 2) null else PlanarPoint(pair[0].toDouble(), pair[1].toDouble())
-        }.orEmpty()
+    val currentPlanarKeyframeBoundary = remember(
+        state.editorKeyframes, state.planarBoundariesByFrame, state.playback.currentFrame
+    ) {
+        com.trackstudio.app.viewmodel.PlanarTrackSeedResolver.resolve(
+            frameIndex = state.playback.currentFrame,
+            frameBoundaries = state.planarBoundariesByFrame,
+            keyframes = state.editorKeyframes,
+            minimumPointCount = 3
+        ).orEmpty()
     }
     LaunchedEffect(state.motionPoints, selectedMotionPointId) {
         if (selectedMotionPointId != null && state.motionPoints.none { it.id == selectedMotionPointId }) {
