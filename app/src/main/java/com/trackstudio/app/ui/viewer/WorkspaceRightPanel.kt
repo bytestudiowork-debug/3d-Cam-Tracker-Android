@@ -69,6 +69,7 @@ import com.trackstudio.app.ui.theme.TextPrimary
 import com.trackstudio.app.ui.theme.TextSecondary
 import com.trackstudio.app.tracking.CameraTrackingProgress
 import com.trackstudio.app.viewmodel.CameraTrackingSummary
+import com.trackstudio.app.viewmodel.EditorKeyframe
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -124,6 +125,10 @@ fun WorkspaceRightPanel(
     onPlanarClearSurface: () -> Unit,
     manualTrackingActive: Boolean = false,
     keyframeCount: Int = 0,
+    keyframes: List<EditorKeyframe> = emptyList(),
+    onSelectKeyframe: (Int) -> Unit = {},
+    onDeleteKeyframe: (String) -> Unit = {},
+    onToggleKeyframeLock: (EditorKeyframe) -> Unit = {},
     onAddKeyframe: () -> Unit = {},
     onManualTrackingSelected: () -> Unit = {},
     onExitManualTracking: () -> Unit = {},
@@ -158,6 +163,63 @@ fun WorkspaceRightPanel(
                     )
                     Text("FRAME $currentFrame", color = TextSecondary, fontSize = 11.sp)
                     Text("KEYFRAMES · $keyframeCount", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    val orderedKeyframes = keyframes.sortedWith(compareBy<EditorKeyframe> { it.frameIndex }.thenBy { it.targetType }.thenBy { it.targetId })
+                    val distinctKeyframeFrames = orderedKeyframes.map { it.frameIndex }.distinct()
+                    val previousKeyframeFrame = distinctKeyframeFrames.lastOrNull { it < currentFrame }
+                    val nextKeyframeFrame = distinctKeyframeFrames.firstOrNull { it > currentFrame }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "‹ PREVIOUS",
+                            color = if (previousKeyframeFrame != null) AccentPrimary else TextSecondary,
+                            fontSize = 10.sp,
+                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
+                                .background(PanelSurfaceRaised)
+                                .clickable(enabled = previousKeyframeFrame != null) { previousKeyframeFrame?.let(onSelectKeyframe) }
+                                .padding(vertical = 10.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        Text(
+                            "NEXT ›",
+                            color = if (nextKeyframeFrame != null) AccentPrimary else TextSecondary,
+                            fontSize = 10.sp,
+                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
+                                .background(PanelSurfaceRaised)
+                                .clickable(enabled = nextKeyframeFrame != null) { nextKeyframeFrame?.let(onSelectKeyframe) }
+                                .padding(vertical = 10.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
+                    if (orderedKeyframes.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            orderedKeyframes.forEach { keyframe ->
+                                Row(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp))
+                                        .background(if (keyframe.frameIndex == currentFrame) Color(0x2236D9B5) else PanelSurfaceRaised)
+                                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(
+                                        Modifier.weight(1f).clickable { onSelectKeyframe(keyframe.frameIndex) },
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text("FRAME ${keyframe.frameIndex + 1}", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("${keyframe.targetType.replace('_', ' ')} · ${keyframe.source}", color = TextSecondary, fontSize = 9.sp)
+                                    }
+                                    Text(
+                                        if (keyframe.locked) "UNLOCK" else "LOCK",
+                                        color = AccentPrimary, fontSize = 9.sp,
+                                        modifier = Modifier.clickable { onToggleKeyframeLock(keyframe) }.padding(horizontal = 5.dp, vertical = 7.dp)
+                                    )
+                                    Text(
+                                        "✕", color = AccentError, fontSize = 12.sp,
+                                        modifier = Modifier.clickable { onDeleteKeyframe(keyframe.id) }.padding(start = 5.dp, end = 2.dp, top = 5.dp, bottom = 5.dp)
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Text("No keyframes yet. Add one at the current frame to start a manual or hybrid track.", color = TextSecondary, fontSize = 10.sp)
+                    }
                     Text(
                         "＋  ADD KEYFRAME", color = AccentPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp))
@@ -179,12 +241,12 @@ fun WorkspaceRightPanel(
                         Text("BRUSH SETTINGS", color = AccentPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         Text("BACK", color = TextSecondary, fontSize = 11.sp, modifier = Modifier.clickable { brushSettingsOpen = false }.padding(6.dp))
                     }
-                    Text(if (cleanupAvailable) "Select one or more colours from the footage, then paint. Your brush follows the active tracker when moving between frames." else "Complete Motion or Planar tracking before using the brush.", color = TextSecondary, fontSize = 11.sp)
+                    Text(if (cleanupAvailable) "Select a colour and paint. Strokes follow the active tracker across frames." else "Select a colour and paint on this frame. Complete Motion or Planar tracking to make strokes follow the surface across frames.", color = TextSecondary, fontSize = 11.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BrushModeButton("SELECT", cleanupBrushMode == "SELECT", cleanupAvailable) {
+                        BrushModeButton("SELECT", cleanupBrushMode == "SELECT", true) {
                             onCleanupBrushModeChanged(if (cleanupBrushMode == "SELECT") "OFF" else "SELECT")
                         }
-                        BrushModeButton("PAINT", cleanupBrushMode == "PAINT", cleanupAvailable && cleanupBrushColors.isNotEmpty()) {
+                        BrushModeButton("PAINT", cleanupBrushMode == "PAINT", true) {
                             onCleanupBrushModeChanged(if (cleanupBrushMode == "PAINT") "OFF" else "PAINT")
                         }
                     }
@@ -199,7 +261,7 @@ fun WorkspaceRightPanel(
                     Text("Active colour", color = TextSecondary, fontSize = 10.sp)
                     MarkerColourSelector(cleanupBrushColorArgb, onCleanupBrushColorChanged)
                     Text("Brush size · ${cleanupBrushRadiusPx.toInt()} px", color = TextPrimary, fontSize = 11.sp)
-                    Slider(value = cleanupBrushRadiusPx.coerceIn(4f, 90f), onValueChange = onCleanupBrushRadiusChanged, valueRange = 4f..90f, enabled = cleanupAvailable)
+                    Slider(value = cleanupBrushRadiusPx.coerceIn(4f, 90f), onValueChange = onCleanupBrushRadiusChanged, valueRange = 4f..90f, enabled = true)
                     Text("STOP BRUSH", color = AccentError, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(PanelSurfaceRaised)
                             .clickable { onCleanupBrushModeChanged("OFF") }.padding(12.dp))
