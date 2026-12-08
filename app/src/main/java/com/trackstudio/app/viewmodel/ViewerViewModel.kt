@@ -1119,6 +1119,19 @@ class ViewerViewModel(
         _uiState.update { it.copy(planarManualPoints = points) }
     }
 
+    fun setPlanarBoundaryAtFrame(frameIndex: Int, points: List<PlanarPoint>, historyGroup: String) {
+        if (frameIndex < 0 || points.isEmpty()) return
+        val current = _uiState.value.planarBoundariesByFrame[frameIndex]
+        if (current == points) return
+        recordEditorHistory(historyGroup)
+        _uiState.update { state ->
+            state.copy(
+                planarDraftPoints = points,
+                planarBoundariesByFrame = state.planarBoundariesByFrame + (frameIndex to points)
+            )
+        }
+    }
+
     fun removePlanarPoint(index: Int, pointKind: String) {
         val current = _uiState.value
         val source = if (pointKind == "manual") current.planarManualPoints else current.planarDraftPoints
