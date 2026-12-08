@@ -453,8 +453,8 @@ fun ViewerScreen(
                                         else -> null
                                     }
                                 } else null
-                                val x = observation?.x ?: keyedPosition?.getOrNull(0)?.toDouble()
-                                val y = observation?.y ?: keyedPosition?.getOrNull(1)?.toDouble()
+                                val x = observation?.x?.toDouble() ?: keyedPosition?.getOrNull(0)?.toDouble()
+                                val y = observation?.y?.toDouble() ?: keyedPosition?.getOrNull(1)?.toDouble()
                                 if (x == null || y == null || !x.isFinite() || !y.isFinite()) null
                                 else record.referencePoints[index] to PointF(x.toFloat() * targetScaleX, y.toFloat() * targetScaleY)
                             }
