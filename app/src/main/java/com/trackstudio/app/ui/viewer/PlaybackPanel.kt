@@ -485,10 +485,10 @@ private fun TimelineStrip(
                     if (frame in visibleStart..visibleEnd) {
                         val x = (frame - visibleStart).toFloat() / visibleSpan.coerceAtLeast(1) * size.width
                         val marker = Path().apply {
-                            moveTo(x, 2.dp.toPx())
-                            lineTo(x + 4.dp.toPx(), 6.dp.toPx())
-                            lineTo(x, 10.dp.toPx())
-                            lineTo(x - 4.dp.toPx(), 6.dp.toPx())
+                            moveTo(x, 1.dp.toPx())
+                            lineTo(x + 6.dp.toPx(), 7.dp.toPx())
+                            lineTo(x, 13.dp.toPx())
+                            lineTo(x - 6.dp.toPx(), 7.dp.toPx())
                             close()
                         }
                         drawPath(marker, Color(0xFFFFD166))
