@@ -108,6 +108,8 @@ internal fun TrackingToolPopup(
     onPlanarFinishPolygon: () -> Unit,
     onPlanarClearSurface: () -> Unit,
     onClearMotionPoints: () -> Unit,
+    pointInteractionMode: String,
+    onPointInteractionModeChanged: (String) -> Unit,
     showPlaneGrid: Boolean,
     onPlaneGridChanged: (Boolean) -> Unit,
     planeGridTranslationX: Float,
@@ -179,6 +181,33 @@ internal fun TrackingToolPopup(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (title == "Planar Tracker" || title == "Motion Tracker") {
+                    Text("POINT EDITING", color = AccentPrimary, fontSize = 11.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("SELECT" to "Select", "ADD" to "Add Point").forEach { (mode, label) ->
+                            val selected = pointInteractionMode == mode
+                            Box(
+                                Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
+                                    .background(if (selected) AccentPrimary.copy(alpha = 0.22f) else PanelSurfaceRaised)
+                                    .border(1.dp, if (selected) AccentPrimary else PanelBorder, RoundedCornerShape(9.dp))
+                                    .clickable { onPointInteractionModeChanged(mode) }
+                                    .padding(vertical = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(if (selected) "✓ $label" else label,
+                                    color = if (selected) AccentPrimary else TextPrimary, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                    Text(
+                        if (pointInteractionMode == "ADD")
+                            "Tap empty footage to add a point. Existing points can still be selected and moved."
+                        else
+                            "Tap an existing point to select or move it. Empty-space taps will not add points.",
+                        color = TextSecondary, fontSize = 10.sp
+                    )
+                }
+
                 if (title == "Planar Tracker") {
                     Text("SURFACE SELECTION", color = AccentPrimary, fontSize = 11.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
