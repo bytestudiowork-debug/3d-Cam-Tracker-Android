@@ -4,6 +4,9 @@ import com.trackstudio.app.motion.model.MotionTrackObservation
 import com.trackstudio.app.motion.model.MotionTrackStatus
 import com.trackstudio.app.motion.model.MotionTrackingResult
 import com.trackstudio.app.motion.model.MotionTrackHistory
+import com.trackstudio.app.motion.model.MotionPoint
+import com.trackstudio.app.viewmodel.EditorKeyframe
+import com.trackstudio.app.viewmodel.MotionTrackSeedResolver
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -85,4 +88,45 @@ class MotionTrackModelTest {
             )
         )
     }
+
+    @Test
+    fun exactManualKeyframeOverridesLostObservationWhenRestarting() {
+        val point = MotionPoint("p", 12f, 18f)
+        val lost = MotionTrackObservation("p", 20, 900f, 700f, 0f, MotionTrackStatus.LOST)
+        val manual = EditorKeyframe(
+            id = "manual-p-20", frameIndex = 20, targetId = "p",
+            targetType = "MOTION_POINT", values = listOf(44f, 55f), source = "MANUAL"
+        )
+
+        val seed = MotionTrackSeedResolver.resolve(point, lost, listOf(manual), 20, true)
+
+        assertEquals(44f, seed?.x)
+        assertEquals(55f, seed?.y)
+    }
+
+    @Test
+    fun lostObservationIsNotUsedWithoutAnExactManualKeyframe() {
+        val point = MotionPoint("p", 12f, 18f)
+        val lost = MotionTrackObservation("p", 20, 900f, 700f, 0f, MotionTrackStatus.LOST)
+        val olderManual = EditorKeyframe(
+            id = "manual-p-10", frameIndex = 10, targetId = "p",
+            targetType = "MOTION_POINT", values = listOf(44f, 55f), source = "MANUAL"
+        )
+
+        val seed = MotionTrackSeedResolver.resolve(point, lost, listOf(olderManual), 20, true)
+
+        assertEquals(null, seed)
+    }
+
+    @Test
+    fun trackedObservationRemainsTheSeedWhenNoManualKeyframeExists() {
+        val point = MotionPoint("p", 12f, 18f)
+        val tracked = MotionTrackObservation("p", 20, 31f, 42f, 0.9f, MotionTrackStatus.TRACKED)
+
+        val seed = MotionTrackSeedResolver.resolve(point, tracked, emptyList(), 20, true)
+
+        assertEquals(31f, seed?.x)
+        assertEquals(42f, seed?.y)
+    }
+
 }
