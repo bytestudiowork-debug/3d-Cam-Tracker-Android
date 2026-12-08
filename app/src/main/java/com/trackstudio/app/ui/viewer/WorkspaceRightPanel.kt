@@ -253,8 +253,11 @@ fun WorkspaceRightPanel(
                         }
                     }
                     Text("SELECTED COLOURS · ${cleanupBrushColors.size}", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        cleanupBrushColors.take(8).forEach { argb ->
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        cleanupBrushColors.forEach { argb ->
                             Box(Modifier.size(30.dp).clip(CircleShape).background(Color(argb))
                                 .border(2.dp, if (argb == cleanupBrushColorArgb) AccentPrimary else PanelBorder, CircleShape)
                                 .clickable { onCleanupBrushColorChanged(argb) })
