@@ -175,6 +175,28 @@ class MotionTrackModelTest {
     }
 
     @Test
+    fun completeFourPointBoundaryWinsOverStaleThreePointManualKeyframe() {
+        val staleThreePointKeyframe = EditorKeyframe(
+            id = "planar-three-point", frameIndex = 20, targetId = "planar-surface",
+            targetType = "PLANAR_SURFACE", values = listOf(10f, 10f, 110f, 10f, 110f, 110f),
+            source = "MANUAL"
+        )
+        val completeBoundary = listOf(
+            PlanarPoint(20.0, 20.0), PlanarPoint(120.0, 20.0),
+            PlanarPoint(120.0, 120.0), PlanarPoint(20.0, 120.0)
+        )
+
+        val seed = PlanarTrackSeedResolver.resolve(
+            frameIndex = 20,
+            frameBoundaries = mapOf(20 to completeBoundary),
+            keyframes = listOf(staleThreePointKeyframe),
+            minimumPointCount = 4
+        )
+
+        assertEquals(completeBoundary, seed)
+    }
+
+    @Test
     fun planarSeedInterpolatesCompatibleKeyframesAtRestartFrame() {
         val first = EditorKeyframe(
             id = "planar-10", frameIndex = 10, targetId = "planar-surface",
