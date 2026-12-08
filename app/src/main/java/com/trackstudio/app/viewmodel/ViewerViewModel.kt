@@ -1179,28 +1179,13 @@ class ViewerViewModel(
         val current = _uiState.value
         val frame = current.playback.currentFrame
         val framePoints = current.planarBoundariesByFrame[frame]?.takeIf { it.isNotEmpty() }
-        val samples = current.editorKeyframes
-            .filter { it.targetType == "PLANAR_SURFACE" && it.targetId == "planar-surface" }
-            .sortedBy { it.frameIndex }
-        val before = samples.lastOrNull { it.frameIndex <= frame }
-        val after = samples.firstOrNull { it.frameIndex >= frame }
-        val keyedValues = when {
-            before != null && after != null && before.frameIndex != after.frameIndex ->
-                EditorKeyframeInterpolator.interpolate(before, after, frame) ?: before.values
-            before != null -> before.values
-            after != null -> after.values
-            else -> null
-        }
-        val keyedPoints = keyedValues?.chunked(2)?.mapNotNull { pair ->
-            if (pair.size < 2) null else PlanarPoint(pair[0].toDouble(), pair[1].toDouble())
-        }?.takeIf { it.isNotEmpty() }
         val resolvedCurrentPoints = PlanarTrackSeedResolver.resolve(
             frameIndex = frame,
             frameBoundaries = current.planarBoundariesByFrame,
             keyframes = current.editorKeyframes,
             minimumPointCount = if (pointKind == "manual") 4 else 3
         )
-        val source = resolvedCurrentPoints ?: framePoints ?: keyedPoints ?: if (pointKind == "manual") {
+        val source = resolvedCurrentPoints ?: framePoints ?: if (pointKind == "manual") {
             current.planarManualPoints
         } else current.planarDraftPoints
         if (index !in source.indices) return
