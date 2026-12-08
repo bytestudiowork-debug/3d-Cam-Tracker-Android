@@ -164,31 +164,6 @@ fun WorkspaceRightPanel(
                     Text("FRAME $currentFrame", color = TextSecondary, fontSize = 11.sp)
                     Text("KEYFRAMES · $keyframeCount", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     val orderedKeyframes = keyframes.sortedWith(compareBy<EditorKeyframe> { it.frameIndex }.thenBy { it.targetType }.thenBy { it.targetId })
-                    val distinctKeyframeFrames = orderedKeyframes.map { it.frameIndex }.distinct()
-                    val previousKeyframeFrame = distinctKeyframeFrames.lastOrNull { it < currentFrame }
-                    val nextKeyframeFrame = distinctKeyframeFrames.firstOrNull { it > currentFrame }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            "‹ PREVIOUS",
-                            color = if (previousKeyframeFrame != null) AccentPrimary else TextSecondary,
-                            fontSize = 10.sp,
-                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
-                                .background(PanelSurfaceRaised)
-                                .clickable(enabled = previousKeyframeFrame != null) { previousKeyframeFrame?.let(onSelectKeyframe) }
-                                .padding(vertical = 10.dp),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                        Text(
-                            "NEXT ›",
-                            color = if (nextKeyframeFrame != null) AccentPrimary else TextSecondary,
-                            fontSize = 10.sp,
-                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
-                                .background(PanelSurfaceRaised)
-                                .clickable(enabled = nextKeyframeFrame != null) { nextKeyframeFrame?.let(onSelectKeyframe) }
-                                .padding(vertical = 10.dp),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                    }
                     if (orderedKeyframes.isNotEmpty()) {
                         val visibleKeyframes = orderedKeyframes.sortedBy { kotlin.math.abs(it.frameIndex - currentFrame) }.take(30).sortedWith(compareBy<EditorKeyframe> { it.frameIndex }.thenBy { it.targetType })
                         Text("NEAREST KEYFRAMES · ${visibleKeyframes.size} OF ${orderedKeyframes.size}", color = TextSecondary, fontSize = 9.sp)
@@ -201,7 +176,7 @@ fun WorkspaceRightPanel(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(
-                                        Modifier.weight(1f).clickable { onSelectKeyframe(keyframe.frameIndex) },
+                                        Modifier.weight(1f),
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         Text("FRAME ${keyframe.frameIndex + 1}", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
