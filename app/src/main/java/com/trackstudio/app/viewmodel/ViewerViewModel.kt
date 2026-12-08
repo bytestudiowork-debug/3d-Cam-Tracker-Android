@@ -1312,6 +1312,7 @@ class ViewerViewModel(
         }
         playbackController.pause()
         planarTrackingJob?.cancel()
+        val runId = ++planarTrackingRunId
         val videoUri = sourceVideoUri
         val generation = sequenceGeneration
         val variant = if (mode == PlanarTrackingMode.OPENCV_COLMAP_SIFT) {
@@ -1397,6 +1398,9 @@ class ViewerViewModel(
 
                 for (frameIndex in startFrame + 1..trimEndFrame) {
                     currentCoroutineContext().ensureActive()
+                    if (runId != planarTrackingRunId) {
+                        throw CancellationException("Planar Tracking run was superseded.")
+                    }
                     if (generation != sequenceGeneration) {
                         throw CancellationException("Footage changed while Planar Tracking was running.")
                     }
@@ -1435,10 +1439,13 @@ class ViewerViewModel(
                             trackedPoints = result.surface.vertices.map { PlanarPoint(it.x, it.y) }
                             isTracked = result.tracked
                         }
+                        if (runId != planarTrackingRunId) {
+                            throw CancellationException("Planar Tracking run was superseded.")
+                        }
                         val oldPreview = previousPreview
                         previousPreview = bitmap
                         _uiState.update { state ->
-                            state.copy(
+                            if (runId != planarTrackingRunId) state else state.copy(
                                 playback = state.playback.copy(currentFrame = frameIndex),
                                 currentBitmap = bitmap,
                                 isLoadingFrame = false,
@@ -1466,7 +1473,7 @@ class ViewerViewModel(
                         }
                         delay(24)
                         if (oldPreview != null && oldPreview !== bitmap && !oldPreview.isRecycled) oldPreview.recycle()
-                        if (!isTracked) {
+                        if (!isTracked && runId == planarTrackingRunId) {
                             _uiState.update { it.copy(planarTrackingError = if (pointBasedMode)
                                 "Selected planar points were lost at frame ${frameIndex + 1}; no floating points are displayed."
                             else "Tracking confidence dropped at frame ${frameIndex + 1}; showing the last reliable surface position.") }
@@ -1478,14 +1485,16 @@ class ViewerViewModel(
                         gray.release()
                     }
                 }
-                _uiState.update { it.copy(planarTrackingProgress = 1f, lastCompletedTrackingMode = "Planar Tracker") }
-                persistEditorTrackingResults()?.join()
-                _uiState.update { it.copy(isPlanarTracking = false) }
+                if (runId == planarTrackingRunId) {
+                    _uiState.update { it.copy(planarTrackingProgress = 1f, lastCompletedTrackingMode = "Planar Tracker") }
+                    persistEditorTrackingResults()?.join()
+                    _uiState.update { if (runId == planarTrackingRunId) it.copy(isPlanarTracking = false) else it }
+                }
             } catch (cancelled: CancellationException) {
-                _uiState.update { it.copy(isPlanarTracking = false) }
+                if (runId == planarTrackingRunId) _uiState.update { it.copy(isPlanarTracking = false) }
                 throw cancelled
             } catch (failure: Throwable) {
-                _uiState.update {
+                if (runId == planarTrackingRunId) _uiState.update {
                     it.copy(
                         isPlanarTracking = false,
                         planarTrackingError = failure.message ?: "Planar Tracking failed."
@@ -1494,7 +1503,7 @@ class ViewerViewModel(
             } finally {
                 engine?.close()
                 decoder?.close()
-                planarTrackingJob = null
+                if (runId == planarTrackingRunId) planarTrackingJob = null
             }
         }
     }
