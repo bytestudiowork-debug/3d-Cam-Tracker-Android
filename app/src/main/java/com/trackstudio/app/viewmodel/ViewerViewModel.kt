@@ -978,7 +978,14 @@ class ViewerViewModel(
                     points.firstOrNull { it.id == original.id } ?: original
                 },
                 motionObservationsByFrame = updatedHistory,
-                editorKeyframes = points.fold(state.editorKeyframes) { keyframes, point ->
+                editorKeyframes = points.fold(
+                    state.editorKeyframes.filterNot { keyframe ->
+                        keyframe.targetType == "MOTION_POINT" &&
+                            keyframe.targetId in trackedIds &&
+                            keyframe.frameIndex in startFrame..endFrame &&
+                            keyframe.source == "AUTO" && !keyframe.locked
+                    }
+                ) { keyframes, point ->
                     val existing = keyframes.firstOrNull { it.targetId == point.id && it.frameIndex == startFrame }
                     if (existing?.source == "MANUAL" || existing?.locked == true) keyframes
                     else (keyframes.filterNot { it.targetId == point.id && it.frameIndex == startFrame } +
@@ -1276,11 +1283,17 @@ class ViewerViewModel(
                 planarBoundariesByFrame = state.planarBoundariesByFrame
                     .filterKeys { it < startFrame } + (startFrame to initialTrackedPoints),
                 editorKeyframes = run {
-                    val existing = state.editorKeyframes.firstOrNull {
+                    val retainedKeyframes = state.editorKeyframes.filterNot { keyframe ->
+                        keyframe.targetType == "PLANAR_SURFACE" &&
+                            keyframe.targetId == "planar-surface" &&
+                            keyframe.frameIndex in startFrame..trimEndFrame &&
+                            keyframe.source == "AUTO" && !keyframe.locked
+                    }
+                    val existing = retainedKeyframes.firstOrNull {
                         it.targetId == "planar-surface" && it.frameIndex == startFrame
                     }
-                    if (existing?.source == "MANUAL" || existing?.locked == true) state.editorKeyframes
-                    else state.editorKeyframes.filterNot {
+                    if (existing?.source == "MANUAL" || existing?.locked == true) retainedKeyframes
+                    else retainedKeyframes.filterNot {
                         it.targetId == "planar-surface" && it.frameIndex == startFrame
                     } + EditorKeyframe(
                         id = existing?.id ?: "kf-seed-planar-$startFrame",
