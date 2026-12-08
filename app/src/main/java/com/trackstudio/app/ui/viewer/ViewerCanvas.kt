@@ -197,6 +197,9 @@ fun ViewerCanvas(
 ) {
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var transform by remember { mutableStateOf(ViewerTransform()) }
+    // Pointer input blocks outlive individual recompositions; read the newest
+    // viewport transform instead of a stale pan/zoom snapshot.
+    val latestTransform by rememberUpdatedState(transform)
     var magnifierImagePosition by remember { mutableStateOf<Offset?>(null) }
     val currentBitmap by rememberUpdatedState(bitmap)
     val currentMotionObservations by rememberUpdatedState(motionObservations)
@@ -278,12 +281,12 @@ fun ViewerCanvas(
                         val zoomChange = if (pressed.size >= 2 && previousSpan > 0f && span > 0f) span / previousSpan else 1f
                         val image = currentBitmap
                         if (image != null && (pan != Offset.Zero || zoomChange != 1f)) {
-                            val oldZoom = transform.zoom
+                            val oldZoom = latestTransform.zoom
                             val newZoom = (oldZoom * zoomChange).coerceIn(ViewerTransform.MIN_ZOOM, ViewerTransform.MAX_ZOOM)
                             val zoomRatio = if (oldZoom > 0f) newZoom / oldZoom else 1f
                             val center = Offset(containerSize.width / 2f, containerSize.height / 2f)
-                            val newPanX = centroid.x - center.x - (centroid.x - center.x - transform.panX) * zoomRatio + pan.x
-                            val newPanY = centroid.y - center.y - (centroid.y - center.y - transform.panY) * zoomRatio + pan.y
+                            val newPanX = centroid.x - center.x - (centroid.x - center.x - latestTransform.panX) * zoomRatio + pan.x
+                            val newPanY = centroid.y - center.y - (centroid.y - center.y - latestTransform.panY) * zoomRatio + pan.y
                             transform = clampTransform(ViewerTransform(newZoom, newPanX, newPanY), image, containerSize)
                             onZoomChanged?.invoke(newZoom)
                         }
@@ -304,7 +307,7 @@ fun ViewerCanvas(
                     if (scrollY == 0f) {
                         false
                     } else {
-                        val oldZoom = transform.zoom
+                        val oldZoom = latestTransform.zoom
                         val factor = exp((-scrollY * 0.12f).toDouble()).toFloat()
                         val newZoom = (oldZoom * factor).coerceIn(
                             ViewerTransform.MIN_ZOOM,
@@ -322,14 +325,14 @@ fun ViewerCanvas(
                                 ViewerTransform(
                                     zoom = newZoom,
                                     panX = event.x - center.x -
-                                        (event.x - center.x - transform.panX) * ratio,
+                                        (event.x - center.x - latestTransform.panX) * ratio,
                                     panY = event.y - center.y -
-                                        (event.y - center.y - transform.panY) * ratio
+                                        (event.y - center.y - latestTransform.panY) * ratio
                                 ),
                                 bitmap,
                                 containerSize
                             )
-                            onZoomChanged?.invoke(transform.zoom)
+                            onZoomChanged?.invoke(latestTransform.zoom)
                         }
                         true
                     }
@@ -352,7 +355,7 @@ fun ViewerCanvas(
                         val drag = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
                         if (drag != null && image != null) {
                             fun movePointAt(position: Offset) {
-                                val imagePosition = screenToImageCoordinates(position, image, containerSize, transform)
+                                val imagePosition = screenToImageCoordinates(position, image, containerSize, latestTransform)
                                 magnifierImagePosition = imagePosition
                                 imagePosition?.let {
                                     val x = if (trackingCoordinateWidth > 0) it.x * trackingCoordinateWidth / image.width.toFloat() else it.x
@@ -375,7 +378,7 @@ fun ViewerCanvas(
                         // Keep the placement loupe active for the full press. The tap detector
                         // below remains responsible for committing exactly one new point.
                         fun updateLoupe(position: Offset) {
-                            magnifierImagePosition = screenToImageCoordinates(position, image, containerSize, transform)
+                            magnifierImagePosition = screenToImageCoordinates(position, image, containerSize, latestTransform)
                         }
                         try {
                             updateLoupe(down.position)
@@ -394,7 +397,7 @@ fun ViewerCanvas(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val image = currentBitmap ?: return@awaitEachGesture
                     val movePoint = currentOnPlanarPointMoved
-                    val imagePosition = screenToImageCoordinates(down.position, image, containerSize, transform)
+                    val imagePosition = screenToImageCoordinates(down.position, image, containerSize, latestTransform)
                         ?: return@awaitEachGesture
                     val scaleX = if (trackingCoordinateWidth > 0) image.width.toFloat() / trackingCoordinateWidth else 1f
                     val scaleY = if (trackingCoordinateHeight > 0) image.height.toFloat() / trackingCoordinateHeight else 1f
@@ -407,7 +410,7 @@ fun ViewerCanvas(
                     val dx = point.x.toFloat() * scaleX - imagePosition.x
                     val dy = point.y.toFloat() * scaleY - imagePosition.y
                     val fitScale = min(containerSize.width.toFloat() / image.width, containerSize.height.toFloat() / image.height)
-                    val imageHitRadius = motionHitRadiusPx / (fitScale * transform.zoom).coerceAtLeast(0.001f)
+                    val imageHitRadius = motionHitRadiusPx / (fitScale * latestTransform.zoom).coerceAtLeast(0.001f)
                     if (dx * dx + dy * dy > imageHitRadius * imageHitRadius) return@awaitEachGesture
                     currentOnPlanarPointSelected?.invoke("manual", nearest)
                     down.consume()
@@ -415,7 +418,7 @@ fun ViewerCanvas(
                     if (drag != null && movePoint != null) {
                         currentOnPlanarPointMoveStarted?.invoke()
                         fun updatePoint(position: Offset) {
-                            val moved = screenToImageCoordinates(position, image, containerSize, transform) ?: return
+                            val moved = screenToImageCoordinates(position, image, containerSize, latestTransform) ?: return
                             magnifierImagePosition = moved
                             val x = if (trackingCoordinateWidth > 0) moved.x * trackingCoordinateWidth / image.width.toFloat() else moved.x
                             val y = if (trackingCoordinateHeight > 0) moved.y * trackingCoordinateHeight / image.height.toFloat() else moved.y
@@ -441,7 +444,7 @@ fun ViewerCanvas(
                     val movePoint = currentOnPlanarPointMoved
                     val boundary = currentPlanarBoundary
                     if (boundary.isEmpty()) return@awaitEachGesture
-                    val imagePosition = screenToImageCoordinates(down.position, image, containerSize, transform)
+                    val imagePosition = screenToImageCoordinates(down.position, image, containerSize, latestTransform)
                         ?: return@awaitEachGesture
                     val scaleX = if (trackingCoordinateWidth > 0) image.width.toFloat() / trackingCoordinateWidth else 1f
                     val scaleY = if (trackingCoordinateHeight > 0) image.height.toFloat() / trackingCoordinateHeight else 1f
@@ -457,7 +460,7 @@ fun ViewerCanvas(
                         containerSize.width.toFloat() / image.width,
                         containerSize.height.toFloat() / image.height
                     )
-                    val imageHitRadius = motionHitRadiusPx / (fitScale * transform.zoom).coerceAtLeast(0.001f)
+                    val imageHitRadius = motionHitRadiusPx / (fitScale * latestTransform.zoom).coerceAtLeast(0.001f)
                     if (dx * dx + dy * dy > imageHitRadius * imageHitRadius) return@awaitEachGesture
                     currentOnPlanarPointSelected?.invoke("boundary", nearest)
                     down.consume()
@@ -465,7 +468,7 @@ fun ViewerCanvas(
                     if (drag != null && movePoint != null) {
                         currentOnPlanarPointMoveStarted?.invoke()
                         fun updateVertex(position: Offset) {
-                            screenToImageCoordinates(position, image, containerSize, transform)?.let { point ->
+                            screenToImageCoordinates(position, image, containerSize, latestTransform)?.let { point ->
                                 magnifierImagePosition = point
                                 val x = if (trackingCoordinateWidth > 0) point.x * trackingCoordinateWidth / image.width.toFloat() else point.x
                                 val y = if (trackingCoordinateHeight > 0) point.y * trackingCoordinateHeight / image.height.toFloat() else point.y
@@ -493,8 +496,8 @@ fun ViewerCanvas(
                         val image = currentBitmap ?: return@detectTapGestures
 
                         val nextZoom = when {
-                            transform.zoom < 1.5f -> 2f
-                            transform.zoom < 3f -> 4f
+                            latestTransform.zoom < 1.5f -> 2f
+                            latestTransform.zoom < 3f -> 4f
                             else -> 1f
                         }
 
@@ -505,27 +508,27 @@ fun ViewerCanvas(
                                 containerSize.width / 2f,
                                 containerSize.height / 2f
                             )
-                            val ratio = nextZoom / transform.zoom
+                            val ratio = nextZoom / latestTransform.zoom
 
                             transform = clampTransform(
                                 ViewerTransform(
                                     zoom = nextZoom,
                                     panX = position.x - center.x -
-                                        (position.x - center.x - transform.panX) * ratio,
+                                        (position.x - center.x - latestTransform.panX) * ratio,
                                     panY = position.y - center.y -
-                                        (position.y - center.y - transform.panY) * ratio
+                                        (position.y - center.y - latestTransform.panY) * ratio
                                 ),
                                 image,
                                 containerSize
                             )
                         }
 
-                        onZoomChanged?.invoke(transform.zoom)
+                        onZoomChanged?.invoke(latestTransform.zoom)
                     },
                     onTap = { position ->
                         val image = currentBitmap
                         if (currentOnPlanarCoordinateTap != null && image != null) {
-                            screenToImageCoordinates(position, image, containerSize, transform)?.let { imagePosition ->
+                            screenToImageCoordinates(position, image, containerSize, latestTransform)?.let { imagePosition ->
                                 currentOnPlanarCoordinateTap?.invoke(imagePosition.x, imagePosition.y)
                             }
                         } else if (currentAllowPointEditing && image != null) {
@@ -539,7 +542,7 @@ fun ViewerCanvas(
                             } else {
                                 currentOnMotionPointSelected?.invoke(null)
                                 if (currentOnImageCoordinateTap != null) {
-                                    screenToImageCoordinates(position, image, containerSize, transform)?.let { imagePosition ->
+                                    screenToImageCoordinates(position, image, containerSize, latestTransform)?.let { imagePosition ->
                                         currentOnImageCoordinateTap?.invoke(imagePosition.x, imagePosition.y)
                                     }
                                 }
@@ -553,14 +556,14 @@ fun ViewerCanvas(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val image = currentBitmap ?: return@awaitEachGesture
                     val stroke = mutableListOf<Offset>()
-                    screenToImageCoordinates(down.position, image, containerSize, transform)?.let(stroke::add)
+                    screenToImageCoordinates(down.position, image, containerSize, latestTransform)?.let(stroke::add)
                     down.consume()
                     while (true) {
                         val event = awaitPointerEvent()
                         if (event.changes.count { it.pressed } >= 2) break
                         val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!pointer.pressed) break
-                        screenToImageCoordinates(pointer.position, image, containerSize, transform)?.let { point ->
+                        screenToImageCoordinates(pointer.position, image, containerSize, latestTransform)?.let { point ->
                             val last = stroke.lastOrNull()
                             if (last == null || kotlin.math.hypot((point.x - last.x).toDouble(), (point.y - last.y).toDouble()) >= 1.5) stroke.add(point)
                         }
