@@ -1310,6 +1310,28 @@ class ViewerViewModel(
             _uiState.update { it.copy(planarTrackingError = "Wait for the current frame to finish loading.") }
             return
         }
+        val pointBasedMode = surface == null
+        val resolvedKeyframeSeed = PlanarTrackSeedResolver.resolve(
+            frameIndex = startFrame,
+            frameBoundaries = initial.planarBoundariesByFrame,
+            keyframes = initial.editorKeyframes,
+            minimumPointCount = if (pointBasedMode) 4 else 3
+        )
+        val effectiveManualPoints = if (pointBasedMode) {
+            resolvedKeyframeSeed ?: manualPoints
+        } else emptyList()
+        val effectiveSurface = if (pointBasedMode) null else {
+            val authoritativeBoundary = resolvedKeyframeSeed ?: surface?.boundary
+            authoritativeBoundary?.let { points -> runCatching { PlanarSurface(points) }.getOrNull() }
+        }
+        if (pointBasedMode && effectiveManualPoints.distinct().size < 4) {
+            _uiState.update { it.copy(planarTrackingError = "Select at least four points across the surface. Add or keyframe four well-spread points on the current frame.") }
+            return
+        }
+        if (!pointBasedMode && effectiveSurface == null) {
+            _uiState.update { it.copy(planarTrackingError = "The current planar keyframe or selection is invalid. Check the surface points and try again.") }
+            return
+        }
         playbackController.pause()
         planarTrackingJob?.cancel()
         val runId = ++planarTrackingRunId
@@ -1320,14 +1342,9 @@ class ViewerViewModel(
         } else {
             PlanarTrackingVariant.OPENCV_ONLY
         }
-        val pointBasedMode = surface == null
-        if (pointBasedMode && manualPoints.distinct().size < 4) {
-            _uiState.update { it.copy(planarTrackingError = "Select at least four points across the surface.") }
-            return
-        }
-        val region = surface?.let { selected -> SurfaceRegion(selected.boundary.map { SurfaceFeaturePoint(it.x, it.y) }) }
-        val manualSeeds = manualPoints.map { SurfaceFeaturePoint(it.x, it.y) }
-        val initialTrackedPoints = if (pointBasedMode) manualPoints.distinct() else requireNotNull(surface).boundary
+        val region = effectiveSurface?.let { selected -> SurfaceRegion(selected.boundary.map { SurfaceFeaturePoint(it.x, it.y) }) }
+        val manualSeeds = effectiveManualPoints.map { SurfaceFeaturePoint(it.x, it.y) }
+        val initialTrackedPoints = if (pointBasedMode) effectiveManualPoints.distinct() else requireNotNull(effectiveSurface).boundary
         recordEditorHistory("planar_tracking_${java.util.UUID.randomUUID()}")
         _uiState.update { state ->
             state.copy(
@@ -1389,7 +1406,7 @@ class ViewerViewModel(
                 } ?: error("Unable to decode the selected Planar Tracking frame.")
                 val firstGray = bitmapToGrayMat(firstBitmap)
                 try {
-                    if (pointBasedMode) pointEngine!!.initialize(firstGray, manualPoints, startFrame)
+                    if (pointBasedMode) pointEngine!!.initialize(firstGray, effectiveManualPoints, startFrame)
                     else engine!!.initialize(firstGray, requireNotNull(region), manualSeeds, startFrame)
                 } finally {
                     firstGray.release()
@@ -1449,9 +1466,15 @@ class ViewerViewModel(
                                 playback = state.playback.copy(currentFrame = frameIndex),
                                 currentBitmap = bitmap,
                                 isLoadingFrame = false,
-                                planarBoundariesByFrame = state.planarBoundariesByFrame +
-                                    (frameIndex to if (isTracked) trackedPoints else
-                                        state.planarBoundariesByFrame[frameIndex - 1] ?: trackedPoints),
+                                // Only successful tracking results are restart seeds. A lost
+                                // frame must not inherit the previous frame's coordinates, or a
+                                // later restart will prefer that stale sample over the manual keyframe.
+                                planarBoundariesByFrame = if (isTracked) {
+                                    state.planarBoundariesByFrame + (frameIndex to trackedPoints)
+                                } else {
+                                    state.planarBoundariesByFrame - frameIndex
+                                },
+                                planarTrackingError = if (isTracked) null else state.planarTrackingError,
                                 editorKeyframes = if (!isTracked) state.editorKeyframes else {
                                     val existing = state.editorKeyframes.firstOrNull {
                                         it.targetId == "planar-surface" && it.frameIndex == frameIndex
