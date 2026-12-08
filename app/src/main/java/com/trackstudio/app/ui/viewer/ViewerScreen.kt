@@ -327,7 +327,6 @@ fun ViewerScreen(
             } else {
                 viewModel.setPlanarManualPoints(updated, planarDragHistoryGroup)
             }
-            viewModel.clearPlanarSurface()
             return
         }
         // Rectangle and polygon boundary editing retains its existing draft workflow.
@@ -346,7 +345,6 @@ fun ViewerScreen(
             viewModel.setPlanarDraftPoints(updated, planarDragHistoryGroup)
         }
         planarSurface = runCatching { PlanarSurface(updated) }.getOrNull()
-        viewModel.clearPlanarSurface()
     }
     fun finishPlanarPointMove() {
         val points = planarDragEditedPoints.ifEmpty { if (planarSelectionTool == "Manual Points") {
@@ -371,6 +369,32 @@ fun ViewerScreen(
         clearPlanarSelection()
         planarSelectionTool = tool
     }
+    fun startPlanarTrackingFromCurrentFrame() {
+        val frame = state.playback.currentFrame
+        val frameBoundary = state.planarBoundariesByFrame[frame]?.takeIf { it.isNotEmpty() }
+        val keyedBoundary = currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+        val mode = if (planarFeatureMode == "OpenCV + COLMAP SIFT") {
+            PlanarTrackingMode.OPENCV_COLMAP_SIFT
+        } else {
+            PlanarTrackingMode.OPENCV
+        }
+        if (planarSelectionTool == "Manual Points") {
+            val seeds = frameBoundary ?: keyedBoundary ?: state.planarManualPoints
+            viewModel.startPlanarAutoTrack(null, mode, seeds, planarManualSearchRadiusPx)
+        } else {
+            val boundary = frameBoundary?.takeIf { it.size >= 3 }
+                ?: keyedBoundary?.takeIf { it.size >= 3 }
+                ?: planarSurface?.boundary
+                ?: state.planarDraftPoints
+            val surface = runCatching { PlanarSurface(boundary) }.getOrNull()
+            if (surface == null) {
+                viewModel.setPlanarTrackingError("Complete a valid planar selection on the current frame before tracking.")
+            } else {
+                viewModel.startPlanarAutoTrack(surface, mode)
+            }
+        }
+    }
+
     fun finishPlanarPolygon() {
         if (planarSelectionTool == "Polygon" && state.planarDraftPoints.size >= 3) {
             planarSurface = runCatching { PlanarSurface(state.planarDraftPoints) }.getOrNull()
@@ -620,8 +644,10 @@ fun ViewerScreen(
 planeGridRotationX = planeGridRotationX,
                             planeGridRotationY = planeGridRotationY,
                             planeGridRotationZ = planeGridRotationZ,
-                            planarManualPoints = if (selectedTrackingMode == "Planar Tracker") {
-                                if (planarSelectionTool == "Manual Points") state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() } ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() } ?: state.planarManualPoints else state.planarManualPoints
+                            planarManualPoints = if (selectedTrackingMode == "Planar Tracker" && planarSelectionTool == "Manual Points") {
+                                state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
+                                    ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                                    ?: state.planarManualPoints
                             } else emptyList(),
                             planarManualSearchRadiusPx = planarManualSearchRadiusPx,
                             onPlanarManualSearchRadiusChanged = { planarManualSearchRadiusPx = it.coerceIn(12f, 240f) },
@@ -763,27 +789,7 @@ planeGridRotationX = planeGridRotationX,
                                         endFrameInclusive = motionTrackEndFrame
                                     )
                                     "3D Cam Track" -> viewModel.startAutoTrack()
-                                    "Planar Tracker" -> {
-                                        val planarMode = if (planarFeatureMode == "OpenCV + COLMAP SIFT") {
-                                            PlanarTrackingMode.OPENCV_COLMAP_SIFT
-                                        } else PlanarTrackingMode.OPENCV
-                                        if (planarSelectionTool == "Manual Points") {
-                                            viewModel.startPlanarAutoTrack(
-                                                null, planarMode, state.planarManualPoints,
-                                                planarManualSearchRadiusPx
-                                            )
-                                        } else {
-                                            // Polygon mode can have enough draft vertices before Finish.
-                                            // Build the same surface here so Start never silently no-ops.
-                                            val surface = planarSurface ?: runCatching {
-                                                PlanarSurface(state.planarDraftPoints)
-                                            }.getOrNull()
-                                            if (surface != null) viewModel.startPlanarAutoTrack(surface, planarMode)
-                                            else viewModel.setPlanarTrackingError(
-                                                "Complete a valid rectangle or polygon before starting Planar Tracking."
-                                            )
-                                        }
-                                    }
+                                    "Planar Tracker" -> startPlanarTrackingFromCurrentFrame()
                                 }
                             },
                             selectedTrackingMode = selectedTrackingMode,
@@ -840,10 +846,14 @@ planeGridRotationX = planeGridRotationX,
                             "Motion Tracking" -> {
                             val point = state.motionPoints.firstOrNull { it.id == selectedMotionPointId } ?: state.motionPoints.lastOrNull()
                             val observation = point?.let { selected -> state.motionObservationsByFrame[frame].orEmpty().firstOrNull { it.pointId == selected.id } }
-                            if (point != null) viewModel.addEditorKeyframe(point.id, "MOTION_POINT", listOf(observation?.x ?: point.x, observation?.y ?: point.y), "MANUAL")
+                            if (point != null && observation?.status != com.trackstudio.app.motion.model.MotionTrackStatus.LOST) {
+                                viewModel.addEditorKeyframe(point.id, "MOTION_POINT", listOf(observation?.x ?: point.x, observation?.y ?: point.y), "MANUAL")
+                            }
                             }
                             "Planar Tracker" -> {
-                            val points = state.planarBoundariesByFrame[frame] ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints else state.planarDraftPoints
+                            val points = state.planarBoundariesByFrame[frame]?.takeIf { it.isNotEmpty() }
+                                ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                                ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints else state.planarDraftPoints
                             if (points.isNotEmpty()) viewModel.addEditorKeyframe("planar-surface", "PLANAR_SURFACE", points.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) }, "MANUAL")
                             }
                             }
@@ -852,7 +862,11 @@ planeGridRotationX = planeGridRotationX,
                             onPlanarSelectionToolChanged = ::selectPlanarSelectionTool,
                             planarFeatureMode = planarFeatureMode,
                             onPlanarFeatureModeChanged = { planarFeatureMode = it },
-                            planarPointCount = if (planarSelectionTool == "Manual Points") state.planarManualPoints.size else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
+                            planarPointCount = if (planarSelectionTool == "Manual Points") {
+                                (state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
+                                    ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                                    ?: state.planarManualPoints).size
+                            } else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
                             onPlanarFinishPolygon = ::finishPlanarPolygon,
                             onPlanarClearSurface = { clearPlanarSelection(removeKeyframes = true) },
                             onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack(); viewModel.cancelPlanarAutoTrack() },
@@ -900,7 +914,7 @@ planeGridRotationX = planeGridRotationX,
                                 endFrameInclusive = motionTrackEndFrame
                             )
                             "3D Cam Track" -> viewModel.startAutoTrack()
-                            "Planar Tracker" -> if (planarSelectionTool == "Manual Points") viewModel.startPlanarAutoTrack(null, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV, state.planarManualPoints) else planarSurface?.let { surface -> viewModel.startPlanarAutoTrack(surface, if (planarFeatureMode == "OpenCV + COLMAP SIFT") PlanarTrackingMode.OPENCV_COLMAP_SIFT else PlanarTrackingMode.OPENCV) }
+                            "Planar Tracker" -> startPlanarTrackingFromCurrentFrame()
                         } },
                         selectedTrackingMode = selectedTrackingMode,
                         onTrackingModeSelected = { selectedTrackingMode = it },
@@ -924,10 +938,14 @@ planeGridRotationX = planeGridRotationX,
                         "Motion Tracking" -> {
                         val point = state.motionPoints.firstOrNull { it.id == selectedMotionPointId } ?: state.motionPoints.lastOrNull()
                         val observation = point?.let { selected -> state.motionObservationsByFrame[frame].orEmpty().firstOrNull { it.pointId == selected.id } }
-                        if (point != null) viewModel.addEditorKeyframe(point.id, "MOTION_POINT", listOf(observation?.x ?: point.x, observation?.y ?: point.y), "MANUAL")
+                        if (point != null && observation?.status != com.trackstudio.app.motion.model.MotionTrackStatus.LOST) {
+                                viewModel.addEditorKeyframe(point.id, "MOTION_POINT", listOf(observation?.x ?: point.x, observation?.y ?: point.y), "MANUAL")
+                            }
                         }
                         "Planar Tracker" -> {
-                        val points = state.planarBoundariesByFrame[frame] ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints else state.planarDraftPoints
+                        val points = state.planarBoundariesByFrame[frame]?.takeIf { it.isNotEmpty() }
+                                ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                                ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints else state.planarDraftPoints
                         if (points.isNotEmpty()) viewModel.addEditorKeyframe("planar-surface", "PLANAR_SURFACE", points.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) }, "MANUAL")
                         }
                         }
@@ -936,7 +954,11 @@ planeGridRotationX = planeGridRotationX,
                         onPlanarSelectionToolChanged = ::selectPlanarSelectionTool,
                         planarFeatureMode = planarFeatureMode,
                         onPlanarFeatureModeChanged = { planarFeatureMode = it },
-                        planarPointCount = if (planarSelectionTool == "Manual Points") state.planarManualPoints.size else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
+                        planarPointCount = if (planarSelectionTool == "Manual Points") {
+                                (state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
+                                    ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                                    ?: state.planarManualPoints).size
+                            } else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
                         onPlanarFinishPolygon = ::finishPlanarPolygon,
                         onPlanarClearSurface = { clearPlanarSelection(removeKeyframes = true) },
                         onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack(); viewModel.cancelPlanarAutoTrack() },
@@ -1031,7 +1053,11 @@ planeGridRotationX = planeGridRotationX,
                 onPlanarSelectionToolChanged = ::selectPlanarSelectionTool,
                 planarFeatureMode = planarFeatureMode,
                 onPlanarFeatureModeChanged = { planarFeatureMode = it },
-                planarPointCount = if (planarSelectionTool == "Manual Points") state.planarManualPoints.size else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
+                planarPointCount = if (planarSelectionTool == "Manual Points") {
+                                (state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
+                                    ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                                    ?: state.planarManualPoints).size
+                            } else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
                 planarManualPointCount = state.planarManualPoints.size,
                 planarManualSearchRadiusPx = planarManualSearchRadiusPx,
                 onPlanarManualSearchRadiusChanged = { planarManualSearchRadiusPx = it.coerceIn(12f, 240f) },
