@@ -310,6 +310,7 @@ fun ViewerScreen(
         viewModel.setPlanarManualPoints(emptyList(), historyGroup)
         if (removeKeyframes) viewModel.removeEditorKeyframesForTargetType("PLANAR_SURFACE")
         planarSurface = null
+        selectedPlanarManualPointIndex = -1
         viewModel.clearPlanarSurface()
     }
     fun movePlanarSelectionPoint(index: Int, x: Float, y: Float) {
