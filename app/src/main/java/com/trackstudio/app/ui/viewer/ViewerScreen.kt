@@ -777,7 +777,6 @@ planeGridRotationX = planeGridRotationX,
                             onTrimStartChanged = viewModel::setTimelineTrimStart,
                             onTrimEndChanged = viewModel::setTimelineTrimEnd,
                             onResetTrim = viewModel::resetTimelineTrim,
-                            keyframeFrames = state.editorKeyframes.map { it.frameIndex },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = if (fullscreen) 0.dp else gap)
