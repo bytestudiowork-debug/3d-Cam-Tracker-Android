@@ -310,9 +310,30 @@ fun ViewerScreen(
             x.toDouble().coerceIn(0.0, (trackingWidth - 1).toDouble()),
             y.toDouble().coerceIn(0.0, (trackingHeight - 1).toDouble())
         )
-        viewModel.setPlanarDraftPoints(updated, planarDragHistoryGroup)
+        if (state.planarBoundariesByFrame[state.playback.currentFrame]?.isNotEmpty() == true) {
+            viewModel.setPlanarBoundaryAtFrame(state.playback.currentFrame, updated, planarDragHistoryGroup)
+        } else {
+            viewModel.setPlanarDraftPoints(updated, planarDragHistoryGroup)
+        }
         planarSurface = runCatching { PlanarSurface(updated) }.getOrNull()
         viewModel.clearPlanarSurface()
+    }
+    fun finishPlanarPointMove() {
+        val points = if (planarSelectionTool == "Manual Points") {
+            state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
+                ?: state.planarManualPoints
+        } else {
+            state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
+                ?: state.planarDraftPoints
+        }
+        if (points.isNotEmpty()) {
+            viewModel.addEditorKeyframe(
+                "planar-surface", "PLANAR_SURFACE",
+                points.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) },
+                "MANUAL"
+            )
+        }
+        planarDragHistoryGroup = ""
     }
     fun selectPlanarSelectionTool(tool: String) {
         if (tool == planarSelectionTool) return
