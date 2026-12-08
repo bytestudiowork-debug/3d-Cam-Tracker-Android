@@ -247,16 +247,9 @@ fun ViewerScreen(
             viewerX.toDouble() * trackingWidth / bitmap.width,
             viewerY.toDouble() * trackingHeight / bitmap.height
         )
-        // A touch close to an existing feature is a selection/edit gesture, not a
-        // request to create another seed. Keep the blank-area placement path clean.
-        val existingPoints = if (planarSelectionTool == "Manual Points") {
-            currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
-                ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() } ?: state.planarManualPoints
-        } else {
-            currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
-                ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() } ?: planarSurface?.boundary ?: state.planarDraftPoints
-        }
-        if (existingPoints.any { kotlin.math.hypot(it.x - point.x, it.y - point.y) < 40.0 }) return
+        // Existing-point taps are consumed by ViewerCanvas's screen-space hit test.
+        // Do not use a second fixed image-pixel radius here: it blocks legitimate
+        // blank-space additions at some zoom levels.
         if (planarSelectionTool == "Manual Points") {
             // Add to the points actually visible at this frame, not only the original
             // seed list. Otherwise a tracked/keyframed point set hides the new point.
@@ -307,6 +300,7 @@ fun ViewerScreen(
             val hasExistingTrackedOrKeyedSurface =
                 state.planarBoundariesByFrame[frame]?.isNotEmpty() == true ||
                     currentPlanarKeyframeBoundary.isNotEmpty()
+            if (existingBoundary.any { kotlin.math.hypot(it.x - point.x, it.y - point.y) < 6.0 }) return
             val updated = existingBoundary + point
             val historyGroup = "planar_polygon_add_${java.util.UUID.randomUUID()}"
             viewModel.setPlanarDraftPoints(updated, historyGroup)
