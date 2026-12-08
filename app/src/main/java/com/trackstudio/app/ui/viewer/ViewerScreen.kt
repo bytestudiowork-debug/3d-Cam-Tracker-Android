@@ -666,15 +666,15 @@ fun ViewerScreen(
                                 selectedPlanarManualPointIndex = -1
                             },
                             planarBoundary = if (selectedTrackingMode == "Planar Tracker") {
-                                currentPlanarKeyframeBoundary.takeIf { it.size >= 3 }
+                                if (planarSelectionTool == "Manual Points") currentPlanarManualSeedPoints
+                                else currentPlanarKeyframeBoundary.takeIf { it.size >= 3 }
                                     ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.size >= 3 }
-                                    ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints
-                                    else planarSurface?.boundary ?: state.planarDraftPoints
+                                    ?: planarSurface?.boundary ?: state.planarDraftPoints
                             } else emptyList(),
                             planarReferenceBoundary = if (selectedTrackingMode == "Planar Tracker") {
-                                state.planarBoundariesByFrame.minByOrNull { it.key }?.value
-                                    ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints
-                                    else planarSurface?.boundary ?: state.planarDraftPoints
+                                if (planarSelectionTool == "Manual Points") currentPlanarManualSeedPoints
+                                else state.planarBoundariesByFrame.minByOrNull { it.key }?.value
+                                    ?: planarSurface?.boundary ?: state.planarDraftPoints
                             } else emptyList(),
                             connectPlanarBoundary = planarSelectionTool == "Rectangle" || planarSelectionTool == "Polygon",
                             planeGridTranslationX = planeGridTranslationX,
