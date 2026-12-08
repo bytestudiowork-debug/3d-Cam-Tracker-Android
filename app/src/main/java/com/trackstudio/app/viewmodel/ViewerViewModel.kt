@@ -1133,9 +1133,15 @@ class ViewerViewModel(
         if (current == points) return
         recordEditorHistory(historyGroup)
         _uiState.update { state ->
+            // A manual correction is a new tracking anchor. Keep the valid history
+            // before it, replace this frame, and discard only stale future samples.
+            val retainedHistory = state.planarBoundariesByFrame.filterKeys { it < frameIndex }
             state.copy(
                 planarDraftPoints = points,
-                planarBoundariesByFrame = state.planarBoundariesByFrame + (frameIndex to points)
+                planarBoundariesByFrame = retainedHistory + (frameIndex to points),
+                planarTrackingProgress = 0f,
+                lastCompletedTrackingMode = null,
+                planarTrackingError = null
             )
         }
     }
@@ -1267,7 +1273,8 @@ class ViewerViewModel(
                 isPlanarTracking = true,
                 planarTrackingProgress = 0f,
                 planarTrackingError = null,
-                planarBoundariesByFrame = mapOf(startFrame to initialTrackedPoints),
+                planarBoundariesByFrame = state.planarBoundariesByFrame
+                    .filterKeys { it < startFrame } + (startFrame to initialTrackedPoints),
                 editorKeyframes = run {
                     val existing = state.editorKeyframes.firstOrNull {
                         it.targetId == "planar-surface" && it.frameIndex == startFrame
