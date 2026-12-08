@@ -586,6 +586,7 @@ planeGridRotationX = planeGridRotationX,
                                                 frameIndex, points.toList(), brushRadius, paintColor,
                                                 selectedTrackingMode, referenceIds, referencePoints
                                             )
+                                             cleanupFrames = emptyMap()
                                         }
                                         "CLONE" -> {
                                             val source = cleanupCloneSource
