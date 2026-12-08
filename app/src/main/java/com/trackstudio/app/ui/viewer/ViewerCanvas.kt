@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
@@ -171,6 +172,7 @@ fun ViewerCanvas(
     requestedZoom: Float? = null,
     onZoomChanged: ((Float) -> Unit)? = null,
     onImageCoordinateTap: ((x: Float, y: Float) -> Unit)? = null,
+    pointPlacementEnabled: Boolean = false,
     allowPointEditing: Boolean = true,
     planarBoundary: List<PlanarPoint> = emptyList(),
     planarReferenceBoundary: List<PlanarPoint> = emptyList(),
@@ -207,6 +209,7 @@ fun ViewerCanvas(
     val currentOnMotionPointMoved by rememberUpdatedState(onMotionPointMoved)
     val currentOnMotionPointSelected by rememberUpdatedState(onMotionPointSelected)
     val currentOnImageCoordinateTap by rememberUpdatedState(onImageCoordinateTap)
+    val currentPointPlacementEnabled by rememberUpdatedState(pointPlacementEnabled)
     val currentOnPlanarCoordinateTap by rememberUpdatedState(onPlanarCoordinateTap)
     val currentPlanarBoundary by rememberUpdatedState(planarBoundary)
     val currentPlanarManualPoints by rememberUpdatedState(planarManualPoints)
@@ -348,7 +351,7 @@ fun ViewerCanvas(
                     val pointId = image?.let { image ->
                         findMotionPointAt(
                             down.position, image, containerSize, latestTransform,
-                            currentMotionObservations, trackingCoordinateWidth,
+                            currentMotionObservations, motionPoints, trackingCoordinateWidth,
                             trackingCoordinateHeight, motionHitRadiusPx
                         )
                     }
@@ -540,20 +543,44 @@ fun ViewerCanvas(
                     onTap = { position ->
                         val image = currentBitmap
                         if (currentOnPlanarCoordinateTap != null && image != null) {
-                            screenToImageCoordinates(position, image, containerSize, latestTransform)?.let { imagePosition ->
+                            val imagePosition = screenToImageCoordinates(position, image, containerSize, latestTransform)
+                                ?: return@detectTapGestures
+                            val scaleX = if (trackingCoordinateWidth > 0) image.width.toFloat() / trackingCoordinateWidth else 1f
+                            val scaleY = if (trackingCoordinateHeight > 0) image.height.toFloat() / trackingCoordinateHeight else 1f
+                            val fitScale = min(containerSize.width.toFloat() / image.width, containerSize.height.toFloat() / image.height) *
+                                latestTransform.zoom
+                            val candidates = buildList {
+                                currentPlanarManualPoints.forEachIndexed { index, point -> add(Triple("manual", index, point)) }
+                                if (currentPlanarBoundary != currentPlanarManualPoints) {
+                                    currentPlanarBoundary.forEachIndexed { index, point -> add(Triple("boundary", index, point)) }
+                                }
+                            }
+                            val nearest = candidates.minByOrNull { (_, _, point) ->
+                                val dx = (point.x.toFloat() * scaleX - imagePosition.x) * fitScale
+                                val dy = (point.y.toFloat() * scaleY - imagePosition.y) * fitScale
+                                dx * dx + dy * dy
+                            }
+                            val hit = nearest?.let { (kind, index, point) ->
+                                val dx = (point.x.toFloat() * scaleX - imagePosition.x) * fitScale
+                                val dy = (point.y.toFloat() * scaleY - imagePosition.y) * fitScale
+                                if (dx * dx + dy * dy <= planarHitRadiusPx * planarHitRadiusPx) kind to index else null
+                            }
+                            if (hit != null) {
+                                currentOnPlanarPointSelected?.invoke(hit.first, hit.second)
+                            } else if (currentPointPlacementEnabled) {
                                 currentOnPlanarCoordinateTap?.invoke(imagePosition.x, imagePosition.y)
                             }
                         } else if (currentAllowPointEditing && image != null) {
                             val pointId = findMotionPointAt(
-                                position, image, containerSize, transform,
-                                currentMotionObservations, trackingCoordinateWidth,
+                                position, image, containerSize, latestTransform,
+                                currentMotionObservations, motionPoints, trackingCoordinateWidth,
                                 trackingCoordinateHeight, motionHitRadiusPx
                             )
                             if (pointId != null) {
                                 currentOnMotionPointSelected?.invoke(pointId)
                             } else {
                                 currentOnMotionPointSelected?.invoke(null)
-                                if (currentOnImageCoordinateTap != null) {
+                                if (currentPointPlacementEnabled && currentOnImageCoordinateTap != null) {
                                     screenToImageCoordinates(position, image, containerSize, latestTransform)?.let { imagePosition ->
                                         currentOnImageCoordinateTap?.invoke(imagePosition.x, imagePosition.y)
                                     }
@@ -780,21 +807,9 @@ fun ViewerCanvas(
                     }
                     if (showTrackPointMarkers) planarManualPoints.forEach { point ->
                         val center = projectSurfacePoint(point)
-                        val circleColor = visibleMarkerColor.copy(alpha = visibleMarkerColor.alpha * 0.62f)
                         val searchRadius = planarManualSearchRadiusPx.coerceIn(12f, 240f) *
                             coordinateScaleX * fitScale
-                        // Manual Planar seeds use the PointBasedPlanarTracker's existing
-                        // circular feature search. Only the ROI size is exposed here.
-                        drawCircle(
-                            color = circleColor,
-                            radius = searchRadius,
-                            center = center,
-                            style = Stroke(
-                                width = 0.75.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
-                            )
-                        )
-                        drawCircle(visibleMarkerColor, 1.35.dp.toPx(), center)
+                        drawCircleSearchReticle(center, searchRadius, visibleMarkerColor)
                     }
                     if (showAnchorAxes) anchorSegments.forEach { segment ->
                         val startPoint = Offset(
@@ -833,16 +848,7 @@ fun ViewerCanvas(
                         if (mode == MotionSearchMode.CIRCLE) {
                             // Match the Planar Circle Search reticle styling only.
                             // Motion feature detection and tracking remain unchanged.
-                            drawCircle(
-                                color = regionColor,
-                                radius = searchRadius,
-                                center = center,
-                                style = Stroke(
-                                    width = 0.75.dp.toPx(),
-                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
-                                )
-                            )
-                            drawCircle(pointColor, radius = 1.35.dp.toPx(), center = center)
+                            drawCircleSearchReticle(center, searchRadius, pointColor)
                         } else {
                             drawRect(
                                 color = regionColor,
@@ -1070,11 +1076,11 @@ private fun findMotionPointAt(
     containerSize: IntSize,
     transform: ViewerTransform,
     observations: List<MotionTrackObservation>,
+    motionPoints: List<MotionPoint>,
     trackingCoordinateWidth: Int,
     trackingCoordinateHeight: Int,
     hitRadiusPx: Float
 ): String? {
-    if (observations.isEmpty()) return null
     val imagePosition = screenToImageCoordinates(position, bitmap, containerSize, transform) ?: return null
     val coordinateScaleX = if (trackingCoordinateWidth > 0) bitmap.width.toFloat() / trackingCoordinateWidth else 1f
     val coordinateScaleY = if (trackingCoordinateHeight > 0) bitmap.height.toFloat() / trackingCoordinateHeight else 1f
@@ -1083,14 +1089,41 @@ private fun findMotionPointAt(
         containerSize.height.toFloat() / bitmap.height
     ) * transform.zoom
     if (fitScale <= 0f) return null
-    val nearest = observations.minByOrNull { observation ->
-        val dx = observation.x * coordinateScaleX - imagePosition.x
-        val dy = observation.y * coordinateScaleY - imagePosition.y
+
+    // Before the first tracking pass there are no observations yet. Use the saved
+    // seed positions so tapping an existing seed selects it instead of adding a copy.
+    val candidates = motionPoints.map { point ->
+        val tracked = observations.firstOrNull {
+            it.pointId == point.id && it.status == MotionTrackStatus.TRACKED
+        }
+        Triple(point.id, tracked?.x ?: point.x, tracked?.y ?: point.y)
+    } + observations.filter { observation ->
+        observation.status == MotionTrackStatus.TRACKED &&
+            motionPoints.none { it.id == observation.pointId }
+    }.map { Triple(it.pointId, it.x, it.y) }
+
+    val nearest = candidates.minByOrNull { (_, x, y) ->
+        val dx = x * coordinateScaleX - imagePosition.x
+        val dy = y * coordinateScaleY - imagePosition.y
         dx * dx + dy * dy
     } ?: return null
-    val dx = (nearest.x * coordinateScaleX - imagePosition.x) * fitScale
-    val dy = (nearest.y * coordinateScaleY - imagePosition.y) * fitScale
-    return nearest.pointId.takeIf { sqrt(dx * dx + dy * dy) <= hitRadiusPx }
+    val dx = (nearest.second * coordinateScaleX - imagePosition.x) * fitScale
+    val dy = (nearest.third * coordinateScaleY - imagePosition.y) * fitScale
+    return nearest.first.takeIf { sqrt(dx * dx + dy * dy) <= hitRadiusPx }
+}
+
+
+private fun DrawScope.drawCircleSearchReticle(center: Offset, radius: Float, color: Color) {
+    drawCircle(
+        color = color.copy(alpha = color.alpha * 0.62f),
+        radius = radius,
+        center = center,
+        style = Stroke(
+            width = 0.75.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
+        )
+    )
+    drawCircle(color, radius = 1.35.dp.toPx(), center = center)
 }
 
 private fun clampTransform(
