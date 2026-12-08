@@ -356,8 +356,8 @@ fun ViewerScreen(
             return
         }
         // Rectangle and polygon boundary editing retains its existing draft workflow.
-        val points = state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-            ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() } ?: planarSurface?.boundary ?: state.planarDraftPoints
+        val points = currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+            ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() } ?: planarSurface?.boundary ?: state.planarDraftPoints
         if (index !in points.indices) return
         val updated = points.toMutableList()
         updated[index] = PlanarPoint(
@@ -732,8 +732,8 @@ planeGridRotationX = planeGridRotationX,
                                                     referencePoints = state.motionPoints.map { PointF(it.x * scaleX, it.y * scaleY) }
                                                 }
                                             } else {
-                                                val boundary = state.planarBoundariesByFrame[frameIndex]?.takeIf { it.isNotEmpty() }
-                                                    ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                                                val boundary = currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                                                    ?: state.planarBoundariesByFrame[frameIndex]?.takeIf { it.isNotEmpty() }
                                                     ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints else state.planarDraftPoints
                                                 referenceIds = boundary.indices.map { it.toString() }
                                                 referencePoints = boundary.map { PointF(it.x.toFloat() * scaleX, it.y.toFloat() * scaleY) }
@@ -881,8 +881,8 @@ planeGridRotationX = planeGridRotationX,
                             }
                             }
                             "Planar Tracker" -> {
-                            val points = state.planarBoundariesByFrame[frame]?.takeIf { it.isNotEmpty() }
-                                ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                            val points = currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                                ?: state.planarBoundariesByFrame[frame]?.takeIf { it.isNotEmpty() }
                                 ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints else state.planarDraftPoints
                             if (points.isNotEmpty()) viewModel.addEditorKeyframe("planar-surface", "PLANAR_SURFACE", points.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) }, "MANUAL")
                             }
@@ -973,8 +973,8 @@ planeGridRotationX = planeGridRotationX,
                             }
                         }
                         "Planar Tracker" -> {
-                        val points = state.planarBoundariesByFrame[frame]?.takeIf { it.isNotEmpty() }
-                                ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                        val points = currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                                ?: state.planarBoundariesByFrame[frame]?.takeIf { it.isNotEmpty() }
                                 ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints else state.planarDraftPoints
                         if (points.isNotEmpty()) viewModel.addEditorKeyframe("planar-surface", "PLANAR_SURFACE", points.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) }, "MANUAL")
                         }
@@ -1089,8 +1089,8 @@ planeGridRotationX = planeGridRotationX,
                                     ?: state.planarManualPoints).size
                             } else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
                 planarManualPointCount = if (planarSelectionTool == "Manual Points") {
-                    (state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-                        ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                    (currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                        ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
                         ?: state.planarManualPoints).size
                 } else state.planarManualPoints.size,
                 planarManualSearchRadiusPx = planarManualSearchRadiusPx,
