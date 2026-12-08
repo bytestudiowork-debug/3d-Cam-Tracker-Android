@@ -760,7 +760,9 @@ fun ViewerCanvas(
                             }
                         }
                     }
-                    if (showTrackPointMarkers && planarBoundary.isNotEmpty()) {
+                    if (showTrackPointMarkers && planarBoundary.isNotEmpty() &&
+                        planarBoundary != planarManualPoints
+                    ) {
                         val path = Path()
                         planarBoundary.forEachIndexed { index, point ->
                             val planarCenter = projectSurfacePoint(point)
