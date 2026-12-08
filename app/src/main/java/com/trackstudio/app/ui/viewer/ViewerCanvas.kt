@@ -218,7 +218,8 @@ fun ViewerCanvas(
     val currentAllowPointEditing by rememberUpdatedState(allowPointEditing)
     // Single-finger gestures must remain available to point placement and dragging.
     val pointEditingEnabled = allowPointEditing || onPlanarPointMoved != null
-    val motionHitRadiusPx = with(LocalDensity.current) { 40.dp.toPx() }
+    val motionHitRadiusPx = with(LocalDensity.current) { 28.dp.toPx() }
+    val planarHitRadiusPx = with(LocalDensity.current) { 40.dp.toPx() }
     val trackStudioLogoBitmap = remember { createTrackStudioLogoBitmap() }
 
     LaunchedEffect(requestedZoom, bitmap) {
@@ -412,7 +413,7 @@ fun ViewerCanvas(
                     val dx = point.x.toFloat() * scaleX - imagePosition.x
                     val dy = point.y.toFloat() * scaleY - imagePosition.y
                     val fitScale = min(containerSize.width.toFloat() / image.width, containerSize.height.toFloat() / image.height)
-                    val imageHitRadius = motionHitRadiusPx / (fitScale * latestTransform.zoom).coerceAtLeast(0.001f)
+                    val imageHitRadius = planarHitRadiusPx / (fitScale * latestTransform.zoom).coerceAtLeast(0.001f)
                     if (dx * dx + dy * dy > imageHitRadius * imageHitRadius) return@awaitEachGesture
                     currentOnPlanarPointSelected?.invoke("manual", nearest)
                     down.consume()
@@ -465,7 +466,7 @@ fun ViewerCanvas(
                         containerSize.width.toFloat() / image.width,
                         containerSize.height.toFloat() / image.height
                     )
-                    val imageHitRadius = motionHitRadiusPx / (fitScale * latestTransform.zoom).coerceAtLeast(0.001f)
+                    val imageHitRadius = planarHitRadiusPx / (fitScale * latestTransform.zoom).coerceAtLeast(0.001f)
                     if (dx * dx + dy * dy > imageHitRadius * imageHitRadius) return@awaitEachGesture
                     currentOnPlanarPointSelected?.invoke("boundary", nearest)
                     down.consume()
