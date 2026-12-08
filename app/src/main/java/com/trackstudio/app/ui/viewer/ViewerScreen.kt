@@ -352,46 +352,57 @@ fun ViewerScreen(
     val motionProgressFrames = (state.motionTrackingProgress * state.playback.frameCount).toInt().coerceIn(0, state.playback.frameCount)
     val cleanupAvailable = (selectedTrackingMode == "Motion Tracking" && state.motionTrackingProgress >= 0.999f) ||
         (selectedTrackingMode == "Planar Tracker" && state.planarTrackingProgress >= 0.999f)
+    // Do not bind the processing job to LaunchedEffect cancellation: playback changes
+    // currentFrame every tick, which previously cancelled the brush render before it
+    // could finish. Each frame render now completes in the screen scope and is cached.
     LaunchedEffect(state.currentBitmap, state.playback.currentFrame, cleanupStrokeRecords, state.motionObservationsByFrame, state.planarBoundariesByFrame) {
         val sourceBitmap = state.currentBitmap ?: return@LaunchedEffect
         if (cleanupStrokeRecords.isEmpty()) return@LaunchedEffect
         val targetFrame = state.playback.currentFrame
-        val targetTrackingWidth = if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1) else sourceBitmap.width
-        val targetTrackingHeight = if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1) else sourceBitmap.height
-        val targetScaleX = sourceBitmap.width.toFloat() / targetTrackingWidth.coerceAtLeast(1)
-        val targetScaleY = sourceBitmap.height.toFloat() / targetTrackingHeight.coerceAtLeast(1)
         val records = cleanupStrokeRecords
-        val processed = withContext(Dispatchers.Default) {
-            var output = sourceBitmap
-            records.forEach { record ->
-                val transformed = if (record.frameIndex == targetFrame) record.points else {
-                    val currentPairs = if (record.trackingMode == "Motion Tracking") {
-                        val observations = state.motionObservationsByFrame[targetFrame].orEmpty().associateBy { it.pointId }
-                        record.referencePointIds.mapIndexedNotNull { index, id ->
-                            val observation = observations[id] ?: return@mapIndexedNotNull null
-                            if (index !in record.referencePoints.indices || !observation.x.isFinite() || !observation.y.isFinite()) null
-                            else record.referencePoints[index] to PointF(observation.x * targetScaleX, observation.y * targetScaleY)
+        val motionByFrame = state.motionObservationsByFrame
+        val planarByFrame = state.planarBoundariesByFrame
+        brushScope.launch {
+            val targetTrackingWidth = if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1) else sourceBitmap.width
+            val targetTrackingHeight = if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1) else sourceBitmap.height
+            val targetScaleX = sourceBitmap.width.toFloat() / targetTrackingWidth.coerceAtLeast(1)
+            val targetScaleY = sourceBitmap.height.toFloat() / targetTrackingHeight.coerceAtLeast(1)
+            val processed = withContext(Dispatchers.Default) {
+                var output = sourceBitmap
+                records.forEach { record ->
+                    val transformed = if (record.frameIndex == targetFrame) record.points else {
+                        val currentPairs = if (record.trackingMode == "Motion Tracking") {
+                            val observations = motionByFrame[targetFrame].orEmpty().associateBy { it.pointId }
+                            record.referencePointIds.mapIndexedNotNull { index, id ->
+                                val observation = observations[id] ?: return@mapIndexedNotNull null
+                                if (index !in record.referencePoints.indices || !observation.x.isFinite() || !observation.y.isFinite()) null
+                                else record.referencePoints[index] to PointF(observation.x * targetScaleX, observation.y * targetScaleY)
+                            }
+                        } else {
+                            val boundary = planarByFrame[targetFrame].orEmpty()
+                            record.referencePointIds.mapNotNull { id ->
+                                val index = id.toIntOrNull() ?: return@mapNotNull null
+                                if (index !in record.referencePoints.indices || index !in boundary.indices) null
+                                else record.referencePoints[index] to PointF(boundary[index].x.toFloat() * targetScaleX, boundary[index].y.toFloat() * targetScaleY)
+                            }
                         }
-                    } else {
-                        val boundary = state.planarBoundariesByFrame[targetFrame].orEmpty()
-                        record.referencePointIds.mapNotNull { id ->
-                            val index = id.toIntOrNull() ?: return@mapNotNull null
-                            if (index !in record.referencePoints.indices || index !in boundary.indices) null
-                            else record.referencePoints[index] to PointF(boundary[index].x.toFloat() * targetScaleX, boundary[index].y.toFloat() * targetScaleY)
-                        }
+                        if (currentPairs.isEmpty()) emptyList() else FootageCleanupBrush.transformPoints(
+                            currentPairs.map { it.first }, currentPairs.map { it.second },
+                            record.points, sourceBitmap.width, sourceBitmap.height
+                        )
                     }
-                    if (currentPairs.isEmpty()) emptyList() else FootageCleanupBrush.transformPoints(
-                        currentPairs.map { it.first }, currentPairs.map { it.second },
-                        record.points, sourceBitmap.width, sourceBitmap.height
-                    )
+                    if (transformed.isNotEmpty()) {
+                        output = FootageCleanupBrush.paintColor(output, transformed, record.radius, record.color)
+                    }
                 }
-                if (transformed.isNotEmpty()) {
-                    output = FootageCleanupBrush.paintColor(output, transformed, record.radius, record.color)
-                }
+                output
             }
-            output
+            // Ignore late results from an older brush edit; they must not overwrite
+            // frames rendered with the latest stroke set.
+            if (cleanupStrokeRecords == records) {
+                cleanupFrames = cleanupFrames + (targetFrame to processed)
+            }
         }
-        cleanupFrames = cleanupFrames + (targetFrame to processed)
     }
 
     val activeTrackingProgress = if (state.isMotionTracking) CameraTrackingProgress(
