@@ -267,12 +267,21 @@ fun ViewerScreen(
         }
         if (existingPoints.any { kotlin.math.hypot(it.x - point.x, it.y - point.y) < 40.0 }) return
         if (planarSelectionTool == "Manual Points") {
-            // Polygon-free mode: the convex hull is derived from the selected points.
+            // Add to the points actually visible at this frame, not only the original
+            // seed list. Otherwise a tracked/keyframed point set hides the new point.
+            val frame = state.playback.currentFrame
+            val currentManualPoints = state.planarBoundariesByFrame[frame]?.takeIf { it.isNotEmpty() }
+                ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                ?: state.planarManualPoints
             if (point.x >= 0.0 && point.y >= 0.0 &&
                 point.x < trackingWidth && point.y < trackingHeight &&
-                state.planarManualPoints.none { kotlin.math.hypot(it.x - point.x, it.y - point.y) < 6.0 }) {
-                val updated = state.planarManualPoints + point
-                viewModel.setPlanarManualPoints(updated, "planar_manual_add_${java.util.UUID.randomUUID()}")
+                currentManualPoints.none { kotlin.math.hypot(it.x - point.x, it.y - point.y) < 6.0 }) {
+                val updated = currentManualPoints + point
+                val historyGroup = "planar_manual_add_${java.util.UUID.randomUUID()}"
+                viewModel.setPlanarManualPoints(updated, historyGroup)
+                if (state.planarBoundariesByFrame[frame]?.isNotEmpty() == true || currentPlanarKeyframeBoundary.isNotEmpty()) {
+                    viewModel.setPlanarBoundaryAtFrame(frame, updated, historyGroup)
+                }
                 planarSurface = null
             }
         } else if (planarSelectionTool == "Rectangle") {
@@ -322,10 +331,9 @@ fun ViewerScreen(
                 y.toDouble().coerceIn(0.0, (trackingHeight - 1).toDouble())
             )
             planarDragEditedPoints = updated
+            viewModel.setPlanarManualPoints(updated, planarDragHistoryGroup)
             if (state.planarBoundariesByFrame[state.playback.currentFrame]?.isNotEmpty() == true || currentPlanarKeyframeBoundary.isNotEmpty()) {
                 viewModel.setPlanarBoundaryAtFrame(state.playback.currentFrame, updated, planarDragHistoryGroup)
-            } else {
-                viewModel.setPlanarManualPoints(updated, planarDragHistoryGroup)
             }
             return
         }
