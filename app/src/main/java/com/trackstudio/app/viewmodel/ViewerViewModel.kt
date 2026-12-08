@@ -235,6 +235,9 @@ class ViewerViewModel(
     private var trackingJob: Job? = null
     private var motionTrackingJob: Job? = null
     private var planarTrackingJob: Job? = null
+    // Prevent a cancelled older run from publishing state into a newer tracking run.
+    private var motionTrackingRunId = 0L
+    private var planarTrackingRunId = 0L
     private var editorPersistenceJob: Job? = null
     @Volatile private var trackingResumeSignal = CompletableDeferred(Unit)
     private var thumbnailCount = 0
@@ -276,6 +279,8 @@ class ViewerViewModel(
         lastHistoryGroup = null
         trackingJob?.cancel()
         trackingJob = null
+        motionTrackingRunId++
+        planarTrackingRunId++
         motionTrackingJob?.cancel()
         motionTrackingJob = null
         planarTrackingJob?.cancel()
@@ -1100,7 +1105,9 @@ class ViewerViewModel(
     }
 
     fun cancelMotionAutoTrack() {
+        motionTrackingRunId++
         motionTrackingJob?.cancel()
+        motionTrackingJob = null
         _uiState.update { it.copy(isMotionTracking = false) }
     }
 
@@ -1263,6 +1270,7 @@ class ViewerViewModel(
     }
 
     fun clearPlanarSurface() {
+        planarTrackingRunId++
         planarTrackingJob?.cancel()
         planarTrackingJob = null
         _uiState.update { it.copy(
@@ -1487,7 +1495,9 @@ class ViewerViewModel(
     }
 
     fun cancelPlanarAutoTrack() {
+        planarTrackingRunId++
         planarTrackingJob?.cancel()
+        planarTrackingJob = null
         _uiState.update { it.copy(isPlanarTracking = false) }
     }
 
