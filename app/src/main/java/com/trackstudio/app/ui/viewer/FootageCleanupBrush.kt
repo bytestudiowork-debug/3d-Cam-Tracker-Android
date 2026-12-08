@@ -212,36 +212,39 @@ internal object FootageCleanupBrush {
         } else IntArray(0)
 
         val radiusSquared = radius * radius
-        for (center in centers) {
-            val minY = max(top, (center.y - radius).toInt())
-            val maxY = min(bottom, (center.y + radius).toInt())
-            val minX = max(left, (center.x - radius).toInt())
-            val maxX = min(right, (center.x + radius).toInt())
-            for (y in minY..maxY) for (x in minX..maxX) {
+        // Blend each destination pixel once using its distance to the nearest
+        // sampled stroke centre. The old centre-by-centre loop over-painted
+        // overlapping circles, creating darker blobs and uneven brush edges.
+        for (y in top..bottom) for (x in left..right) {
+            var nearestDistanceSquared = Float.POSITIVE_INFINITY
+            for (center in centers) {
                 val dx = x - center.x
                 val dy = y - center.y
                 val distanceSquared = dx * dx + dy * dy
-                if (distanceSquared >= radiusSquared) continue
-                val distance = sqrt(distanceSquared)
-                val alpha = ((1f - distance / radius) * 255f).toInt().coerceIn(0, 255)
-                val target = if (color != null) color else {
-                    val sx = (x + offsetX).toInt()
-                    val sy = (y + offsetY).toInt()
-                    if (sx !in 0 until sampleBitmap.width || sy !in 0 until sampleBitmap.height) continue
-                    val sampleX = sx - sampleLeft
-                    val sampleY = sy - sampleTop
-                    if (sampleX !in 0 until sampleWidth || sampleY !in 0 until sampleHeight) continue
-                    samples[sampleY * sampleWidth + sampleX]
-                }
-                val index = (y - top) * regionWidth + (x - left)
-                val old = pixels[index]
-                val inverse = 255 - alpha
-                val a = (((target ushr 24) * alpha + (old ushr 24) * inverse) / 255)
-                val r = ((((target shr 16) and 255) * alpha + ((old shr 16) and 255) * inverse) / 255)
-                val g = ((((target shr 8) and 255) * alpha + ((old shr 8) and 255) * inverse) / 255)
-                val b = (((target and 255) * alpha + (old and 255) * inverse) / 255)
-                pixels[index] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                if (distanceSquared < nearestDistanceSquared) nearestDistanceSquared = distanceSquared
+                if (nearestDistanceSquared == 0f) break
             }
+            if (nearestDistanceSquared >= radiusSquared) continue
+            val distance = sqrt(nearestDistanceSquared)
+            val alpha = ((1f - distance / radius) * 255f).toInt().coerceIn(0, 255)
+            if (alpha <= 0) continue
+            val target = if (color != null) color else {
+                val sx = (x + offsetX).toInt()
+                val sy = (y + offsetY).toInt()
+                if (sx !in 0 until sampleBitmap.width || sy !in 0 until sampleBitmap.height) continue
+                val sampleX = sx - sampleLeft
+                val sampleY = sy - sampleTop
+                if (sampleX !in 0 until sampleWidth || sampleY !in 0 until sampleHeight) continue
+                samples[sampleY * sampleWidth + sampleX]
+            }
+            val index = (y - top) * regionWidth + (x - left)
+            val old = pixels[index]
+            val inverse = 255 - alpha
+            val a = (((target ushr 24) * alpha + (old ushr 24) * inverse) / 255)
+            val r = ((((target shr 16) and 255) * alpha + ((old shr 16) and 255) * inverse) / 255)
+            val g = ((((target shr 8) and 255) * alpha + ((old shr 8) and 255) * inverse) / 255)
+            val b = (((target and 255) * alpha + (old and 255) * inverse) / 255)
+            pixels[index] = (a shl 24) or (r shl 16) or (g shl 8) or b
         }
         val output = bitmap.copy(Bitmap.Config.ARGB_8888, true) ?: return bitmap
         output.setPixels(pixels, 0, regionWidth, left, top, regionWidth, regionHeight)
