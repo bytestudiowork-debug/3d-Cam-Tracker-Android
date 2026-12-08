@@ -347,7 +347,7 @@ fun ViewerCanvas(
                     val image = currentBitmap
                     val pointId = image?.let { image ->
                         findMotionPointAt(
-                            down.position, image, containerSize, transform,
+                            down.position, image, containerSize, latestTransform,
                             currentMotionObservations, trackingCoordinateWidth,
                             trackingCoordinateHeight, motionHitRadiusPx
                         )
@@ -444,7 +444,12 @@ fun ViewerCanvas(
                 }
             }
             .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight, currentPlanarBoundary.size) {
-                if ((currentOnPlanarPointMoved != null || currentOnPlanarPointSelected != null) && currentPlanarBoundary.isNotEmpty()) awaitEachGesture {
+                // Manual-point mode renders the same coordinates in both collections.
+                // Handle those points once, not with two competing pointer-input detectors.
+                if ((currentOnPlanarPointMoved != null || currentOnPlanarPointSelected != null) &&
+                    currentPlanarBoundary.isNotEmpty() &&
+                    currentPlanarBoundary != currentPlanarManualPoints
+                ) awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val image = currentBitmap ?: return@awaitEachGesture
                     val movePoint = currentOnPlanarPointMoved
