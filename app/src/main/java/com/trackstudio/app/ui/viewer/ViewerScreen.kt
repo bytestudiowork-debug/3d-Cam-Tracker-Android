@@ -839,7 +839,6 @@ planeGridRotationX = planeGridRotationX,
                             manualTrackingActive = manualTrackingActive,
                             keyframeCount = state.editorKeyframes.size,
                             keyframes = state.editorKeyframes,
-                            onSelectKeyframe = { frame -> viewModel.seekTo(frame) },
                             onDeleteKeyframe = viewModel::removeEditorKeyframe,
                             onToggleKeyframeLock = { keyframe -> viewModel.setEditorKeyframeLocked(keyframe.id, !keyframe.locked) },
                             onManualTrackingSelected = {
