@@ -231,13 +231,21 @@ fun ViewerScreen(
         state.editorKeyframes, state.planarBoundariesByFrame,
         state.planarManualPoints, state.playback.currentFrame
     ) {
-        com.trackstudio.app.viewmodel.PlanarTrackSeedResolver.resolve(
+        val completeKeyframedOrTracked = com.trackstudio.app.viewmodel.PlanarTrackSeedResolver.resolve(
             frameIndex = state.playback.currentFrame,
             frameBoundaries = state.planarBoundariesByFrame,
             keyframes = state.editorKeyframes,
             minimumPointCount = 4
-        ) ?: state.planarBoundariesByFrame[state.playback.currentFrame]
-            ?.takeIf { it.distinct().size >= 4 }
+        )
+        val completeManual = state.planarManualPoints.takeIf { it.distinct().size >= 4 }
+        completeKeyframedOrTracked ?: completeManual
+            ?: com.trackstudio.app.viewmodel.PlanarTrackSeedResolver.resolve(
+                frameIndex = state.playback.currentFrame,
+                frameBoundaries = state.planarBoundariesByFrame,
+                keyframes = state.editorKeyframes,
+                minimumPointCount = 3
+            )
+            ?: state.planarBoundariesByFrame[state.playback.currentFrame]
             ?: state.planarManualPoints
     }
     LaunchedEffect(state.motionPoints, selectedMotionPointId) {
