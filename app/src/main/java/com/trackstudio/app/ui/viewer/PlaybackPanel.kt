@@ -374,7 +374,7 @@ private fun TimelineStrip(
             Spacer(Modifier.width(8.dp))
             Text(if (trimMode) "Done" else "Trim", color = AccentPrimary,
                 fontSize = if (compact) 9.sp else 10.sp,
-                modifier = Modifier.clickable { trimMode = !trimMode }.padding(horizontal = 3.dp, vertical = 2.dp))
+                modifier = Modifier.clickable { trimMode = !trimMode; zoomLevel = 1 }.padding(horizontal = 3.dp, vertical = 2.dp))
             if (isTrimmed) {
                 Text("Reset", color = TextSecondary, fontSize = if (compact) 9.sp else 10.sp,
                     modifier = Modifier.clickable { onResetTrim(); trimMode = false }
