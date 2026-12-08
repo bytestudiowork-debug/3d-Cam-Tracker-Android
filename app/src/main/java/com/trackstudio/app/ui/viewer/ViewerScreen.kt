@@ -386,13 +386,14 @@ fun ViewerScreen(
     // Do not bind the processing job to LaunchedEffect cancellation: playback changes
     // currentFrame every tick, which previously cancelled the brush render before it
     // could finish. Each frame render now completes in the screen scope and is cached.
-    LaunchedEffect(state.currentBitmap, state.playback.currentFrame, cleanupStrokeRecords, state.motionObservationsByFrame, state.planarBoundariesByFrame) {
+    LaunchedEffect(state.currentBitmap, state.playback.currentFrame, cleanupStrokeRecords, state.motionObservationsByFrame, state.planarBoundariesByFrame, state.editorKeyframes) {
         val sourceBitmap = state.currentBitmap ?: return@LaunchedEffect
         if (cleanupStrokeRecords.isEmpty()) return@LaunchedEffect
         val targetFrame = state.playback.currentFrame
         val records = cleanupStrokeRecords
         val motionByFrame = state.motionObservationsByFrame
         val planarByFrame = state.planarBoundariesByFrame
+        val editorKeyframes = state.editorKeyframes
         brushScope.launch {
             val targetTrackingWidth = if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1) else sourceBitmap.width
             val targetTrackingHeight = if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1) else sourceBitmap.height
@@ -405,12 +406,43 @@ fun ViewerScreen(
                         val currentPairs = if (record.trackingMode == "Motion Tracking") {
                             val observations = motionByFrame[targetFrame].orEmpty().associateBy { it.pointId }
                             record.referencePointIds.mapIndexedNotNull { index, id ->
-                                val observation = observations[id] ?: return@mapIndexedNotNull null
-                                if (index !in record.referencePoints.indices || !observation.x.isFinite() || !observation.y.isFinite()) null
-                                else record.referencePoints[index] to PointF(observation.x * targetScaleX, observation.y * targetScaleY)
+                                if (index !in record.referencePoints.indices) return@mapIndexedNotNull null
+                                val observation = observations[id]
+                                val keyedPosition = if (observation == null) {
+                                    val samples = editorKeyframes.filter { it.targetType == "MOTION_POINT" && it.targetId == id }
+                                        .sortedBy { it.frameIndex }
+                                    val before = samples.lastOrNull { it.frameIndex <= targetFrame }
+                                    val after = samples.firstOrNull { it.frameIndex >= targetFrame }
+                                    when {
+                                        before != null && after != null && before.frameIndex != after.frameIndex ->
+                                            com.trackstudio.app.viewmodel.EditorKeyframeInterpolator.interpolate(before, after, targetFrame)
+                                        before != null -> before.values
+                                        after != null -> after.values
+                                        else -> null
+                                    }
+                                } else null
+                                val x = observation?.x ?: keyedPosition?.getOrNull(0)?.toDouble()
+                                val y = observation?.y ?: keyedPosition?.getOrNull(1)?.toDouble()
+                                if (x == null || y == null || !x.isFinite() || !y.isFinite()) null
+                                else record.referencePoints[index] to PointF(x.toFloat() * targetScaleX, y.toFloat() * targetScaleY)
                             }
                         } else {
-                            val boundary = planarByFrame[targetFrame].orEmpty()
+                            val trackedBoundary = planarByFrame[targetFrame].orEmpty()
+                            val planarSamples = editorKeyframes.filter { it.targetType == "PLANAR_SURFACE" }
+                                .groupBy { it.targetId }.values.flatten().sortedBy { it.frameIndex }
+                            val before = planarSamples.lastOrNull { it.frameIndex <= targetFrame }
+                            val after = planarSamples.firstOrNull { it.frameIndex >= targetFrame }
+                            val keyedValues = when {
+                                before != null && after != null && before.frameIndex != after.frameIndex ->
+                                    com.trackstudio.app.viewmodel.EditorKeyframeInterpolator.interpolate(before, after, targetFrame)
+                                before != null -> before.values
+                                after != null -> after.values
+                                else -> null
+                            }
+                            val keyedBoundary = keyedValues?.chunked(2)?.mapNotNull { pair ->
+                                if (pair.size < 2) null else PlanarPoint(pair[0].toDouble(), pair[1].toDouble())
+                            }.orEmpty()
+                            val boundary = trackedBoundary.ifEmpty { keyedBoundary }
                             record.referencePointIds.mapNotNull { id ->
                                 val index = id.toIntOrNull() ?: return@mapNotNull null
                                 if (index !in record.referencePoints.indices || index !in boundary.indices) null
