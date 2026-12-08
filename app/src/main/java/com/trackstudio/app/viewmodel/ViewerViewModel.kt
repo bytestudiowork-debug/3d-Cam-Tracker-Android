@@ -1485,6 +1485,10 @@ class ViewerViewModel(
                                     (trimEndFrame - startFrame).coerceAtLeast(1)
                             )
                         }
+                        // The tracker presents frames directly instead of using PlaybackController.
+                        // Keep its internal playhead aligned so paused preview and the next Play
+                        // action continue from the same frame without replaying from the seed.
+                        playbackController.synchronizeFrame(frameIndex)
                         delay(24)
                         if (oldPreview != null && oldPreview !== bitmap && !oldPreview.isRecycled) oldPreview.recycle()
                         if (!isTracked && runId == planarTrackingRunId) {
