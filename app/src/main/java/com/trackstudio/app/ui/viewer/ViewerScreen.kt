@@ -225,6 +225,21 @@ fun ViewerScreen(
             minimumPointCount = 3
         ).orEmpty()
     }
+    // Circle Search requires four valid seeds. Prefer a complete four-point set
+    // over an older three-point boundary so a stale keyframe cannot cap point entry.
+    val currentPlanarManualSeedPoints = remember(
+        state.editorKeyframes, state.planarBoundariesByFrame,
+        state.planarManualPoints, state.playback.currentFrame
+    ) {
+        com.trackstudio.app.viewmodel.PlanarTrackSeedResolver.resolve(
+            frameIndex = state.playback.currentFrame,
+            frameBoundaries = state.planarBoundariesByFrame,
+            keyframes = state.editorKeyframes,
+            minimumPointCount = 4
+        ) ?: state.planarBoundariesByFrame[state.playback.currentFrame]
+            ?.takeIf { it.distinct().size >= 4 }
+            ?: state.planarManualPoints
+    }
     LaunchedEffect(state.motionPoints, selectedMotionPointId) {
         if (selectedMotionPointId != null && state.motionPoints.none { it.id == selectedMotionPointId }) {
             selectedMotionPointId = null
@@ -256,9 +271,7 @@ fun ViewerScreen(
             // Add to the points actually visible at this frame, not only the original
             // seed list. Otherwise a tracked/keyframed point set hides the new point.
             val frame = state.playback.currentFrame
-            val currentManualPoints = currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
-                ?: state.planarBoundariesByFrame[frame]?.takeIf { it.isNotEmpty() }
-                ?: state.planarManualPoints
+            val currentManualPoints = currentPlanarManualSeedPoints
             if (point.x >= 0.0 && point.y >= 0.0 &&
                 point.x < trackingWidth && point.y < trackingHeight &&
                 currentManualPoints.none { kotlin.math.hypot(it.x - point.x, it.y - point.y) < 6.0 }) {
@@ -403,7 +416,7 @@ fun ViewerScreen(
             PlanarTrackingMode.OPENCV
         }
         if (planarSelectionTool == "Manual Points") {
-            val seeds = keyedBoundary ?: frameBoundary ?: state.planarManualPoints
+            val seeds = currentPlanarManualSeedPoints
             viewModel.startPlanarAutoTrack(null, mode, seeds, planarManualSearchRadiusPx)
         } else {
             val boundary = keyedBoundary?.takeIf { it.size >= 3 }
@@ -674,9 +687,7 @@ planeGridRotationX = planeGridRotationX,
                             planeGridRotationY = planeGridRotationY,
                             planeGridRotationZ = planeGridRotationZ,
                             planarManualPoints = if (selectedTrackingMode == "Planar Tracker" && planarSelectionTool == "Manual Points") {
-                                currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
-                                    ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-                                    ?: state.planarManualPoints
+                                currentPlanarManualSeedPoints
                             } else emptyList(),
                             planarManualSearchRadiusPx = planarManualSearchRadiusPx,
                             onPlanarManualSearchRadiusChanged = { planarManualSearchRadiusPx = it.coerceIn(12f, 240f) },
@@ -890,9 +901,7 @@ planeGridRotationX = planeGridRotationX,
                             planarFeatureMode = planarFeatureMode,
                             onPlanarFeatureModeChanged = { planarFeatureMode = it },
                             planarPointCount = if (planarSelectionTool == "Manual Points") {
-                                (currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
-                                    ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-                                    ?: state.planarManualPoints).size
+                                (currentPlanarManualSeedPoints).size
                             } else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
                             onPlanarFinishPolygon = ::finishPlanarPolygon,
                             onPlanarClearSurface = { clearPlanarSelection(removeKeyframes = true) },
@@ -982,9 +991,7 @@ planeGridRotationX = planeGridRotationX,
                         planarFeatureMode = planarFeatureMode,
                         onPlanarFeatureModeChanged = { planarFeatureMode = it },
                         planarPointCount = if (planarSelectionTool == "Manual Points") {
-                                (currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
-                                    ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-                                    ?: state.planarManualPoints).size
+                                (currentPlanarManualSeedPoints).size
                             } else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
                         onPlanarFinishPolygon = ::finishPlanarPolygon,
                         onPlanarClearSurface = { clearPlanarSelection(removeKeyframes = true) },
@@ -1083,14 +1090,10 @@ planeGridRotationX = planeGridRotationX,
                 planarFeatureMode = planarFeatureMode,
                 onPlanarFeatureModeChanged = { planarFeatureMode = it },
                 planarPointCount = if (planarSelectionTool == "Manual Points") {
-                                (currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
-                                    ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-                                    ?: state.planarManualPoints).size
+                                (currentPlanarManualSeedPoints).size
                             } else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
                 planarManualPointCount = if (planarSelectionTool == "Manual Points") {
-                    (currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
-                        ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-                        ?: state.planarManualPoints).size
+                    (currentPlanarManualSeedPoints).size
                 } else state.planarManualPoints.size,
                 planarManualSearchRadiusPx = planarManualSearchRadiusPx,
                 onPlanarManualSearchRadiusChanged = { planarManualSearchRadiusPx = it.coerceIn(12f, 240f) },
