@@ -3,6 +3,7 @@ package com.trackstudio.app.viewmodel
 import com.trackstudio.app.motion.model.MotionPoint
 import com.trackstudio.app.motion.model.MotionTrackObservation
 import com.trackstudio.app.motion.model.MotionTrackStatus
+import com.trackstudio.app.tracking.PlanarPoint
 
 /** Project-level keyframe shared by manual and automatic trackers. */
 data class EditorKeyframe(
@@ -61,5 +62,56 @@ object MotionTrackSeedResolver {
         val (x, y) = coordinates
         if (!x.isFinite() || !y.isFinite() || x < 0f || y < 0f) return null
         return point.copy(x = x, y = y)
+    }
+}
+
+/**
+ * Resolves a planar restart seed from the editor's authoritative data.
+ *
+ * Exact manual/locked keyframes take priority over cached frame samples. A frame sample
+ * is trusted only when the tracker actually produced it; lost frames are not cached.
+ * If the current frame has no sample, compatible surrounding keyframes are interpolated.
+ */
+object PlanarTrackSeedResolver {
+    fun resolve(
+        frameIndex: Int,
+        frameBoundaries: Map<Int, List<PlanarPoint>>,
+        keyframes: List<EditorKeyframe>,
+        minimumPointCount: Int = 3
+    ): List<PlanarPoint>? {
+        if (frameIndex < 0 || minimumPointCount < 3) return null
+        fun decode(values: List<Float>): List<PlanarPoint>? {
+            if (values.size < minimumPointCount * 2 || values.size % 2 != 0 ||
+                values.any { !it.isFinite() || it < 0f }
+            ) return null
+            return values.chunked(2).map { pair ->
+                PlanarPoint(pair[0].toDouble(), pair[1].toDouble())
+            }
+        }
+
+        val planarKeyframes = keyframes.filter {
+            it.targetType == "PLANAR_SURFACE" && it.targetId == "planar-surface"
+        }
+        val exactManual = planarKeyframes.firstOrNull {
+            it.frameIndex == frameIndex &&
+                (it.source.equals("MANUAL", ignoreCase = true) || it.locked)
+        }
+        decode(exactManual?.values.orEmpty())?.let { return it }
+
+        frameBoundaries[frameIndex]?.takeIf { points ->
+            points.size >= minimumPointCount && points.all { it.x.isFinite() && it.y.isFinite() && it.x >= 0.0 && it.y >= 0.0 }
+        }?.let { return it.toList() }
+
+        val ordered = planarKeyframes.sortedBy { it.frameIndex }
+        val before = ordered.lastOrNull { it.frameIndex <= frameIndex }
+        val after = ordered.firstOrNull { it.frameIndex >= frameIndex }
+        val values = when {
+            before != null && after != null && before.frameIndex != after.frameIndex ->
+                EditorKeyframeInterpolator.interpolate(before, after, frameIndex) ?: before.values
+            before != null -> before.values
+            after != null -> after.values
+            else -> return null
+        }
+        return decode(values)
     }
 }
