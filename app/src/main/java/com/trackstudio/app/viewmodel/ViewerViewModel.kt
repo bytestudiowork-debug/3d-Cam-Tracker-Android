@@ -1194,7 +1194,13 @@ class ViewerViewModel(
         val keyedPoints = keyedValues?.chunked(2)?.mapNotNull { pair ->
             if (pair.size < 2) null else PlanarPoint(pair[0].toDouble(), pair[1].toDouble())
         }?.takeIf { it.isNotEmpty() }
-        val source = framePoints ?: keyedPoints ?: if (pointKind == "manual") {
+        val resolvedCurrentPoints = PlanarTrackSeedResolver.resolve(
+            frameIndex = frame,
+            frameBoundaries = current.planarBoundariesByFrame,
+            keyframes = current.editorKeyframes,
+            minimumPointCount = if (pointKind == "manual") 4 else 3
+        )
+        val source = resolvedCurrentPoints ?: framePoints ?: keyedPoints ?: if (pointKind == "manual") {
             current.planarManualPoints
         } else current.planarDraftPoints
         if (index !in source.indices) return
