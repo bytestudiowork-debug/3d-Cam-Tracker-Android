@@ -655,7 +655,7 @@ planeGridRotationX = planeGridRotationX,
                                                     referencePoints = state.motionPoints.map { PointF(it.x * scaleX, it.y * scaleY) }
                                                 }
                                             } else {
-                                                val boundary = state.planarBoundariesByFrame[frameIndex]
+                                                val boundary = state.planarBoundariesByFrame[frameIndex]?.takeIf { it.isNotEmpty() }
                                                     ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints else state.planarDraftPoints
                                                 referenceIds = boundary.indices.map { it.toString() }
                                                 referencePoints = boundary.map { PointF(it.x.toFloat() * scaleX, it.y.toFloat() * scaleY) }
