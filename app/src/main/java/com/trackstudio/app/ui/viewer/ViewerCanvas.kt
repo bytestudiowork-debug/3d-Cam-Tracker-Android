@@ -206,6 +206,7 @@ fun ViewerCanvas(
     var magnifierImagePosition by remember { mutableStateOf<Offset?>(null) }
     val currentBitmap by rememberUpdatedState(bitmap)
     val currentMotionObservations by rememberUpdatedState(motionObservations)
+    val currentMotionPoints by rememberUpdatedState(motionPoints)
     val currentOnMotionPointMoved by rememberUpdatedState(onMotionPointMoved)
     val currentOnMotionPointSelected by rememberUpdatedState(onMotionPointSelected)
     val currentOnImageCoordinateTap by rememberUpdatedState(onImageCoordinateTap)
@@ -222,7 +223,7 @@ fun ViewerCanvas(
     // Single-finger gestures must remain available to point placement and dragging.
     val pointEditingEnabled = allowPointEditing || onPlanarPointMoved != null
     val motionHitRadiusPx = with(LocalDensity.current) { 28.dp.toPx() }
-    val planarHitRadiusPx = with(LocalDensity.current) { 40.dp.toPx() }
+    val planarHitRadiusPx = with(LocalDensity.current) { 28.dp.toPx() }
     val trackStudioLogoBitmap = remember { createTrackStudioLogoBitmap() }
 
     LaunchedEffect(requestedZoom, bitmap) {
@@ -351,7 +352,7 @@ fun ViewerCanvas(
                     val pointId = image?.let { image ->
                         findMotionPointAt(
                             down.position, image, containerSize, latestTransform,
-                            currentMotionObservations, motionPoints, trackingCoordinateWidth,
+                            currentMotionObservations, currentMotionPoints, trackingCoordinateWidth,
                             trackingCoordinateHeight, motionHitRadiusPx
                         )
                     }
@@ -573,7 +574,7 @@ fun ViewerCanvas(
                         } else if (currentAllowPointEditing && image != null) {
                             val pointId = findMotionPointAt(
                                 position, image, containerSize, latestTransform,
-                                currentMotionObservations, motionPoints, trackingCoordinateWidth,
+                                currentMotionObservations, currentMotionPoints, trackingCoordinateWidth,
                                 trackingCoordinateHeight, motionHitRadiusPx
                             )
                             if (pointId != null) {
