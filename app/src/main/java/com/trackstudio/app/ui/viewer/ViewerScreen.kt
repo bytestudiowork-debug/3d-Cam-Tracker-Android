@@ -374,7 +374,9 @@ fun ViewerScreen(
     }
     fun selectPlanarSelectionTool(tool: String) {
         if (tool == planarSelectionTool) return
-        clearPlanarSelection()
+        // A new selection mode starts with a clean selection; stale surface
+        // keyframes must not repopulate the previous mode's points.
+        clearPlanarSelection(removeKeyframes = true)
         planarSelectionTool = tool
     }
     fun startPlanarTrackingFromCurrentFrame() {
