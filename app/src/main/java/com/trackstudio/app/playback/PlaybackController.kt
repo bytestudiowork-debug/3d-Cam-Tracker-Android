@@ -126,6 +126,16 @@ class PlaybackController(
     fun lastFrame() = jumpTo(rangeEndFrame)
     fun seekTo(frame: Int) = jumpTo(frame)
 
+    /**
+     * Synchronize the playhead after an external sequential process (such as tracking)
+     * has already presented frames itself. Unlike seekTo, this does not request/decode
+     * the frame again; it only keeps the next Play action anchored to the visible frame.
+     */
+    fun synchronizeFrame(frame: Int) {
+        if (frameCount <= 0) return
+        currentFrame = frame.coerceIn(rangeStartFrame, rangeEndFrame)
+    }
+
     private fun jumpTo(frame: Int) {
         stop()
         if (frameCount <= 0) return
