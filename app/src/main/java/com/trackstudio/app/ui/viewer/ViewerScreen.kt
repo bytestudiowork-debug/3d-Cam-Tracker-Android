@@ -532,6 +532,7 @@ fun ViewerScreen(
                                 { planarDragHistoryGroup = "planar_boundary_drag_${java.util.UUID.randomUUID()}" }
                             } else null,
                             onPlanarPointMoved = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") { index, x, y -> movePlanarSelectionPoint(index, x, y) } else null,
+                            onPlanarPointMoveFinished = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") ::finishPlanarPointMove else null,
                             onPlanarPointSelected = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") { kind, index -> selectedPlanarPointKind = kind; selectedPlanarManualPointIndex = index } else null,
                             selectedPlanarPointIndex = if (selectedTrackingMode == "Planar Tracker") selectedPlanarManualPointIndex else -1,
                             selectedPlanarPointKind = selectedPlanarPointKind,
@@ -1057,6 +1058,7 @@ private fun ViewerPanel(
     onPlanarCoordinateTap: ((Float, Float) -> Unit)?,
     onPlanarPointMoveStarted: (() -> Unit)?,
     onPlanarPointMoved: ((Int, Float, Float) -> Unit)?,
+    onPlanarPointMoveFinished: (() -> Unit)?,
     planarBoundary: List<PlanarPoint>,
     planarReferenceBoundary: List<PlanarPoint>,
     connectPlanarBoundary: Boolean,
@@ -1136,6 +1138,7 @@ private fun ViewerPanel(
             onPlanarCoordinateTap = onPlanarCoordinateTap,
             onPlanarPointMoveStarted = onPlanarPointMoveStarted,
             onPlanarPointMoved = onPlanarPointMoved,
+            onPlanarPointMoveFinished = onPlanarPointMoveFinished,
             onPlanarPointSelected = onPlanarPointSelected,
             showTrackPointMarkers = showMotionPlanarPoints,
             cleanupBrushActive = cleanupBrushActive,
