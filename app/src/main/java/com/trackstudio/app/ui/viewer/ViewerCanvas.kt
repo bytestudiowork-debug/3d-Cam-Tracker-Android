@@ -332,7 +332,7 @@ fun ViewerCanvas(
                                 bitmap,
                                 containerSize
                             )
-                            onZoomChanged?.invoke(latestTransform.zoom)
+                            onZoomChanged?.invoke(newZoom)
                         }
                         true
                     }
@@ -523,7 +523,7 @@ fun ViewerCanvas(
                             )
                         }
 
-                        onZoomChanged?.invoke(latestTransform.zoom)
+                        onZoomChanged?.invoke(nextZoom)
                     },
                     onTap = { position ->
                         val image = currentBitmap
