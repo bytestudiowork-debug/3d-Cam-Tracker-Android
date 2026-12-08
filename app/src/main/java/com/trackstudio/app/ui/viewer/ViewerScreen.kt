@@ -200,6 +200,8 @@ fun ViewerScreen(
     var motionSearchMode by remember { mutableStateOf(com.trackstudio.app.motion.model.MotionSearchMode.POINT) }
     var motionSearchRadiusPx by remember { mutableFloatStateOf(36f) }
     var selectedMotionPointId by remember { mutableStateOf<String?>(null) }
+    // Selection is the safe default: empty-space taps only add points in explicit Add mode.
+    var pointInteractionMode by remember { mutableStateOf("SELECT") }
     var planarSelectionTool by remember { mutableStateOf("Rectangle") }
     var planarDragHistoryGroup by remember { mutableStateOf("") }
     var planarDragEditedPoints by remember { mutableStateOf<List<PlanarPoint>>(emptyList()) }
@@ -638,6 +640,7 @@ fun ViewerScreen(
                             },
                             onImageCoordinateTap = if (selectedTrackingMode == "Motion Tracking" && cleanupBrushMode == "OFF") { x, y -> viewModel.addMotionPoint(x, y, motionSearchMode, motionSearchRadiusPx) } else null,
                             onPlanarCoordinateTap = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") ::addPlanarSelectionPoint else null,
+                            pointPlacementEnabled = pointInteractionMode == "ADD",
                             onPlanarPointMoveStarted = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") {
                                 { planarDragHistoryGroup = "planar_boundary_drag_${java.util.UUID.randomUUID()}"; planarDragEditedPoints = emptyList() }
                             } else null,
@@ -1059,6 +1062,8 @@ planeGridRotationX = planeGridRotationX,
                 showAnchor = showAnchorOverlay,
                 showAnchorPin = showAnchorPin,
                 colmapRecoveryEnabled = colmapRecoveryEnabled,
+                pointInteractionMode = pointInteractionMode,
+                onPointInteractionModeChanged = { pointInteractionMode = it },
                 motionSearchMode = state.motionPoints.firstOrNull { it.id == selectedMotionPointId }?.searchMode ?: motionSearchMode,
                 onMotionSearchModeChanged = { mode ->
                     motionSearchMode = mode
@@ -1178,6 +1183,7 @@ private fun ViewerPanel(
     onRetrackSelectedMotionPoint: () -> Unit,
     onImageCoordinateTap: ((Float, Float) -> Unit)?,
     onPlanarCoordinateTap: ((Float, Float) -> Unit)?,
+    pointPlacementEnabled: Boolean,
     onPlanarPointMoveStarted: (() -> Unit)?,
     onPlanarPointMoved: ((Int, Float, Float) -> Unit)?,
     onPlanarPointMoveFinished: (() -> Unit)?,
@@ -1258,6 +1264,7 @@ private fun ViewerPanel(
             onMotionPointMoved = onMotionPointMoved,
             onImageCoordinateTap = onImageCoordinateTap,
             onPlanarCoordinateTap = onPlanarCoordinateTap,
+            pointPlacementEnabled = pointPlacementEnabled,
             onPlanarPointMoveStarted = onPlanarPointMoveStarted,
             onPlanarPointMoved = onPlanarPointMoved,
             onPlanarPointMoveFinished = onPlanarPointMoveFinished,
