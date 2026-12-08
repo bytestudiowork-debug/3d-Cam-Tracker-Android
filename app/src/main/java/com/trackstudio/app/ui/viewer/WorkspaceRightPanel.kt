@@ -190,8 +190,10 @@ fun WorkspaceRightPanel(
                         )
                     }
                     if (orderedKeyframes.isNotEmpty()) {
+                        val visibleKeyframes = orderedKeyframes.sortedBy { kotlin.math.abs(it.frameIndex - currentFrame) }.take(30).sortedWith(compareBy<EditorKeyframe> { it.frameIndex }.thenBy { it.targetType })
+                        Text("NEAREST KEYFRAMES · ${visibleKeyframes.size} OF ${orderedKeyframes.size}", color = TextSecondary, fontSize = 9.sp)
                         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            orderedKeyframes.forEach { keyframe ->
+                            visibleKeyframes.forEach { keyframe ->
                                 Row(
                                     Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp))
                                         .background(if (keyframe.frameIndex == currentFrame) Color(0x2236D9B5) else PanelSurfaceRaised)
