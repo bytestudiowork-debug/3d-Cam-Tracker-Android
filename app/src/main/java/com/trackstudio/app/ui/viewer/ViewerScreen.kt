@@ -545,7 +545,7 @@ planeGridRotationX = planeGridRotationX,
                             } else 0,
                             showTrackPointsOverlay = showTrackPointsOverlay,
                             showMotionPlanarPoints = showMotionPlanarPoints,
-                            cleanupBrushActive = cleanupBrushMode != "OFF" && cleanupAvailable,
+                            cleanupBrushActive = cleanupBrushMode != "OFF",
                             onCleanupStroke = { stroke ->
                                 val frameIndex = state.playback.currentFrame
                                 val base = cleanupFrames[frameIndex] ?: state.currentBitmap
@@ -724,6 +724,10 @@ planeGridRotationX = planeGridRotationX,
                             },
                             manualTrackingActive = manualTrackingActive,
                             keyframeCount = state.editorKeyframes.size,
+                            keyframes = state.editorKeyframes,
+                            onSelectKeyframe = { frame -> viewModel.seekTo(frame) },
+                            onDeleteKeyframe = viewModel::removeEditorKeyframe,
+                            onToggleKeyframeLock = { keyframe -> viewModel.setEditorKeyframeLocked(keyframe.id, !keyframe.locked) },
                             onManualTrackingSelected = {
                             manualTrackingActive = true
                             selectedTrackingMode = "Motion Tracking"
