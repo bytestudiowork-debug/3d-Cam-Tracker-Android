@@ -70,7 +70,6 @@ import com.trackstudio.app.tracking.PlanarSurface
 import com.trackstudio.app.tracking.PlanarTrackingMode
 import com.trackstudio.app.viewmodel.ViewerViewModel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -105,7 +104,6 @@ fun ViewerScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val brushScope = rememberCoroutineScope()
-    var brushRenderJob by remember { mutableStateOf<Job?>(null) }
     val cameraSolveExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -406,8 +404,7 @@ fun ViewerScreen(
         val motionByFrame = state.motionObservationsByFrame
         val planarByFrame = state.planarBoundariesByFrame
         val editorKeyframes = state.editorKeyframes
-        brushRenderJob?.cancel()
-        brushRenderJob = brushScope.launch {
+        brushScope.launch {
             val targetTrackingWidth = if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1) else sourceBitmap.width
             val targetTrackingHeight = if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1) else sourceBitmap.height
             val targetScaleX = sourceBitmap.width.toFloat() / targetTrackingWidth.coerceAtLeast(1)
