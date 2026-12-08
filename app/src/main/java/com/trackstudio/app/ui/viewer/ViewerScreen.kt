@@ -250,19 +250,19 @@ fun ViewerScreen(
         // A touch close to an existing feature is a selection/edit gesture, not a
         // request to create another seed. Keep the blank-area placement path clean.
         val existingPoints = if (planarSelectionTool == "Manual Points") {
-            state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-                ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() } ?: state.planarManualPoints
+            currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() } ?: state.planarManualPoints
         } else {
-            state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-                ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() } ?: planarSurface?.boundary ?: state.planarDraftPoints
+            currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() } ?: planarSurface?.boundary ?: state.planarDraftPoints
         }
         if (existingPoints.any { kotlin.math.hypot(it.x - point.x, it.y - point.y) < 40.0 }) return
         if (planarSelectionTool == "Manual Points") {
             // Add to the points actually visible at this frame, not only the original
             // seed list. Otherwise a tracked/keyframed point set hides the new point.
             val frame = state.playback.currentFrame
-            val currentManualPoints = state.planarBoundariesByFrame[frame]?.takeIf { it.isNotEmpty() }
-                ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+            val currentManualPoints = currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                ?: state.planarBoundariesByFrame[frame]?.takeIf { it.isNotEmpty() }
                 ?: state.planarManualPoints
             if (point.x >= 0.0 && point.y >= 0.0 &&
                 point.x < trackingWidth && point.y < trackingHeight &&
@@ -301,8 +301,8 @@ fun ViewerScreen(
             }
         } else {
             val frame = state.playback.currentFrame
-            val existingBoundary = state.planarBoundariesByFrame[frame]?.takeIf { it.isNotEmpty() }
-                ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+            val existingBoundary = currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                ?: state.planarBoundariesByFrame[frame]?.takeIf { it.isNotEmpty() }
                 ?: state.planarDraftPoints
             val hasExistingTrackedOrKeyedSurface =
                 state.planarBoundariesByFrame[frame]?.isNotEmpty() == true ||
@@ -340,8 +340,8 @@ fun ViewerScreen(
         if (planarSelectionTool == "Manual Points") {
             // Manual seeds are stored separately from rectangle/polygon drafts.
             // Update the list actually rendered in Manual Points mode.
-            val points = state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-                ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() } ?: state.planarManualPoints
+            val points = currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() } ?: state.planarManualPoints
             if (index !in points.indices) return
             val updated = points.toMutableList()
             updated[index] = PlanarPoint(
@@ -374,11 +374,11 @@ fun ViewerScreen(
     }
     fun finishPlanarPointMove() {
         val points = planarDragEditedPoints.ifEmpty { if (planarSelectionTool == "Manual Points") {
-            state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-                ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() } ?: state.planarManualPoints
+            currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() } ?: state.planarManualPoints
         } else {
-            state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-                ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() } ?: state.planarDraftPoints
+            currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() } ?: state.planarDraftPoints
         } }
         if (points.isNotEmpty()) {
             viewModel.addEditorKeyframe(
@@ -407,11 +407,11 @@ fun ViewerScreen(
             PlanarTrackingMode.OPENCV
         }
         if (planarSelectionTool == "Manual Points") {
-            val seeds = frameBoundary ?: keyedBoundary ?: state.planarManualPoints
+            val seeds = keyedBoundary ?: frameBoundary ?: state.planarManualPoints
             viewModel.startPlanarAutoTrack(null, mode, seeds, planarManualSearchRadiusPx)
         } else {
-            val boundary = frameBoundary?.takeIf { it.size >= 3 }
-                ?: keyedBoundary?.takeIf { it.size >= 3 }
+            val boundary = keyedBoundary?.takeIf { it.size >= 3 }
+                ?: frameBoundary?.takeIf { it.size >= 3 }
                 ?: planarSurface?.boundary
                 ?: state.planarDraftPoints
             val surface = runCatching { PlanarSurface(boundary) }.getOrNull()
@@ -658,8 +658,8 @@ fun ViewerScreen(
                                 selectedPlanarManualPointIndex = -1
                             },
                             planarBoundary = if (selectedTrackingMode == "Planar Tracker") {
-                                state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.size >= 3 }
-                                    ?: currentPlanarKeyframeBoundary.takeIf { it.size >= 3 }
+                                currentPlanarKeyframeBoundary.takeIf { it.size >= 3 }
+                                    ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.size >= 3 }
                                     ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints
                                     else planarSurface?.boundary ?: state.planarDraftPoints
                             } else emptyList(),
@@ -677,8 +677,8 @@ planeGridRotationX = planeGridRotationX,
                             planeGridRotationY = planeGridRotationY,
                             planeGridRotationZ = planeGridRotationZ,
                             planarManualPoints = if (selectedTrackingMode == "Planar Tracker" && planarSelectionTool == "Manual Points") {
-                                state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-                                    ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                                currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                                    ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
                                     ?: state.planarManualPoints
                             } else emptyList(),
                             planarManualSearchRadiusPx = planarManualSearchRadiusPx,
@@ -893,8 +893,8 @@ planeGridRotationX = planeGridRotationX,
                             planarFeatureMode = planarFeatureMode,
                             onPlanarFeatureModeChanged = { planarFeatureMode = it },
                             planarPointCount = if (planarSelectionTool == "Manual Points") {
-                                (state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-                                    ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                                (currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                                    ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
                                     ?: state.planarManualPoints).size
                             } else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
                             onPlanarFinishPolygon = ::finishPlanarPolygon,
@@ -985,8 +985,8 @@ planeGridRotationX = planeGridRotationX,
                         planarFeatureMode = planarFeatureMode,
                         onPlanarFeatureModeChanged = { planarFeatureMode = it },
                         planarPointCount = if (planarSelectionTool == "Manual Points") {
-                                (state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-                                    ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                                (currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                                    ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
                                     ?: state.planarManualPoints).size
                             } else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
                         onPlanarFinishPolygon = ::finishPlanarPolygon,
@@ -1084,8 +1084,8 @@ planeGridRotationX = planeGridRotationX,
                 planarFeatureMode = planarFeatureMode,
                 onPlanarFeatureModeChanged = { planarFeatureMode = it },
                 planarPointCount = if (planarSelectionTool == "Manual Points") {
-                                (state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-                                    ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                                (currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                                    ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
                                     ?: state.planarManualPoints).size
                             } else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
                 planarManualPointCount = if (planarSelectionTool == "Manual Points") {
