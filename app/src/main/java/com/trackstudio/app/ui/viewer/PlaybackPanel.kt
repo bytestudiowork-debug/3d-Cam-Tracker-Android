@@ -95,7 +95,6 @@ fun PlaybackPanel(
     onTrimStartChanged: (Int) -> Unit,
     onTrimEndChanged: (Int) -> Unit,
     onResetTrim: () -> Unit,
-    keyframeFrames: List<Int> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val compactLayout = compact || LocalConfiguration.current.screenWidthDp < 430
@@ -144,8 +143,7 @@ fun PlaybackPanel(
                 trimEndFrame = if (playback.trimEndFrame >= 0) playback.trimEndFrame else playback.frameCount - 1,
                 onTrimStartChanged = onTrimStartChanged,
                 onTrimEndChanged = onTrimEndChanged,
-                onResetTrim = onResetTrim,
-                keyframeFrames = keyframeFrames
+                onResetTrim = onResetTrim
             )
         }
     }
@@ -334,8 +332,7 @@ private fun TimelineStrip(
     trimEndFrame: Int,
     onTrimStartChanged: (Int) -> Unit,
     onTrimEndChanged: (Int) -> Unit,
-    onResetTrim: () -> Unit,
-    keyframeFrames: List<Int> = emptyList()
+    onResetTrim: () -> Unit
 ) {
     if (frameCount <= 0) return
 
@@ -479,19 +476,6 @@ private fun TimelineStrip(
                         drawCircle(Color.White, radius = 7.dp.toPx(), center = Offset(rightTrimX, size.height * 0.5f))
                         drawCircle(AccentPrimary, radius = 4.dp.toPx(), center = Offset(leftTrimX, size.height * 0.5f))
                         drawCircle(AccentPrimary, radius = 4.dp.toPx(), center = Offset(rightTrimX, size.height * 0.5f))
-                    }
-                }
-                keyframeFrames.distinct().forEach { frame ->
-                    if (frame in visibleStart..visibleEnd) {
-                        val x = (frame - visibleStart).toFloat() / visibleSpan.coerceAtLeast(1) * size.width
-                        val marker = Path().apply {
-                            moveTo(x, 1.dp.toPx())
-                            lineTo(x + 6.dp.toPx(), 7.dp.toPx())
-                            lineTo(x, 13.dp.toPx())
-                            lineTo(x - 6.dp.toPx(), 7.dp.toPx())
-                            close()
-                        }
-                        drawPath(marker, Color(0xFFFFD166))
                     }
                 }
                 val playheadX = progress * size.width
