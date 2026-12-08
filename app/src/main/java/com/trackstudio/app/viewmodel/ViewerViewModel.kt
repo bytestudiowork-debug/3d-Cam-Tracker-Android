@@ -1079,6 +1079,8 @@ class ViewerViewModel(
                                     (endFrame - startFrame).coerceAtLeast(1)
                             )
                         }
+                        // Keep the playback controller aligned with frames presented by tracking.
+                        playbackController.synchronizeFrame(frameIndex)
                         // Give Compose a chance to draw the new preview before releasing
                         // the previous decoded frame; retain only one preview bitmap.
                         delay(24)
