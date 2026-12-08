@@ -269,9 +269,19 @@ fun ViewerScreen(
                 currentManualPoints.none { kotlin.math.hypot(it.x - point.x, it.y - point.y) < 6.0 }) {
                 val updated = currentManualPoints + point
                 val historyGroup = "planar_manual_add_${java.util.UUID.randomUUID()}"
+                val hasExistingTrackedOrKeyedSurface =
+                    state.planarBoundariesByFrame[frame]?.isNotEmpty() == true ||
+                        currentPlanarKeyframeBoundary.isNotEmpty()
                 viewModel.setPlanarManualPoints(updated, historyGroup)
-                if (state.planarBoundariesByFrame[frame]?.isNotEmpty() == true || currentPlanarKeyframeBoundary.isNotEmpty()) {
+                if (hasExistingTrackedOrKeyedSurface) {
                     viewModel.setPlanarBoundaryAtFrame(frame, updated, historyGroup)
+                    if (updated.size >= 4) {
+                        viewModel.addEditorKeyframe(
+                            "planar-surface", "PLANAR_SURFACE",
+                            updated.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) },
+                            "MANUAL"
+                        )
+                    }
                 }
                 planarSurface = null
             }
@@ -290,8 +300,24 @@ fun ViewerScreen(
                     .onFailure { planarSurface = null }
             }
         } else {
-            val updated = state.planarDraftPoints + point
-            viewModel.setPlanarDraftPoints(updated, "planar_polygon_add_${java.util.UUID.randomUUID()}")
+            val frame = state.playback.currentFrame
+            val existingBoundary = state.planarBoundariesByFrame[frame]?.takeIf { it.isNotEmpty() }
+                ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
+                ?: state.planarDraftPoints
+            val hasExistingTrackedOrKeyedSurface =
+                state.planarBoundariesByFrame[frame]?.isNotEmpty() == true ||
+                    currentPlanarKeyframeBoundary.isNotEmpty()
+            val updated = existingBoundary + point
+            val historyGroup = "planar_polygon_add_${java.util.UUID.randomUUID()}"
+            viewModel.setPlanarDraftPoints(updated, historyGroup)
+            if (hasExistingTrackedOrKeyedSurface && updated.size >= 3) {
+                viewModel.setPlanarBoundaryAtFrame(frame, updated, historyGroup)
+                viewModel.addEditorKeyframe(
+                    "planar-surface", "PLANAR_SURFACE",
+                    updated.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) },
+                    "MANUAL"
+                )
+            }
             planarSurface = runCatching { PlanarSurface(updated) }.getOrNull()
         }
     }
