@@ -302,7 +302,11 @@ fun ViewerScreen(
                 x.toDouble().coerceIn(0.0, (trackingWidth - 1).toDouble()),
                 y.toDouble().coerceIn(0.0, (trackingHeight - 1).toDouble())
             )
-            viewModel.setPlanarManualPoints(updated, planarDragHistoryGroup)
+            if (state.planarBoundariesByFrame[state.playback.currentFrame]?.isNotEmpty() == true) {
+                viewModel.setPlanarBoundaryAtFrame(state.playback.currentFrame, updated, planarDragHistoryGroup)
+            } else {
+                viewModel.setPlanarManualPoints(updated, planarDragHistoryGroup)
+            }
             viewModel.clearPlanarSurface()
             return
         }
@@ -594,7 +598,7 @@ planeGridRotationX = planeGridRotationX,
                             planeGridRotationY = planeGridRotationY,
                             planeGridRotationZ = planeGridRotationZ,
                             planarManualPoints = if (selectedTrackingMode == "Planar Tracker") {
-                                if (planarSelectionTool == "Manual Points") state.planarBoundariesByFrame[state.playback.currentFrame] ?: state.planarManualPoints else state.planarManualPoints
+                                if (planarSelectionTool == "Manual Points") state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() } ?: state.planarManualPoints else state.planarManualPoints
                             } else emptyList(),
                             planarManualSearchRadiusPx = planarManualSearchRadiusPx,
                             onPlanarManualSearchRadiusChanged = { planarManualSearchRadiusPx = it.coerceIn(12f, 240f) },
