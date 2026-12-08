@@ -7,6 +7,8 @@ import com.trackstudio.app.motion.model.MotionTrackHistory
 import com.trackstudio.app.motion.model.MotionPoint
 import com.trackstudio.app.viewmodel.EditorKeyframe
 import com.trackstudio.app.viewmodel.MotionTrackSeedResolver
+import com.trackstudio.app.viewmodel.PlanarTrackSeedResolver
+import com.trackstudio.app.tracking.PlanarPoint
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -128,5 +130,91 @@ class MotionTrackModelTest {
         assertEquals(31f, seed?.x)
         assertEquals(42f, seed?.y)
     }
+
+
+    @Test
+    fun exactManualPlanarKeyframeOverridesStaleCachedFrameAndAutoSamples() {
+        val manual = EditorKeyframe(
+            id = "planar-manual-20", frameIndex = 20, targetId = "planar-surface",
+            targetType = "PLANAR_SURFACE", values = listOf(40f, 50f, 140f, 50f, 140f, 150f, 40f, 150f),
+            source = "MANUAL"
+        )
+        val staleFrame = mapOf(20 to listOf(
+            PlanarPoint(900.0, 800.0), PlanarPoint(1000.0, 800.0),
+            PlanarPoint(1000.0, 900.0), PlanarPoint(900.0, 900.0)
+        ))
+
+        val seed = PlanarTrackSeedResolver.resolve(
+            frameIndex = 20,
+            frameBoundaries = staleFrame,
+            keyframes = listOf(manual),
+            minimumPointCount = 4
+        )
+
+        assertEquals(listOf(
+            PlanarPoint(40.0, 50.0), PlanarPoint(140.0, 50.0),
+            PlanarPoint(140.0, 150.0), PlanarPoint(40.0, 150.0)
+        ), seed)
+    }
+
+    @Test
+    fun planarSeedUsesTrackedFrameWhenThereIsNoManualKeyframe() {
+        val tracked = listOf(
+            PlanarPoint(10.0, 20.0), PlanarPoint(110.0, 20.0),
+            PlanarPoint(110.0, 120.0), PlanarPoint(10.0, 120.0)
+        )
+
+        val seed = PlanarTrackSeedResolver.resolve(
+            frameIndex = 12,
+            frameBoundaries = mapOf(12 to tracked),
+            keyframes = emptyList(),
+            minimumPointCount = 4
+        )
+
+        assertEquals(tracked, seed)
+    }
+
+    @Test
+    fun planarSeedInterpolatesCompatibleKeyframesAtRestartFrame() {
+        val first = EditorKeyframe(
+            id = "planar-10", frameIndex = 10, targetId = "planar-surface",
+            targetType = "PLANAR_SURFACE", values = listOf(0f, 0f, 100f, 0f, 100f, 100f, 0f, 100f),
+            source = "MANUAL"
+        )
+        val last = first.copy(
+            id = "planar-20", frameIndex = 20,
+            values = listOf(20f, 10f, 120f, 10f, 120f, 110f, 20f, 110f)
+        )
+
+        val seed = PlanarTrackSeedResolver.resolve(
+            frameIndex = 15,
+            frameBoundaries = emptyMap(),
+            keyframes = listOf(first, last),
+            minimumPointCount = 4
+        )
+
+        assertEquals(listOf(
+            PlanarPoint(10.0, 5.0), PlanarPoint(110.0, 5.0),
+            PlanarPoint(110.0, 105.0), PlanarPoint(10.0, 105.0)
+        ), seed)
+    }
+
+    @Test
+    fun planarSeedRejectsMalformedCoordinatePayloads() {
+        val malformed = EditorKeyframe(
+            id = "bad-planar", frameIndex = 15, targetId = "planar-surface",
+            targetType = "PLANAR_SURFACE", values = listOf(1f, 2f, 3f), source = "MANUAL"
+        )
+
+        val seed = PlanarTrackSeedResolver.resolve(
+            frameIndex = 15,
+            frameBoundaries = emptyMap(),
+            keyframes = listOf(malformed),
+            minimumPointCount = 3
+        )
+
+        assertEquals(null, seed)
+    }
+
 
 }
