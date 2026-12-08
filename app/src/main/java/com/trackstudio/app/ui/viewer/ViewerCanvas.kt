@@ -188,6 +188,7 @@ fun ViewerCanvas(
     onPlanarCoordinateTap: ((Float, Float) -> Unit)? = null,
     onPlanarPointMoveStarted: (() -> Unit)? = null,
     onPlanarPointMoved: ((Int, Float, Float) -> Unit)? = null,
+    onPlanarPointMoveFinished: (() -> Unit)? = null,
     onPlanarPointSelected: ((String, Int) -> Unit)? = null,
     showTrackPointMarkers: Boolean = true,
     cleanupBrushActive: Boolean = false,
@@ -211,12 +212,13 @@ fun ViewerCanvas(
     val currentPlanarManualPoints by rememberUpdatedState(planarManualPoints)
     val currentOnPlanarPointMoveStarted by rememberUpdatedState(onPlanarPointMoveStarted)
     val currentOnPlanarPointMoved by rememberUpdatedState(onPlanarPointMoved)
+    val currentOnPlanarPointMoveFinished by rememberUpdatedState(onPlanarPointMoveFinished)
     val currentOnPlanarPointSelected by rememberUpdatedState(onPlanarPointSelected)
     val currentOnCleanupStroke by rememberUpdatedState(onCleanupStroke)
     val currentAllowPointEditing by rememberUpdatedState(allowPointEditing)
     // Single-finger gestures must remain available to point placement and dragging.
     val pointEditingEnabled = allowPointEditing || onPlanarPointMoved != null
-    val motionHitRadiusPx = with(LocalDensity.current) { 28.dp.toPx() }
+    val motionHitRadiusPx = with(LocalDensity.current) { 40.dp.toPx() }
     val trackStudioLogoBitmap = remember { createTrackStudioLogoBitmap() }
 
     LaunchedEffect(requestedZoom, bitmap) {
@@ -433,7 +435,10 @@ fun ViewerCanvas(
                                 updatePoint(pointer.position)
                                 pointer.consume()
                             }
-                        } finally { magnifierImagePosition = null }
+                        } finally {
+                            magnifierImagePosition = null
+                            currentOnPlanarPointMoveFinished?.invoke()
+                        }
                     }
                 }
             }
@@ -486,6 +491,7 @@ fun ViewerCanvas(
                             }
                         } finally {
                             magnifierImagePosition = null
+                            currentOnPlanarPointMoveFinished?.invoke()
                         }
                     }
                 }
