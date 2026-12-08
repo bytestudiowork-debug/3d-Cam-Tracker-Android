@@ -213,6 +213,25 @@ fun ViewerScreen(
     LaunchedEffect(state.planarDraftPoints) {
         planarSurface = runCatching { PlanarSurface(state.planarDraftPoints) }.getOrNull()
     }
+    val currentPlanarKeyframeBoundary = remember(state.editorKeyframes, state.playback.currentFrame) {
+        val samples = state.editorKeyframes
+            .filter { it.targetType == "PLANAR_SURFACE" && it.targetId == "planar-surface" }
+            .sortedBy { it.frameIndex }
+        val frame = state.playback.currentFrame
+        val before = samples.lastOrNull { it.frameIndex <= frame }
+        val after = samples.firstOrNull { it.frameIndex >= frame }
+        val values = when {
+            before != null && after != null && before.frameIndex != after.frameIndex ->
+                com.trackstudio.app.viewmodel.EditorKeyframeInterpolator.interpolate(before, after, frame)
+                    ?: before.values
+            before != null -> before.values
+            after != null -> after.values
+            else -> null
+        }
+        values?.chunked(2)?.mapNotNull { pair ->
+            if (pair.size < 2) null else PlanarPoint(pair[0].toDouble(), pair[1].toDouble())
+        }.orEmpty()
+    }
     LaunchedEffect(state.motionPoints, selectedMotionPointId) {
         if (selectedMotionPointId != null && state.motionPoints.none { it.id == selectedMotionPointId }) {
             selectedMotionPointId = null
@@ -294,7 +313,8 @@ fun ViewerScreen(
         if (planarSelectionTool == "Manual Points") {
             // Manual seeds are stored separately from rectangle/polygon drafts.
             // Update the list actually rendered in Manual Points mode.
-            val points = state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() } ?: state.planarManualPoints
+            val points = state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
+                ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() } ?: state.planarManualPoints
             if (index !in points.indices) return
             val updated = points.toMutableList()
             updated[index] = PlanarPoint(
@@ -302,7 +322,7 @@ fun ViewerScreen(
                 y.toDouble().coerceIn(0.0, (trackingHeight - 1).toDouble())
             )
             planarDragEditedPoints = updated
-            if (state.planarBoundariesByFrame[state.playback.currentFrame]?.isNotEmpty() == true) {
+            if (state.planarBoundariesByFrame[state.playback.currentFrame]?.isNotEmpty() == true || currentPlanarKeyframeBoundary.isNotEmpty()) {
                 viewModel.setPlanarBoundaryAtFrame(state.playback.currentFrame, updated, planarDragHistoryGroup)
             } else {
                 viewModel.setPlanarManualPoints(updated, planarDragHistoryGroup)
@@ -311,7 +331,8 @@ fun ViewerScreen(
             return
         }
         // Rectangle and polygon boundary editing retains its existing draft workflow.
-        val points = state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() } ?: planarSurface?.boundary ?: state.planarDraftPoints
+        val points = state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
+            ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() } ?: planarSurface?.boundary ?: state.planarDraftPoints
         if (index !in points.indices) return
         val updated = points.toMutableList()
         updated[index] = PlanarPoint(
@@ -319,7 +340,7 @@ fun ViewerScreen(
             y.toDouble().coerceIn(0.0, (trackingHeight - 1).toDouble())
         )
         planarDragEditedPoints = updated
-        if (state.planarBoundariesByFrame[state.playback.currentFrame]?.isNotEmpty() == true) {
+        if (state.planarBoundariesByFrame[state.playback.currentFrame]?.isNotEmpty() == true || currentPlanarKeyframeBoundary.isNotEmpty()) {
             viewModel.setPlanarBoundaryAtFrame(state.playback.currentFrame, updated, planarDragHistoryGroup)
         } else {
             viewModel.setPlanarDraftPoints(updated, planarDragHistoryGroup)
@@ -585,6 +606,7 @@ fun ViewerScreen(
                                 selectedPlanarManualPointIndex = -1
                             },
                             planarBoundary = state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.size >= 3 }
+                                ?: currentPlanarKeyframeBoundary.takeIf { it.size >= 3 }
                                 ?: if (planarSelectionTool == "Manual Points") state.planarManualPoints
                                 else planarSurface?.boundary ?: state.planarDraftPoints,
                             planarReferenceBoundary = state.planarBoundariesByFrame.minByOrNull { it.key }?.value
@@ -599,7 +621,7 @@ planeGridRotationX = planeGridRotationX,
                             planeGridRotationY = planeGridRotationY,
                             planeGridRotationZ = planeGridRotationZ,
                             planarManualPoints = if (selectedTrackingMode == "Planar Tracker") {
-                                if (planarSelectionTool == "Manual Points") state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() } ?: state.planarManualPoints else state.planarManualPoints
+                                if (planarSelectionTool == "Manual Points") state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() } ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() } ?: state.planarManualPoints else state.planarManualPoints
                             } else emptyList(),
                             planarManualSearchRadiusPx = planarManualSearchRadiusPx,
                             onPlanarManualSearchRadiusChanged = { planarManualSearchRadiusPx = it.coerceIn(12f, 240f) },
