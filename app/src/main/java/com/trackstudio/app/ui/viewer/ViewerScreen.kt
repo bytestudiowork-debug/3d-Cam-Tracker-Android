@@ -260,10 +260,10 @@ fun ViewerScreen(
         // request to create another seed. Keep the blank-area placement path clean.
         val existingPoints = if (planarSelectionTool == "Manual Points") {
             state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-                ?: state.planarManualPoints
+                ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() } ?: state.planarManualPoints
         } else {
             state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-                ?: planarSurface?.boundary ?: state.planarDraftPoints
+                ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() } ?: planarSurface?.boundary ?: state.planarDraftPoints
         }
         if (existingPoints.any { kotlin.math.hypot(it.x - point.x, it.y - point.y) < 40.0 }) return
         if (planarSelectionTool == "Manual Points") {
@@ -351,10 +351,10 @@ fun ViewerScreen(
     fun finishPlanarPointMove() {
         val points = planarDragEditedPoints.ifEmpty { if (planarSelectionTool == "Manual Points") {
             state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-                ?: state.planarManualPoints
+                ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() } ?: state.planarManualPoints
         } else {
             state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-                ?: state.planarDraftPoints
+                ?: currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() } ?: state.planarDraftPoints
         } }
         if (points.isNotEmpty()) {
             viewModel.addEditorKeyframe(
