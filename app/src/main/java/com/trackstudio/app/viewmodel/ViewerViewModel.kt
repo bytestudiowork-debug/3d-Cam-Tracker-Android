@@ -1125,13 +1125,23 @@ class ViewerViewModel(
     fun setPlanarDraftPoints(points: List<PlanarPoint>, historyGroup: String = "planar_draft") {
         if (_uiState.value.planarDraftPoints == points) return
         recordEditorHistory(historyGroup)
-        _uiState.update { it.copy(planarDraftPoints = points) }
+        _uiState.update { it.copy(
+            planarDraftPoints = points,
+            planarTrackingProgress = 0f,
+            lastCompletedTrackingMode = null,
+            planarTrackingError = null
+        ) }
     }
 
     fun setPlanarManualPoints(points: List<PlanarPoint>, historyGroup: String = "planar_manual") {
         if (_uiState.value.planarManualPoints == points) return
         recordEditorHistory(historyGroup)
-        _uiState.update { it.copy(planarManualPoints = points) }
+        _uiState.update { it.copy(
+            planarManualPoints = points,
+            planarTrackingProgress = 0f,
+            lastCompletedTrackingMode = null,
+            planarTrackingError = null
+        ) }
     }
 
     fun setPlanarBoundaryAtFrame(frameIndex: Int, points: List<PlanarPoint>, historyGroup: String) {
@@ -1155,22 +1165,52 @@ class ViewerViewModel(
 
     fun removePlanarPoint(index: Int, pointKind: String) {
         val current = _uiState.value
-        val source = if (pointKind == "manual") current.planarManualPoints else current.planarDraftPoints
+        val frame = current.playback.currentFrame
+        val framePoints = current.planarBoundariesByFrame[frame]?.takeIf { it.isNotEmpty() }
+        val samples = current.editorKeyframes
+            .filter { it.targetType == "PLANAR_SURFACE" && it.targetId == "planar-surface" }
+            .sortedBy { it.frameIndex }
+        val before = samples.lastOrNull { it.frameIndex <= frame }
+        val after = samples.firstOrNull { it.frameIndex >= frame }
+        val keyedValues = when {
+            before != null && after != null && before.frameIndex != after.frameIndex ->
+                EditorKeyframeInterpolator.interpolate(before, after, frame) ?: before.values
+            before != null -> before.values
+            after != null -> after.values
+            else -> null
+        }
+        val keyedPoints = keyedValues?.chunked(2)?.mapNotNull { pair ->
+            if (pair.size < 2) null else PlanarPoint(pair[0].toDouble(), pair[1].toDouble())
+        }?.takeIf { it.isNotEmpty() }
+        val source = framePoints ?: keyedPoints ?: if (pointKind == "manual") {
+            current.planarManualPoints
+        } else current.planarDraftPoints
         if (index !in source.indices) return
+        val updated = source.filterIndexed { pointIndex, _ -> pointIndex != index }
         recordEditorHistory("planar_point_delete_${java.util.UUID.randomUUID()}")
         _uiState.update { state ->
             state.copy(
-                planarManualPoints = if (pointKind == "manual") {
-                    state.planarManualPoints.filterIndexed { pointIndex, _ -> pointIndex != index }
-                } else state.planarManualPoints,
-                planarDraftPoints = if (pointKind == "boundary") {
-                    state.planarDraftPoints.filterIndexed { pointIndex, _ -> pointIndex != index }
-                } else state.planarDraftPoints,
+                planarManualPoints = if (pointKind == "manual") updated else state.planarManualPoints,
+                planarDraftPoints = if (pointKind == "boundary") updated else state.planarDraftPoints,
                 planarBoundariesByFrame = state.planarBoundariesByFrame.mapValues { (_, points) ->
                     points.filterIndexed { pointIndex, _ -> pointIndex != index }
-                }
+                },
+                editorKeyframes = state.editorKeyframes.map { keyframe ->
+                    if (keyframe.targetType == "PLANAR_SURFACE" &&
+                        keyframe.targetId == "planar-surface" &&
+                        keyframe.values.size >= (index + 1) * 2
+                    ) {
+                        keyframe.copy(values = keyframe.values.chunked(2)
+                            .filterIndexed { pointIndex, _ -> pointIndex != index }
+                            .flatten())
+                    } else keyframe
+                },
+                planarTrackingProgress = 0f,
+                lastCompletedTrackingMode = null,
+                planarTrackingError = null
             )
         }
+        persistEditorTrackingResults()
     }
 
     fun setPlanarObjectTransform(xDp: Float, yDp: Float, rotationX: Float, rotationY: Float) {
