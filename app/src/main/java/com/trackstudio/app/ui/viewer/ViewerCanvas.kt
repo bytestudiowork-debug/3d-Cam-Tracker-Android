@@ -1094,10 +1094,10 @@ private fun findMotionPointAt(
     // Before the first tracking pass there are no observations yet. Use the saved
     // seed positions so tapping an existing seed selects it instead of adding a copy.
     val candidates = motionPoints.map { point ->
-        val tracked = observations.firstOrNull {
-            it.pointId == point.id && it.status == MotionTrackStatus.TRACKED
-        }
-        Triple(point.id, tracked?.x ?: point.x, tracked?.y ?: point.y)
+        // LOST observations still carry the marker's last displayed coordinates.
+        // Use them for hit testing so the visible red marker remains selectable.
+        val displayedObservation = observations.firstOrNull { it.pointId == point.id }
+        Triple(point.id, displayedObservation?.x ?: point.x, displayedObservation?.y ?: point.y)
     } + observations.filter { observation ->
         observation.status == MotionTrackStatus.TRACKED &&
             motionPoints.none { it.id == observation.pointId }
