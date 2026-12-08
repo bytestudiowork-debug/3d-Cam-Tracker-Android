@@ -204,6 +204,7 @@ fun ViewerScreen(
     var selectedMotionPointId by remember { mutableStateOf<String?>(null) }
     var planarSelectionTool by remember { mutableStateOf("Rectangle") }
     var planarDragHistoryGroup by remember { mutableStateOf("") }
+    var planarDragEditedPoints by remember { mutableStateOf<List<PlanarPoint>>(emptyList()) }
     var planarFeatureMode by remember { mutableStateOf("OpenCV") }
     var planarManualSearchRadiusPx by remember { mutableFloatStateOf(36f) }
     var planarSurface by remember { mutableStateOf<PlanarSurface?>(null) }
@@ -302,6 +303,7 @@ fun ViewerScreen(
                 x.toDouble().coerceIn(0.0, (trackingWidth - 1).toDouble()),
                 y.toDouble().coerceIn(0.0, (trackingHeight - 1).toDouble())
             )
+            planarDragEditedPoints = updated
             if (state.planarBoundariesByFrame[state.playback.currentFrame]?.isNotEmpty() == true) {
                 viewModel.setPlanarBoundaryAtFrame(state.playback.currentFrame, updated, planarDragHistoryGroup)
             } else {
@@ -318,6 +320,7 @@ fun ViewerScreen(
             x.toDouble().coerceIn(0.0, (trackingWidth - 1).toDouble()),
             y.toDouble().coerceIn(0.0, (trackingHeight - 1).toDouble())
         )
+        planarDragEditedPoints = updated
         if (state.planarBoundariesByFrame[state.playback.currentFrame]?.isNotEmpty() == true) {
             viewModel.setPlanarBoundaryAtFrame(state.playback.currentFrame, updated, planarDragHistoryGroup)
         } else {
@@ -327,13 +330,13 @@ fun ViewerScreen(
         viewModel.clearPlanarSurface()
     }
     fun finishPlanarPointMove() {
-        val points = if (planarSelectionTool == "Manual Points") {
+        val points = planarDragEditedPoints.ifEmpty { if (planarSelectionTool == "Manual Points") {
             state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
                 ?: state.planarManualPoints
         } else {
             state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
                 ?: state.planarDraftPoints
-        }
+        } }
         if (points.isNotEmpty()) {
             viewModel.addEditorKeyframe(
                 "planar-surface", "PLANAR_SURFACE",
@@ -342,6 +345,7 @@ fun ViewerScreen(
             )
         }
         planarDragHistoryGroup = ""
+        planarDragEditedPoints = emptyList()
     }
     fun selectPlanarSelectionTool(tool: String) {
         if (tool == planarSelectionTool) return
@@ -571,7 +575,7 @@ fun ViewerScreen(
                             onImageCoordinateTap = if (selectedTrackingMode == "Motion Tracking" && cleanupBrushMode == "OFF") { x, y -> viewModel.addMotionPoint(x, y, motionSearchMode, motionSearchRadiusPx) } else null,
                             onPlanarCoordinateTap = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") ::addPlanarSelectionPoint else null,
                             onPlanarPointMoveStarted = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") {
-                                { planarDragHistoryGroup = "planar_boundary_drag_${java.util.UUID.randomUUID()}" }
+                                { planarDragHistoryGroup = "planar_boundary_drag_${java.util.UUID.randomUUID()}"; planarDragEditedPoints = emptyList() }
                             } else null,
                             onPlanarPointMoved = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") { index, x, y -> movePlanarSelectionPoint(index, x, y) } else null,
                             onPlanarPointMoveFinished = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") ::finishPlanarPointMove else null,
