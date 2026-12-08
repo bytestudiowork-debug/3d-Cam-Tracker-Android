@@ -234,6 +234,16 @@ fun ViewerScreen(
             viewerX.toDouble() * trackingWidth / bitmap.width,
             viewerY.toDouble() * trackingHeight / bitmap.height
         )
+        // A touch close to an existing feature is a selection/edit gesture, not a
+        // request to create another seed. Keep the blank-area placement path clean.
+        val existingPoints = if (planarSelectionTool == "Manual Points") {
+            state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
+                ?: state.planarManualPoints
+        } else {
+            state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
+                ?: planarSurface?.boundary ?: state.planarDraftPoints
+        }
+        if (existingPoints.any { kotlin.math.hypot(it.x - point.x, it.y - point.y) < 40.0 }) return
         if (planarSelectionTool == "Manual Points") {
             // Polygon-free mode: the convex hull is derived from the selected points.
             if (point.x >= 0.0 && point.y >= 0.0 &&
@@ -281,7 +291,7 @@ fun ViewerScreen(
         if (planarSelectionTool == "Manual Points") {
             // Manual seeds are stored separately from rectangle/polygon drafts.
             // Update the list actually rendered in Manual Points mode.
-            val points = state.planarBoundariesByFrame[state.playback.currentFrame] ?: state.planarManualPoints
+            val points = state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() } ?: state.planarManualPoints
             if (index !in points.indices) return
             val updated = points.toMutableList()
             updated[index] = PlanarPoint(
@@ -293,7 +303,7 @@ fun ViewerScreen(
             return
         }
         // Rectangle and polygon boundary editing retains its existing draft workflow.
-        val points = state.planarBoundariesByFrame[state.playback.currentFrame] ?: state.planarDraftPoints
+        val points = state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() } ?: planarSurface?.boundary ?: state.planarDraftPoints
         if (index !in points.indices) return
         val updated = points.toMutableList()
         updated[index] = PlanarPoint(
@@ -386,7 +396,7 @@ fun ViewerScreen(
                                 else record.referencePoints[index] to PointF(boundary[index].x.toFloat() * targetScaleX, boundary[index].y.toFloat() * targetScaleY)
                             }
                         }
-                        if (currentPairs.isEmpty()) emptyList() else FootageCleanupBrush.transformPoints(
+                        if (currentPairs.isEmpty()) record.points else FootageCleanupBrush.transformPoints(
                             currentPairs.map { it.first }, currentPairs.map { it.second },
                             record.points, sourceBitmap.width, sourceBitmap.height
                         )
@@ -553,7 +563,7 @@ planeGridRotationX = planeGridRotationX,
                                     val points = stroke.map { PointF(it.x, it.y) }
                                     when (cleanupBrushMode) {
                                         "SELECT" -> {
-                                            val sampled = FootageCleanupBrush.sampleColor(base, points.first())
+                                            val sampled = FootageCleanupBrush.sampleColor(state.currentBitmap ?: base, points.first())
                                             cleanupBrushColorArgb = sampled
                                             if (sampled !in cleanupBrushColors) cleanupBrushColors = cleanupBrushColors + sampled
                                         }
@@ -854,7 +864,13 @@ planeGridRotationX = planeGridRotationX,
                         cleanupBrushColorArgb = cleanupBrushColorArgb,
                         cleanupBrushColors = cleanupBrushColors,
                         cleanupBrushRadiusPx = cleanupBrushRadiusPx,
-                        onCleanupBrushModeChanged = { mode -> cleanupBrushMode = mode },
+                        onCleanupBrushModeChanged = { mode ->
+                            cleanupBrushMode = mode
+                            if (mode == "OFF") {
+                                cleanupBrushColors = emptyList()
+                                cleanupBrushColorArgb = 0xFFFF5252.toInt()
+                            }
+                        },
                         onCleanupBrushColorChanged = { color ->
                             cleanupBrushColorArgb = color
                             if (color !in cleanupBrushColors) cleanupBrushColors = cleanupBrushColors + color
