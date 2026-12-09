@@ -660,12 +660,15 @@ fun ViewerScreen(
                             onImageCoordinateTap = if (selectedTrackingMode == "Motion Tracking" && cleanupBrushMode == "OFF") { x, y -> viewModel.addMotionPoint(x, y, motionSearchMode, motionSearchRadiusPx) } else null,
                             onPlanarCoordinateTap = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") ::addPlanarSelectionPoint else null,
                             pointPlacementEnabled = pointInteractionMode == "ADD",
-                            onPlanarPointMoveStarted = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") {
+                            // Add mode only places points on empty footage. Select mode
+                            // owns selection and dragging, so a correction cannot also
+                            // be interpreted as a point-placement gesture.
+                            onPlanarPointMoveStarted = if (selectedTrackingMode == "Planar Tracker" && pointInteractionMode == "SELECT" && !state.isPlanarTracking && cleanupBrushMode == "OFF") {
                                 { planarDragHistoryGroup = "planar_boundary_drag_${java.util.UUID.randomUUID()}"; planarDragEditedPoints = emptyList() }
                             } else null,
-                            onPlanarPointMoved = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") { index, x, y -> movePlanarSelectionPoint(index, x, y) } else null,
-                            onPlanarPointMoveFinished = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") ::finishPlanarPointMove else null,
-                            onPlanarPointSelected = if (selectedTrackingMode == "Planar Tracker" && !state.isPlanarTracking && cleanupBrushMode == "OFF") { kind, index -> selectedPlanarPointKind = kind; selectedPlanarManualPointIndex = index } else null,
+                            onPlanarPointMoved = if (selectedTrackingMode == "Planar Tracker" && pointInteractionMode == "SELECT" && !state.isPlanarTracking && cleanupBrushMode == "OFF") { index, x, y -> movePlanarSelectionPoint(index, x, y) } else null,
+                            onPlanarPointMoveFinished = if (selectedTrackingMode == "Planar Tracker" && pointInteractionMode == "SELECT" && !state.isPlanarTracking && cleanupBrushMode == "OFF") ::finishPlanarPointMove else null,
+                            onPlanarPointSelected = if (selectedTrackingMode == "Planar Tracker" && pointInteractionMode == "SELECT" && !state.isPlanarTracking && cleanupBrushMode == "OFF") { kind, index -> selectedPlanarPointKind = kind; selectedPlanarManualPointIndex = index } else null,
                             selectedPlanarPointIndex = if (selectedTrackingMode == "Planar Tracker") selectedPlanarManualPointIndex else -1,
                             selectedPlanarPointKind = selectedPlanarPointKind,
                             isPlanarTrackerView = selectedTrackingMode == "Planar Tracker",
