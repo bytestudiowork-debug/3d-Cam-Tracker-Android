@@ -105,6 +105,15 @@ fun WorkspaceRightPanel(
     useColmapRecovery: Boolean,
     onColmapRecoveryChanged: (Boolean) -> Unit,
     onClearMotionPoints: () -> Unit,
+    pointInteractionMode: String = "SELECT",
+    onPointInteractionModeChanged: (String) -> Unit = {},
+    selectedMotionPointId: String? = null,
+    onDeleteSelectedMotionPoint: () -> Unit = {},
+    motionSearchRadiusPx: Float = 36f,
+    onMotionSearchRadiusChanged: (Float) -> Unit = {},
+    selectedPlanarPointKind: String = "manual",
+    planarManualSearchRadiusPx: Float = 36f,
+    onPlanarManualSearchRadiusChanged: (Float) -> Unit = {},
     selectedPlanarManualPointIndex: Int = -1,
     onDeleteSelectedPlanarPoint: () -> Unit = {},
     cleanupAvailable: Boolean = false,
@@ -284,7 +293,12 @@ fun WorkspaceRightPanel(
                 isAutoTracking, isTrackingPaused, trackingProgress, trackingError, trackingSummary,
                 hasCameraSolve, trackingExportMessage, onExportCameraSolve, onAutoTrack, onCancelAutoTrack,
                 onToggleTrackingPause, selectedTrackingMode, onTrackingModeSelected,
-                if (planarSelectionTool == "Manual Points") planarPointCount >= 4 else planarPointCount >= 3
+                if (planarSelectionTool == "Manual Points") planarPointCount >= 4 else planarPointCount >= 3,
+                pointInteractionMode, onPointInteractionModeChanged,
+                selectedMotionPointId, onDeleteSelectedMotionPoint,
+                selectedPlanarManualPointIndex, onDeleteSelectedPlanarPoint,
+                selectedPlanarPointKind, motionSearchRadiusPx, onMotionSearchRadiusChanged,
+                planarManualSearchRadiusPx, onPlanarManualSearchRadiusChanged
             )
             "Tools" -> QuickActionsCard(
                 onOpen3DTest = onOpen3DTest,
@@ -421,7 +435,18 @@ private fun TrackingToolsCard(
     onToggleTrackingPause: () -> Unit,
     selectedTrackingMode: String,
     onTrackingModeSelected: (String) -> Unit,
-    planarSurfaceReady: Boolean
+    planarSurfaceReady: Boolean,
+    pointInteractionMode: String,
+    onPointInteractionModeChanged: (String) -> Unit,
+    selectedMotionPointId: String?,
+    onDeleteSelectedMotionPoint: () -> Unit,
+    selectedPlanarPointIndex: Int,
+    onDeleteSelectedPlanarPoint: () -> Unit,
+    selectedPlanarPointKind: String,
+    motionSearchRadiusPx: Float,
+    onMotionSearchRadiusChanged: (Float) -> Unit,
+    planarManualSearchRadiusPx: Float,
+    onPlanarManualSearchRadiusChanged: (Float) -> Unit
 ) {
     var detailsExpanded by remember { mutableStateOf(false) }
     PanelCard(modifier = Modifier.fillMaxWidth()) {
@@ -458,6 +483,34 @@ private fun TrackingToolsCard(
                             Text(((progress?.fraction ?: 0f) * 100).roundToInt().toString() + "%", color = TextSecondary, fontSize = 9.sp)
                         }
                     }
+                }
+            }
+            if (selectedTrackingMode == "Motion Tracking" || selectedTrackingMode == "Planar Tracker") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PointModeButton("Add Point", pointInteractionMode == "ADD", !isAutoTracking) {
+                        onPointInteractionModeChanged("ADD")
+                    }
+                    PointModeButton("Select Point", pointInteractionMode == "SELECT", !isAutoTracking) {
+                        onPointInteractionModeChanged("SELECT")
+                    }
+                }
+                val hasSelectedPoint = if (selectedTrackingMode == "Motion Tracking") selectedMotionPointId != null else selectedPlanarPointIndex >= 0
+                if (hasSelectedPoint) {
+                    ChromeButton(
+                        text = "Delete Selected Point",
+                        icon = Icons.Outlined.DeleteOutline,
+                        onClick = if (selectedTrackingMode == "Motion Tracking") onDeleteSelectedMotionPoint else onDeleteSelectedPlanarPoint,
+                        modifier = Modifier.fillMaxWidth(),
+                        height = 38.dp,
+                        enabled = !isAutoTracking
+                    )
+                }
+                if (selectedTrackingMode == "Motion Tracking") {
+                    Text("Search size · ${motionSearchRadiusPx.toInt()} px", color = TextPrimary, fontSize = 11.sp)
+                    Slider(value = motionSearchRadiusPx.coerceIn(12f, 240f), onValueChange = onMotionSearchRadiusChanged, valueRange = 12f..240f)
+                } else if (planarSelectionTool == "Manual Points") {
+                    Text("Circle search size · ${planarManualSearchRadiusPx.toInt()} px", color = TextPrimary, fontSize = 11.sp)
+                    Slider(value = planarManualSearchRadiusPx.coerceIn(12f, 240f), onValueChange = onPlanarManualSearchRadiusChanged, valueRange = 12f..240f)
                 }
             }
             if (isAutoTracking) {
@@ -512,6 +565,7 @@ private fun TrackingToolsCard(
                 }
             }
         }
+        if (selectedTrackingMode == "3D Cam Track") {
         SectionDivider()
         Row(Modifier.fillMaxWidth().clickable { detailsExpanded = !detailsExpanded }.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.ScatterPlot, null, tint = AccentPrimary, modifier = Modifier.size(19.dp))
@@ -548,6 +602,21 @@ private fun TrackingToolsCard(
                 } ?: "—"
             )
         }
+        }
+    }
+}
+
+@Composable
+private fun PointModeButton(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(8.dp))
+            .background(if (selected) AccentPrimary.copy(alpha = 0.22f) else PanelSurfaceRaised)
+            .border(1.dp, if (selected) AccentPrimary else PanelBorder, RoundedCornerShape(8.dp))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(if (selected) "✓ $label" else label, color = if (selected) AccentPrimary else TextPrimary,
+            fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
