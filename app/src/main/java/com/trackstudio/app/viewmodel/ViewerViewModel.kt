@@ -1430,7 +1430,7 @@ class ViewerViewModel(
                         val isTracked: Boolean
                         if (pointBasedMode) {
                             val result = pointEngine!!.trackNext(gray, frameIndex)
-                            isTracked = result.tracked && result.homography != null
+                            isTracked = result.tracked && (result.homography != null || result.trackedPoints.isNotEmpty())
                             val matrix = result.homography
                             trackedPoints = if (isTracked && matrix != null) {
                                 initialTrackedPoints.map { point ->
