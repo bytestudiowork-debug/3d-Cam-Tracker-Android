@@ -609,7 +609,6 @@ private fun TrackingToolsCard(
 }
 
 @Composable
-@Composable
 private fun RowScope.PointModeButton(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(8.dp))
