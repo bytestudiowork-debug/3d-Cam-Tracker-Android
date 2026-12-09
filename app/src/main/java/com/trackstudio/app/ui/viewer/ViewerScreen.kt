@@ -231,16 +231,24 @@ fun ViewerScreen(
     // Only fall back to resolved tracking data when no manual points exist.
     val currentPlanarManualSeedPoints = remember(
         state.editorKeyframes, state.planarBoundariesByFrame,
-        state.planarManualPoints, state.playback.currentFrame
+        state.planarManualPoints, state.playback.currentFrame,
+        state.isPlanarTracking, state.lastCompletedTrackingMode
     ) {
-        state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-            ?: state.planarManualPoints.takeIf { it.isNotEmpty() }
-            ?: com.trackstudio.app.viewmodel.PlanarTrackSeedResolver.resolve(
+        run {
+            val framePoints = state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
+            val keyedPoints = com.trackstudio.app.viewmodel.PlanarTrackSeedResolver.resolve(
                 frameIndex = state.playback.currentFrame,
                 frameBoundaries = state.planarBoundariesByFrame,
                 keyframes = state.editorKeyframes,
                 minimumPointCount = 1
-            ).orEmpty()
+            )
+            val hasCurrentTrack = state.isPlanarTracking || state.lastCompletedTrackingMode == "Planar Tracker"
+            if (hasCurrentTrack) {
+                framePoints ?: state.planarManualPoints.takeIf { it.isNotEmpty() } ?: keyedPoints.orEmpty()
+            } else {
+                state.planarManualPoints.takeIf { it.isNotEmpty() } ?: framePoints ?: keyedPoints.orEmpty()
+            }
+        }
     }
     LaunchedEffect(state.motionPoints, selectedMotionPointId) {
         if (selectedMotionPointId != null && state.motionPoints.none { it.id == selectedMotionPointId }) {
@@ -270,29 +278,11 @@ fun ViewerScreen(
         // Do not use a second fixed image-pixel radius here: it blocks legitimate
         // blank-space additions at some zoom levels.
         if (planarSelectionTool == "Manual Points") {
-            // Add to the points actually visible at this frame, not only the original
-            // seed list. Otherwise a tracked/keyframed point set hides the new point.
-            val frame = state.playback.currentFrame
-            val currentManualPoints = currentPlanarManualSeedPoints
             if (point.x >= 0.0 && point.y >= 0.0 &&
-                point.x < trackingWidth && point.y < trackingHeight &&
-                currentManualPoints.none { kotlin.math.hypot(it.x - point.x, it.y - point.y) < 6.0 }) {
-                val updated = currentManualPoints + point
-                val historyGroup = "planar_manual_add_${java.util.UUID.randomUUID()}"
-                val hasExistingTrackedOrKeyedSurface =
-                    state.planarBoundariesByFrame[frame]?.isNotEmpty() == true ||
-                        currentPlanarKeyframeBoundary.isNotEmpty()
-                viewModel.setPlanarManualPoints(updated, historyGroup)
-                if (hasExistingTrackedOrKeyedSurface) {
-                    viewModel.setPlanarBoundaryAtFrame(frame, updated, historyGroup)
-                    if (updated.isNotEmpty()) {
-                        viewModel.addEditorKeyframe(
-                            "planar-surface", "PLANAR_SURFACE",
-                            updated.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) },
-                            "MANUAL"
-                        )
-                    }
-                }
+                point.x < trackingWidth && point.y < trackingHeight) {
+                // The ViewModel appends using its latest state; rapid taps cannot
+                // reuse a stale Compose list and replace the previous marker.
+                viewModel.appendPlanarManualPoint(point, state.playback.currentFrame)
                 planarSurface = null
             }
         } else if (planarSelectionTool == "Rectangle") {
@@ -351,18 +341,16 @@ fun ViewerScreen(
         if (planarSelectionTool == "Manual Points") {
             // Manual seeds are stored separately from rectangle/polygon drafts.
             // Update the list actually rendered in Manual Points mode.
-            val points = currentPlanarManualSeedPoints
-            if (index !in points.indices) return
-            val updated = points.toMutableList()
-            updated[index] = PlanarPoint(
-                x.toDouble().coerceIn(0.0, (trackingWidth - 1).toDouble()),
-                y.toDouble().coerceIn(0.0, (trackingHeight - 1).toDouble())
-            )
+            val updated = viewModel.updatePlanarManualPoint(
+                index = index,
+                point = PlanarPoint(
+                    x.toDouble().coerceIn(0.0, (trackingWidth - 1).toDouble()),
+                    y.toDouble().coerceIn(0.0, (trackingHeight - 1).toDouble())
+                ),
+                frameIndex = state.playback.currentFrame,
+                historyGroup = planarDragHistoryGroup
+            ) ?: return
             planarDragEditedPoints = updated
-            viewModel.setPlanarManualPoints(updated, planarDragHistoryGroup)
-            if (state.planarBoundariesByFrame[state.playback.currentFrame]?.isNotEmpty() == true || currentPlanarKeyframeBoundary.isNotEmpty()) {
-                viewModel.setPlanarBoundaryAtFrame(state.playback.currentFrame, updated, planarDragHistoryGroup)
-            }
             return
         }
         // Rectangle and polygon boundary editing retains its existing draft workflow.

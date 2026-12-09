@@ -1158,6 +1158,131 @@ class ViewerViewModel(
         ) }
     }
 
+    /**
+     * Resolves the editable Circle Search collection from one authoritative source.
+     * A completed track's current-frame boundary is the best starting point; after
+     * the first edit, planarManualPoints owns the collection until tracking restarts.
+     */
+    private fun resolveEditablePlanarPoints(state: ViewerUiState, frameIndex: Int): List<PlanarPoint> {
+        val framePoints = state.planarBoundariesByFrame[frameIndex]?.takeIf { it.isNotEmpty() }
+        val keyedPoints = PlanarTrackSeedResolver.resolve(
+            frameIndex = frameIndex,
+            frameBoundaries = state.planarBoundariesByFrame,
+            keyframes = state.editorKeyframes,
+            minimumPointCount = 1
+        )
+        val hasCurrentTrack = state.isPlanarTracking || state.lastCompletedTrackingMode == "Planar Tracker"
+        return if (hasCurrentTrack) {
+            framePoints ?: state.planarManualPoints.takeIf { it.isNotEmpty() } ?: keyedPoints.orEmpty()
+        } else {
+            state.planarManualPoints.takeIf { it.isNotEmpty() } ?: framePoints ?: keyedPoints.orEmpty()
+        }
+    }
+
+    /**
+     * Appends a Circle Search seed against the latest ViewModel state. Doing the
+     * append here (rather than in a Compose callback's captured list) prevents rapid
+     * taps from replacing the previous point with the newest one.
+     */
+    @Synchronized
+    fun appendPlanarManualPoint(
+        point: PlanarPoint,
+        frameIndex: Int,
+        minimumSeparationPx: Double = 6.0
+    ): Boolean {
+        if (frameIndex < 0 || !point.x.isFinite() || !point.y.isFinite()) return false
+        val beforePoints = resolveEditablePlanarPoints(_uiState.value, frameIndex)
+        if (beforePoints.any {
+            kotlin.math.hypot(it.x - point.x, it.y - point.y) < minimumSeparationPx
+        }) return false
+
+        recordEditorHistory("planar_manual_add_${java.util.UUID.randomUUID()}")
+        var appended = false
+        _uiState.update { state ->
+            val latestPoints = resolveEditablePlanarPoints(state, frameIndex)
+            if (latestPoints.any {
+                kotlin.math.hypot(it.x - point.x, it.y - point.y) < minimumSeparationPx
+            }) {
+                state
+            } else {
+                val updated = latestPoints + point
+                appended = true
+                val hasFrameBoundary = state.planarBoundariesByFrame[frameIndex]?.isNotEmpty() == true
+                val hasSurfaceAnchor = hasFrameBoundary ||
+                    PlanarTrackSeedResolver.resolve(
+                        frameIndex, state.planarBoundariesByFrame, state.editorKeyframes, 1
+                    )?.isNotEmpty() == true
+                val boundaries = if (hasFrameBoundary) {
+                    state.planarBoundariesByFrame.filterKeys { it < frameIndex } + (frameIndex to updated)
+                } else state.planarBoundariesByFrame
+                val keyframes = if (hasSurfaceAnchor) {
+                    val existing = state.editorKeyframes.firstOrNull {
+                        it.targetId == "planar-surface" && it.frameIndex == frameIndex
+                    }
+                    val keyframe = EditorKeyframe(
+                        id = existing?.id ?: "kf-${java.util.UUID.randomUUID()}",
+                        frameIndex = frameIndex,
+                        targetId = "planar-surface",
+                        targetType = "PLANAR_SURFACE",
+                        values = updated.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) },
+                        source = "MANUAL",
+                        locked = existing?.locked ?: false,
+                        confidence = 1f
+                    )
+                    (state.editorKeyframes.filterNot {
+                        it.targetId == "planar-surface" && it.frameIndex == frameIndex
+                    } + keyframe).sortedBy { it.frameIndex }
+                } else state.editorKeyframes
+                state.copy(
+                    planarManualPoints = updated,
+                    planarBoundariesByFrame = boundaries,
+                    editorKeyframes = keyframes,
+                    planarTrackingProgress = 0f,
+                    lastCompletedTrackingMode = null,
+                    planarTrackingError = null
+                )
+            }
+        }
+        return appended
+    }
+
+    /** Updates a selected Circle Search point against the latest collection. */
+    @Synchronized
+    fun updatePlanarManualPoint(
+        index: Int,
+        point: PlanarPoint,
+        frameIndex: Int,
+        historyGroup: String
+    ): List<PlanarPoint>? {
+        if (frameIndex < 0 || !point.x.isFinite() || !point.y.isFinite()) return null
+        val beforePoints = resolveEditablePlanarPoints(_uiState.value, frameIndex)
+        if (index !in beforePoints.indices) return null
+        if (beforePoints[index] == point) return beforePoints
+        recordEditorHistory(historyGroup)
+        var result: List<PlanarPoint>? = null
+        _uiState.update { state ->
+            val latest = resolveEditablePlanarPoints(state, frameIndex)
+            if (index !in latest.indices) {
+                state
+            } else {
+                val updated = latest.toMutableList().also { it[index] = point }
+                result = updated
+                val hasFrameBoundary = state.planarBoundariesByFrame[frameIndex]?.isNotEmpty() == true
+                val boundaries = if (hasFrameBoundary) {
+                    state.planarBoundariesByFrame.filterKeys { it < frameIndex } + (frameIndex to updated)
+                } else state.planarBoundariesByFrame
+                state.copy(
+                    planarManualPoints = updated,
+                    planarBoundariesByFrame = boundaries,
+                    planarTrackingProgress = 0f,
+                    lastCompletedTrackingMode = null,
+                    planarTrackingError = null
+                )
+            }
+        }
+        return result
+    }
+
     fun setPlanarBoundaryAtFrame(frameIndex: Int, points: List<PlanarPoint>, historyGroup: String) {
         if (frameIndex < 0 || points.isEmpty()) return
         val current = _uiState.value.planarBoundariesByFrame[frameIndex]
@@ -1188,8 +1313,7 @@ class ViewerViewModel(
             minimumPointCount = if (pointKind == "manual") 1 else 3
         )
         val source = if (pointKind == "manual") {
-            framePoints ?: current.planarManualPoints.takeIf { it.isNotEmpty() }
-                ?: resolvedCurrentPoints.orEmpty()
+            resolveEditablePlanarPoints(current, frame)
         } else {
             resolvedCurrentPoints ?: framePoints ?: current.planarDraftPoints
         }

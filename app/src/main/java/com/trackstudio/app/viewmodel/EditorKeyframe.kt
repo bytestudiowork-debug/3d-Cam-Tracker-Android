@@ -79,7 +79,7 @@ object PlanarTrackSeedResolver {
         keyframes: List<EditorKeyframe>,
         minimumPointCount: Int = 3
     ): List<PlanarPoint>? {
-        if (frameIndex < 0 || minimumPointCount < 3) return null
+        if (frameIndex < 0 || minimumPointCount < 1) return null
         fun decode(values: List<Float>): List<PlanarPoint>? {
             if (values.size < minimumPointCount * 2 || values.size % 2 != 0 ||
                 values.any { !it.isFinite() || it < 0f }
