@@ -1185,11 +1185,14 @@ class ViewerViewModel(
             frameIndex = frame,
             frameBoundaries = current.planarBoundariesByFrame,
             keyframes = current.editorKeyframes,
-            minimumPointCount = if (pointKind == "manual") 4 else 3
+            minimumPointCount = if (pointKind == "manual") 1 else 3
         )
-        val source = resolvedCurrentPoints ?: framePoints ?: if (pointKind == "manual") {
-            current.planarManualPoints
-        } else current.planarDraftPoints
+        val source = if (pointKind == "manual") {
+            current.planarManualPoints.takeIf { it.isNotEmpty() }
+                ?: resolvedCurrentPoints ?: framePoints.orEmpty()
+        } else {
+            resolvedCurrentPoints ?: framePoints ?: current.planarDraftPoints
+        }
         if (index !in source.indices) return
         val updated = source.filterIndexed { pointIndex, _ -> pointIndex != index }
         recordEditorHistory("planar_point_delete_${java.util.UUID.randomUUID()}")
@@ -1308,7 +1311,7 @@ class ViewerViewModel(
             frameIndex = startFrame,
             frameBoundaries = initial.planarBoundariesByFrame,
             keyframes = initial.editorKeyframes,
-            minimumPointCount = if (pointBasedMode) 4 else 3
+            minimumPointCount = if (pointBasedMode) 1 else 3
         )
         val effectiveManualPoints = if (pointBasedMode) {
             resolvedKeyframeSeed ?: manualPoints
@@ -1317,8 +1320,8 @@ class ViewerViewModel(
             val authoritativeBoundary = resolvedKeyframeSeed ?: surface?.boundary
             authoritativeBoundary?.let { points -> runCatching { PlanarSurface(points) }.getOrNull() }
         }
-        if (pointBasedMode && effectiveManualPoints.distinct().size < 4) {
-            _uiState.update { it.copy(planarTrackingError = "Select at least four points across the surface. Add or keyframe four well-spread points on the current frame.") }
+        if (pointBasedMode && effectiveManualPoints.distinct().isEmpty()) {
+            _uiState.update { it.copy(planarTrackingError = "Add at least one Circle Search point on the current frame.") }
             return
         }
         if (!pointBasedMode && effectiveSurface == null) {
@@ -1441,8 +1444,10 @@ class ViewerViewModel(
                                         )
                                     }
                                 }
+                            } else if (isTracked) {
+                                result.trackedPoints
                             } else {
-                                initialTrackedPoints
+                                emptyList()
                             }
                         } else {
                             val result = engine!!.trackNext(gray, frameIndex)
