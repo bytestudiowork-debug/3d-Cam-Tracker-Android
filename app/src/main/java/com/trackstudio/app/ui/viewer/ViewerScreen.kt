@@ -235,23 +235,12 @@ fun ViewerScreen(
         state.isPlanarTracking, state.lastCompletedTrackingMode
     ) {
         run {
-            val framePoints = state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
-            val keyedPoints = com.trackstudio.app.viewmodel.PlanarTrackSeedResolver.resolve(
+            com.trackstudio.app.viewmodel.PlanarTrackDisplayResolver.resolve(
                 frameIndex = state.playback.currentFrame,
                 frameBoundaries = state.planarBoundariesByFrame,
                 keyframes = state.editorKeyframes,
-                minimumPointCount = 1
+                manualSeedPoints = state.planarManualPoints
             )
-            val hasCurrentTrack = state.isPlanarTracking || state.lastCompletedTrackingMode == "Planar Tracker"
-            if (hasCurrentTrack) {
-                // During replay, prefer the tracked/keyframed position when the
-                // current frame has no successful sample (for example, after a
-                // feature-loss frame). Falling back to the original manual seeds
-                // here makes every point jump back to its frame-1 placement.
-                framePoints ?: keyedPoints ?: state.planarManualPoints.takeIf { it.isNotEmpty() } ?: emptyList()
-            } else {
-                state.planarManualPoints.takeIf { it.isNotEmpty() } ?: framePoints ?: keyedPoints.orEmpty()
-            }
         }
     }
     LaunchedEffect(state.motionPoints, selectedMotionPointId) {
