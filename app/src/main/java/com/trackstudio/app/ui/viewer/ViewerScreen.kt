@@ -1042,6 +1042,13 @@ planeGridRotationX = planeGridRotationX,
                             } else planarSurface?.boundary?.size ?: state.planarDraftPoints.size,
                         onPlanarFinishPolygon = ::finishPlanarPolygon,
                         onPlanarClearSurface = { clearPlanarSelection(removeKeyframes = true) },
+                        selectedPlanarManualPointIndex = selectedPlanarManualPointIndex,
+                        onDeleteSelectedPlanarPoint = {
+                            if (selectedPlanarManualPointIndex >= 0) {
+                                viewModel.removePlanarPoint(selectedPlanarManualPointIndex, selectedPlanarPointKind)
+                            }
+                            selectedPlanarManualPointIndex = -1
+                        },
                         onCancelAutoTrack = { viewModel.cancelAutoTrack(); viewModel.cancelMotionAutoTrack(); viewModel.cancelPlanarAutoTrack() },
                         onToggleTrackingPause = { if (state.isTrackingPaused) viewModel.resumeAutoTrack() else viewModel.pauseAutoTrack() },
                         onOpen3DTest = { showPlaneGrid = !showPlaneGrid },
