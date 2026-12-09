@@ -115,3 +115,32 @@ object PlanarTrackSeedResolver {
         return decode(values)
     }
 }
+
+
+/**
+ * Resolves the points shown/edited at the current frame.
+ *
+ * Per-frame tracking output is authoritative regardless of the transient tracking
+ * job/completion flags. Those flags can be reset when the editor restores or changes
+ * state, but that must not cause the UI to fall back to the original frame-1 seeds.
+ * For frames without a successful sample, use the keyframed trajectory (including
+ * interpolation/hold) before falling back to the original editable seed collection.
+ */
+object PlanarTrackDisplayResolver {
+    fun resolve(
+        frameIndex: Int,
+        frameBoundaries: Map<Int, List<PlanarPoint>>,
+        keyframes: List<EditorKeyframe>,
+        manualSeedPoints: List<PlanarPoint>
+    ): List<PlanarPoint> {
+        if (frameIndex < 0) return emptyList()
+        val framePoints = frameBoundaries[frameIndex]?.takeIf { it.isNotEmpty() }
+        val keyedPoints = PlanarTrackSeedResolver.resolve(
+            frameIndex = frameIndex,
+            frameBoundaries = frameBoundaries,
+            keyframes = keyframes,
+            minimumPointCount = 1
+        )
+        return framePoints ?: keyedPoints ?: manualSeedPoints.takeIf { it.isNotEmpty() } ?: emptyList()
+    }
+}
