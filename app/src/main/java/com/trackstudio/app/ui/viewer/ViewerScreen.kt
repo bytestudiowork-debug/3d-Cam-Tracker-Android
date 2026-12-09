@@ -233,14 +233,14 @@ fun ViewerScreen(
         state.editorKeyframes, state.planarBoundariesByFrame,
         state.planarManualPoints, state.playback.currentFrame
     ) {
-        state.planarManualPoints.takeIf { it.isNotEmpty() }
+        state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.isNotEmpty() }
+            ?: state.planarManualPoints.takeIf { it.isNotEmpty() }
             ?: com.trackstudio.app.viewmodel.PlanarTrackSeedResolver.resolve(
                 frameIndex = state.playback.currentFrame,
                 frameBoundaries = state.planarBoundariesByFrame,
                 keyframes = state.editorKeyframes,
                 minimumPointCount = 1
-            )
-            ?: state.planarBoundariesByFrame[state.playback.currentFrame].orEmpty()
+            ).orEmpty()
     }
     LaunchedEffect(state.motionPoints, selectedMotionPointId) {
         if (selectedMotionPointId != null && state.motionPoints.none { it.id == selectedMotionPointId }) {
@@ -273,7 +273,7 @@ fun ViewerScreen(
             // Add to the points actually visible at this frame, not only the original
             // seed list. Otherwise a tracked/keyframed point set hides the new point.
             val frame = state.playback.currentFrame
-            val currentManualPoints = state.planarManualPoints
+            val currentManualPoints = currentPlanarManualSeedPoints
             if (point.x >= 0.0 && point.y >= 0.0 &&
                 point.x < trackingWidth && point.y < trackingHeight &&
                 currentManualPoints.none { kotlin.math.hypot(it.x - point.x, it.y - point.y) < 6.0 }) {
