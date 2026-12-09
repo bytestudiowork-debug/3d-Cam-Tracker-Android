@@ -337,21 +337,14 @@ private fun TimelineStrip(
     if (frameCount <= 0) return
 
     var trimMode by remember(frameCount) { mutableStateOf(false) }
-    var zoomLevel by remember(frameCount) { mutableStateOf(1) }
     val lastFrame = (frameCount - 1).coerceAtLeast(0)
     val safeTrimStart = trimStartFrame.coerceIn(0, lastFrame)
     val safeTrimEnd = trimEndFrame.coerceIn(safeTrimStart, lastFrame)
     val latestTrimStart by rememberUpdatedState(safeTrimStart)
     val latestTrimEnd by rememberUpdatedState(safeTrimEnd)
     val isTrimmed = safeTrimStart > 0 || safeTrimEnd < lastFrame
-    val rangeStart = if (trimMode) 0 else safeTrimStart
-    val rangeEnd = if (trimMode) lastFrame else safeTrimEnd
-    val rangeSpan = (rangeEnd - rangeStart).coerceAtLeast(1)
-    val zoomSpan = (rangeSpan / zoomLevel).coerceAtLeast(1)
-    val maxZoomStart = (rangeEnd - zoomSpan).coerceAtLeast(rangeStart)
-    val zoomStart = (currentFrame - zoomSpan / 2).coerceIn(rangeStart, maxZoomStart)
-    val visibleStart = if (zoomLevel == 1) rangeStart else zoomStart
-    val visibleEnd = if (zoomLevel == 1) rangeEnd else (visibleStart + zoomSpan).coerceAtMost(rangeEnd)
+    val visibleStart = if (trimMode) 0 else safeTrimStart
+    val visibleEnd = if (trimMode) lastFrame else safeTrimEnd
     val visibleSpan = (visibleEnd - visibleStart).coerceAtLeast(1)
     val progress = ((currentFrame - visibleStart).toFloat() / visibleSpan).coerceIn(0f, 1f)
 
@@ -371,25 +364,12 @@ private fun TimelineStrip(
             Spacer(Modifier.width(8.dp))
             Text(if (trimMode) "Done" else "Trim", color = AccentPrimary,
                 fontSize = if (compact) 9.sp else 10.sp,
-                modifier = Modifier.clickable { trimMode = !trimMode; zoomLevel = 1 }.padding(horizontal = 3.dp, vertical = 2.dp))
+                modifier = Modifier.clickable { trimMode = !trimMode }.padding(horizontal = 3.dp, vertical = 2.dp))
             if (isTrimmed) {
                 Text("Reset", color = TextSecondary, fontSize = if (compact) 9.sp else 10.sp,
                     modifier = Modifier.clickable { onResetTrim(); trimMode = false }
                         .padding(start = 4.dp, end = 2.dp, top = 2.dp, bottom = 2.dp))
             }
-            Text(
-                "−", color = if (zoomLevel > 1) AccentPrimary else TextSecondary,
-                fontSize = if (compact) 12.sp else 14.sp,
-                modifier = Modifier.clickable(enabled = zoomLevel > 1) { zoomLevel = (zoomLevel / 2).coerceAtLeast(1) }
-                    .padding(horizontal = 3.dp, vertical = 2.dp)
-            )
-            Text("${zoomLevel}×", color = TextPrimary, fontSize = if (compact) 8.sp else 9.sp)
-            Text(
-                "+", color = if (zoomLevel < 16 && rangeSpan > 1) AccentPrimary else TextSecondary,
-                fontSize = if (compact) 12.sp else 14.sp,
-                modifier = Modifier.clickable(enabled = zoomLevel < 16 && rangeSpan > 1) { zoomLevel = (zoomLevel * 2).coerceAtMost(16) }
-                    .padding(horizontal = 3.dp, vertical = 2.dp)
-            )
         }
 
         Box(
