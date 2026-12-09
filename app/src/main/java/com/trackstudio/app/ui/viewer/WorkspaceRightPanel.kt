@@ -294,6 +294,7 @@ fun WorkspaceRightPanel(
                 hasCameraSolve, trackingExportMessage, onExportCameraSolve, onAutoTrack, onCancelAutoTrack,
                 onToggleTrackingPause, selectedTrackingMode, onTrackingModeSelected,
                 if (planarSelectionTool == "Manual Points") planarPointCount >= 4 else planarPointCount >= 3,
+                planarSelectionTool,
                 pointInteractionMode, onPointInteractionModeChanged,
                 selectedMotionPointId, onDeleteSelectedMotionPoint,
                 selectedPlanarManualPointIndex, onDeleteSelectedPlanarPoint,
@@ -436,6 +437,7 @@ private fun TrackingToolsCard(
     selectedTrackingMode: String,
     onTrackingModeSelected: (String) -> Unit,
     planarSurfaceReady: Boolean,
+    planarSelectionTool: String,
     pointInteractionMode: String,
     onPointInteractionModeChanged: (String) -> Unit,
     selectedMotionPointId: String?,
@@ -607,7 +609,8 @@ private fun TrackingToolsCard(
 }
 
 @Composable
-private fun PointModeButton(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+@Composable
+private fun RowScope.PointModeButton(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(8.dp))
             .background(if (selected) AccentPrimary.copy(alpha = 0.22f) else PanelSurfaceRaised)
