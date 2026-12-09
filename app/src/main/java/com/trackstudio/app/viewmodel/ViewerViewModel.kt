@@ -1164,19 +1164,12 @@ class ViewerViewModel(
      * the first edit, planarManualPoints owns the collection until tracking restarts.
      */
     private fun resolveEditablePlanarPoints(state: ViewerUiState, frameIndex: Int): List<PlanarPoint> {
-        val framePoints = state.planarBoundariesByFrame[frameIndex]?.takeIf { it.isNotEmpty() }
-        val keyedPoints = PlanarTrackSeedResolver.resolve(
+        return PlanarTrackDisplayResolver.resolve(
             frameIndex = frameIndex,
             frameBoundaries = state.planarBoundariesByFrame,
             keyframes = state.editorKeyframes,
-            minimumPointCount = 1
+            manualSeedPoints = state.planarManualPoints
         )
-        val hasCurrentTrack = state.isPlanarTracking || state.lastCompletedTrackingMode == "Planar Tracker"
-        return if (hasCurrentTrack) {
-            framePoints ?: state.planarManualPoints.takeIf { it.isNotEmpty() } ?: keyedPoints.orEmpty()
-        } else {
-            state.planarManualPoints.takeIf { it.isNotEmpty() } ?: framePoints ?: keyedPoints.orEmpty()
-        }
     }
 
     /**
