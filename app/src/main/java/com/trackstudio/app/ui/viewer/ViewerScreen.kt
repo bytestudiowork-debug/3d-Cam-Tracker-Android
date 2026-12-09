@@ -225,28 +225,28 @@ fun ViewerScreen(
             minimumPointCount = 3
         ).orEmpty()
     }
-    // Circle Search requires four valid seeds. Prefer a complete four-point set
-    // over an older three-point boundary so a stale keyframe cannot cap point entry.
+    // Manual Circle Search points are an editable collection, not a resolved
+    // tracked boundary. Always prefer this live collection (even while it has
+    // fewer than four seeds) so every placement appends to the points on screen.
+    // Only fall back to resolved tracking data when no manual points exist.
     val currentPlanarManualSeedPoints = remember(
         state.editorKeyframes, state.planarBoundariesByFrame,
         state.planarManualPoints, state.playback.currentFrame
     ) {
-        val completeKeyframedOrTracked = com.trackstudio.app.viewmodel.PlanarTrackSeedResolver.resolve(
-            frameIndex = state.playback.currentFrame,
-            frameBoundaries = state.planarBoundariesByFrame,
-            keyframes = state.editorKeyframes,
-            minimumPointCount = 4
-        )
-        val completeManual = state.planarManualPoints.takeIf { it.distinct().size >= 4 }
-        completeKeyframedOrTracked ?: completeManual
+        state.planarManualPoints.takeIf { it.isNotEmpty() }
+            ?: com.trackstudio.app.viewmodel.PlanarTrackSeedResolver.resolve(
+                frameIndex = state.playback.currentFrame,
+                frameBoundaries = state.planarBoundariesByFrame,
+                keyframes = state.editorKeyframes,
+                minimumPointCount = 4
+            )
             ?: com.trackstudio.app.viewmodel.PlanarTrackSeedResolver.resolve(
                 frameIndex = state.playback.currentFrame,
                 frameBoundaries = state.planarBoundariesByFrame,
                 keyframes = state.editorKeyframes,
                 minimumPointCount = 3
             )
-            ?: state.planarBoundariesByFrame[state.playback.currentFrame]
-            ?: state.planarManualPoints
+            ?: state.planarBoundariesByFrame[state.playback.currentFrame].orEmpty()
     }
     LaunchedEffect(state.motionPoints, selectedMotionPointId) {
         if (selectedMotionPointId != null && state.motionPoints.none { it.id == selectedMotionPointId }) {
@@ -279,7 +279,7 @@ fun ViewerScreen(
             // Add to the points actually visible at this frame, not only the original
             // seed list. Otherwise a tracked/keyframed point set hides the new point.
             val frame = state.playback.currentFrame
-            val currentManualPoints = currentPlanarManualSeedPoints
+            val currentManualPoints = state.planarManualPoints
             if (point.x >= 0.0 && point.y >= 0.0 &&
                 point.x < trackingWidth && point.y < trackingHeight &&
                 currentManualPoints.none { kotlin.math.hypot(it.x - point.x, it.y - point.y) < 6.0 }) {
@@ -853,10 +853,9 @@ planeGridRotationX = planeGridRotationX,
                             onClearMotionPoints = viewModel::clearMotionPoints,
                             pointInteractionMode = pointInteractionMode,
                             onPointInteractionModeChanged = { mode ->
+                                // Add/Select controls only the interaction mode. The
+                                // Planar search method remains exactly as chosen in Tools.
                                 pointInteractionMode = mode
-                                if (mode == "ADD" && selectedTrackingMode == "Planar Tracker") {
-                                    selectPlanarSelectionTool("Manual Points")
-                                }
                             },
                             selectedMotionPointId = selectedMotionPointId,
                             onDeleteSelectedMotionPoint = {
@@ -1000,10 +999,9 @@ planeGridRotationX = planeGridRotationX,
                         onClearMotionPoints = viewModel::clearMotionPoints,
                             pointInteractionMode = pointInteractionMode,
                             onPointInteractionModeChanged = { mode ->
+                                // Add/Select controls only the interaction mode. The
+                                // Planar search method remains exactly as chosen in Tools.
                                 pointInteractionMode = mode
-                                if (mode == "ADD" && selectedTrackingMode == "Planar Tracker") {
-                                    selectPlanarSelectionTool("Manual Points")
-                                }
                             },
                             selectedMotionPointId = selectedMotionPointId,
                             onDeleteSelectedMotionPoint = {
