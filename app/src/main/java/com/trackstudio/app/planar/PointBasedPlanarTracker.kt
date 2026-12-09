@@ -40,11 +40,10 @@ class PointBasedPlanarTracker(
         requireGrayFrame(frame)
         require(frameIndex >= 0)
         val points = selectedPoints.distinct()
-        require(points.size >= MINIMUM_POINTS) { "Select at least four points across the planar surface." }
+        require(points.isNotEmpty()) { "Add at least one point before starting planar tracking." }
         require(points.all { it.x >= 0.0 && it.y >= 0.0 && it.x < frame.cols() && it.y < frame.rows() }) {
             "Every selected tracking point must lie inside the current frame."
         }
-        require(hasSpread(points)) { "Spread the selected points across the surface; they must not be collinear or clustered." }
         referencePoints = points
         width = frame.cols()
         height = frame.rows()
@@ -70,7 +69,22 @@ class PointBasedPlanarTracker(
                 Point(observation.x.toDouble(), observation.y.toDouble()),
                 PlanarPoint(observation.x.toDouble(), observation.y.toDouble()))
         }
-        if (candidates.size < MINIMUM_POINTS) return lostResult(frameIndex)
+        if (candidates.isEmpty()) return lostResult(frameIndex)
+
+        // One to three selected features can still be tracked independently. A
+        // planar homography is only estimated once four or more well-spread
+        // correspondences are available; never invent extra user points.
+        if (candidates.size < MINIMUM_POINTS) {
+            return PointBasedPlanarResult(
+                frameIndex = frameIndex,
+                trackedPoints = candidates.map { it.third },
+                inlierCount = candidates.size,
+                selectedPointCount = referencePoints.size,
+                confidence = (candidates.size.toFloat() / referencePoints.size).coerceIn(0f, 1f),
+                homography = null,
+                tracked = true
+            )
+        }
         val source = MatOfPoint2f(*candidates.map { it.first }.toTypedArray())
         val target = MatOfPoint2f(*candidates.map { it.second }.toTypedArray())
         val inlierMask = MatOfByte()
@@ -78,13 +92,31 @@ class PointBasedPlanarTracker(
         try {
             homography = Calib3d.findHomography(source, target, Calib3d.RANSAC,
                 ransacThresholdPx, inlierMask, RANSAC_MAX_ITERATIONS, RANSAC_CONFIDENCE)
-            if (homography == null || homography.empty()) return lostResult(frameIndex)
+            if (homography == null || homography.empty()) {
+                return PointBasedPlanarResult(
+                    frameIndex, candidates.map { it.third }, candidates.size,
+                    referencePoints.size, (candidates.size.toFloat() / referencePoints.size).coerceIn(0f, 1f),
+                    null, true
+                )
+            }
             val mask = inlierMask.toArray()
             val inlierIndices = mask.indices.filter { (mask[it].toInt() and 0xff) != 0 }
-            if (inlierIndices.size < MINIMUM_POINTS) return lostResult(frameIndex)
+            if (inlierIndices.size < MINIMUM_POINTS) {
+                return PointBasedPlanarResult(
+                    frameIndex, candidates.map { it.third }, candidates.size,
+                    referencePoints.size, (candidates.size.toFloat() / referencePoints.size).coerceIn(0f, 1f),
+                    null, true
+                )
+            }
             val referenceInliers = inlierIndices.map { referencePoints[it] }
             val trackedInliers = inlierIndices.map { candidates[it].third }
-            if (!hasSpread(referenceInliers) || !hasSpread(trackedInliers)) return lostResult(frameIndex)
+            if (!hasSpread(referenceInliers) || !hasSpread(trackedInliers)) {
+                return PointBasedPlanarResult(
+                    frameIndex, candidates.map { it.third }, candidates.size,
+                    referencePoints.size, (candidates.size.toFloat() / referencePoints.size).coerceIn(0f, 1f),
+                    null, true
+                )
+            }
             val matrix = DoubleArray(9)
             if (homography.get(0, 0, matrix) < matrix.size || matrix.any { !it.isFinite() }) return lostResult(frameIndex)
             return PointBasedPlanarResult(frameIndex, trackedInliers, inlierIndices.size, referencePoints.size,
