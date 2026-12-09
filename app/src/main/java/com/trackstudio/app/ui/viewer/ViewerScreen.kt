@@ -240,12 +240,6 @@ fun ViewerScreen(
                 keyframes = state.editorKeyframes,
                 minimumPointCount = 1
             )
-            ?: com.trackstudio.app.viewmodel.PlanarTrackSeedResolver.resolve(
-                frameIndex = state.playback.currentFrame,
-                frameBoundaries = state.planarBoundariesByFrame,
-                keyframes = state.editorKeyframes,
-                minimumPointCount = 1
-            )
             ?: state.planarBoundariesByFrame[state.playback.currentFrame].orEmpty()
     }
     LaunchedEffect(state.motionPoints, selectedMotionPointId) {
