@@ -75,6 +75,10 @@ class PointBasedPlanarTracker(
         // planar homography is only estimated once four or more well-spread
         // correspondences are available; never invent extra user points.
         if (candidates.size < MINIMUM_POINTS) {
+            // Without a homography, retain a stable point ordering only when every
+            // selected feature survived this frame. Partial lists would shift point
+            // indices and make later manual selection/deletion target the wrong seed.
+            if (candidates.size != referencePoints.size) return lostResult(frameIndex)
             return PointBasedPlanarResult(
                 frameIndex = frameIndex,
                 trackedPoints = candidates.map { it.third },
@@ -92,31 +96,13 @@ class PointBasedPlanarTracker(
         try {
             homography = Calib3d.findHomography(source, target, Calib3d.RANSAC,
                 ransacThresholdPx, inlierMask, RANSAC_MAX_ITERATIONS, RANSAC_CONFIDENCE)
-            if (homography == null || homography.empty()) {
-                return PointBasedPlanarResult(
-                    frameIndex, candidates.map { it.third }, candidates.size,
-                    referencePoints.size, (candidates.size.toFloat() / referencePoints.size).coerceIn(0f, 1f),
-                    null, true
-                )
-            }
+            if (homography == null || homography.empty()) return lostResult(frameIndex)
             val mask = inlierMask.toArray()
             val inlierIndices = mask.indices.filter { (mask[it].toInt() and 0xff) != 0 }
-            if (inlierIndices.size < MINIMUM_POINTS) {
-                return PointBasedPlanarResult(
-                    frameIndex, candidates.map { it.third }, candidates.size,
-                    referencePoints.size, (candidates.size.toFloat() / referencePoints.size).coerceIn(0f, 1f),
-                    null, true
-                )
-            }
+            if (inlierIndices.size < MINIMUM_POINTS) return lostResult(frameIndex)
             val referenceInliers = inlierIndices.map { referencePoints[it] }
             val trackedInliers = inlierIndices.map { candidates[it].third }
-            if (!hasSpread(referenceInliers) || !hasSpread(trackedInliers)) {
-                return PointBasedPlanarResult(
-                    frameIndex, candidates.map { it.third }, candidates.size,
-                    referencePoints.size, (candidates.size.toFloat() / referencePoints.size).coerceIn(0f, 1f),
-                    null, true
-                )
-            }
+            if (!hasSpread(referenceInliers) || !hasSpread(trackedInliers)) return lostResult(frameIndex)
             val matrix = DoubleArray(9)
             if (homography.get(0, 0, matrix) < matrix.size || matrix.any { !it.isFinite() }) return lostResult(frameIndex)
             return PointBasedPlanarResult(frameIndex, trackedInliers, inlierIndices.size, referencePoints.size,
