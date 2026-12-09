@@ -838,7 +838,12 @@ planeGridRotationX = planeGridRotationX,
                                 }
                             },
                             selectedTrackingMode = selectedTrackingMode,
-                            onTrackingModeSelected = { selectedTrackingMode = it },
+                            onTrackingModeSelected = {
+                                selectedTrackingMode = it
+                                pointInteractionMode = "SELECT"
+                                selectedMotionPointId = null
+                                selectedPlanarManualPointIndex = -1
+                            },
                             motionPointCount = state.motionPoints.size,
                             currentFrame = state.playback.currentFrame,
                             motionTrackEndFrame = motionTrackEndFrame,
@@ -980,7 +985,12 @@ planeGridRotationX = planeGridRotationX,
                             "Planar Tracker" -> startPlanarTrackingFromCurrentFrame()
                         } },
                         selectedTrackingMode = selectedTrackingMode,
-                        onTrackingModeSelected = { selectedTrackingMode = it },
+                        onTrackingModeSelected = {
+                                selectedTrackingMode = it
+                                pointInteractionMode = "SELECT"
+                                selectedMotionPointId = null
+                                selectedPlanarManualPointIndex = -1
+                            },
                         motionPointCount = state.motionPoints.size,
                         currentFrame = state.playback.currentFrame,
                         motionTrackEndFrame = motionTrackEndFrame,
