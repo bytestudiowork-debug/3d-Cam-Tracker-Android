@@ -1314,7 +1314,10 @@ class ViewerViewModel(
             minimumPointCount = if (pointBasedMode) 1 else 3
         )
         val effectiveManualPoints = if (pointBasedMode) {
-            resolvedKeyframeSeed ?: manualPoints
+            // The live editable list is authoritative. A stale boundary/keyframe
+            // from an earlier run must never replace the points currently visible
+            // in Circle Search.
+            manualPoints.takeIf { it.isNotEmpty() } ?: resolvedKeyframeSeed.orEmpty()
         } else emptyList()
         val effectiveSurface = if (pointBasedMode) null else {
             val authoritativeBoundary = resolvedKeyframeSeed ?: surface?.boundary
