@@ -57,7 +57,7 @@ class PointBasedPlanarTracker(
     @Synchronized
     fun trackNext(frame: Mat, frameIndex: Int): PointBasedPlanarResult {
         requireGrayFrame(frame)
-        check(initialized) { "Select at least four tracking points before starting planar tracking." }
+        check(initialized) { "Add at least one Circle Search point before starting planar tracking." }
         require(frameIndex > lastFrameIndex) { "Frame indices must increase during planar tracking." }
         require(frame.cols() == width && frame.rows() == height) { "Planar tracking frames must keep the same dimensions." }
         lastFrameIndex = frameIndex
