@@ -542,7 +542,7 @@ private fun TrackingToolsCard(
                 }
             }
             if (error != null) Text(error, color = AccentError, fontSize = 11.sp)
-            if (summary != null) {
+            if (summary != null && selectedTrackingMode == "3D Cam Track") {
                 Text("${summary.registeredCameras}/${summary.totalFrames} cameras registered · ${summary.landmarkCount} 3D points", color = TextPrimary, fontSize = 11.sp)
                 Text("Inlier ratio ${(summary.inlierRatio * 100).roundToInt()}% · estimated intrinsics", color = TextSecondary, fontSize = 10.sp)
                 Text(
