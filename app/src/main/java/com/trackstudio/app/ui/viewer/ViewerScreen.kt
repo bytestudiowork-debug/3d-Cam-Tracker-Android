@@ -238,13 +238,13 @@ fun ViewerScreen(
                 frameIndex = state.playback.currentFrame,
                 frameBoundaries = state.planarBoundariesByFrame,
                 keyframes = state.editorKeyframes,
-                minimumPointCount = 4
+                minimumPointCount = 1
             )
             ?: com.trackstudio.app.viewmodel.PlanarTrackSeedResolver.resolve(
                 frameIndex = state.playback.currentFrame,
                 frameBoundaries = state.planarBoundariesByFrame,
                 keyframes = state.editorKeyframes,
-                minimumPointCount = 3
+                minimumPointCount = 1
             )
             ?: state.planarBoundariesByFrame[state.playback.currentFrame].orEmpty()
     }
@@ -291,7 +291,7 @@ fun ViewerScreen(
                 viewModel.setPlanarManualPoints(updated, historyGroup)
                 if (hasExistingTrackedOrKeyedSurface) {
                     viewModel.setPlanarBoundaryAtFrame(frame, updated, historyGroup)
-                    if (updated.size >= 4) {
+                    if (updated.isNotEmpty()) {
                         viewModel.addEditorKeyframe(
                             "planar-surface", "PLANAR_SURFACE",
                             updated.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) },
