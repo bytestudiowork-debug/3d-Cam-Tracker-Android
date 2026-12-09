@@ -846,6 +846,26 @@ planeGridRotationX = planeGridRotationX,
                             useColmapRecovery = colmapRecoveryEnabled,
                             onColmapRecoveryChanged = { colmapRecoveryEnabled = it },
                             onClearMotionPoints = viewModel::clearMotionPoints,
+                            pointInteractionMode = pointInteractionMode,
+                            onPointInteractionModeChanged = { mode ->
+                                pointInteractionMode = mode
+                                if (mode == "ADD" && selectedTrackingMode == "Planar Tracker") {
+                                    selectPlanarSelectionTool("Manual Points")
+                                }
+                            },
+                            selectedMotionPointId = selectedMotionPointId,
+                            onDeleteSelectedMotionPoint = {
+                                selectedMotionPointId?.let(viewModel::removeMotionPoint)
+                                selectedMotionPointId = null
+                            },
+                            motionSearchRadiusPx = state.motionPoints.firstOrNull { it.id == selectedMotionPointId }?.searchRadiusPx ?: motionSearchRadiusPx,
+                            onMotionSearchRadiusChanged = { radius ->
+                                motionSearchRadiusPx = radius
+                                selectedMotionPointId?.let { viewModel.setMotionPointSearchRadius(it, radius) }
+                            },
+                            selectedPlanarPointKind = selectedPlanarPointKind,
+                            planarManualSearchRadiusPx = planarManualSearchRadiusPx,
+                            onPlanarManualSearchRadiusChanged = { planarManualSearchRadiusPx = it.coerceIn(12f, 240f) },
                             cleanupAvailable = cleanupAvailable,
                             cleanupBrushMode = cleanupBrushMode,
                             cleanupBrushColorArgb = cleanupBrushColorArgb,
@@ -968,6 +988,26 @@ planeGridRotationX = planeGridRotationX,
                         useColmapRecovery = colmapRecoveryEnabled,
                         onColmapRecoveryChanged = { colmapRecoveryEnabled = it },
                         onClearMotionPoints = viewModel::clearMotionPoints,
+                            pointInteractionMode = pointInteractionMode,
+                            onPointInteractionModeChanged = { mode ->
+                                pointInteractionMode = mode
+                                if (mode == "ADD" && selectedTrackingMode == "Planar Tracker") {
+                                    selectPlanarSelectionTool("Manual Points")
+                                }
+                            },
+                            selectedMotionPointId = selectedMotionPointId,
+                            onDeleteSelectedMotionPoint = {
+                                selectedMotionPointId?.let(viewModel::removeMotionPoint)
+                                selectedMotionPointId = null
+                            },
+                            motionSearchRadiusPx = state.motionPoints.firstOrNull { it.id == selectedMotionPointId }?.searchRadiusPx ?: motionSearchRadiusPx,
+                            onMotionSearchRadiusChanged = { radius ->
+                                motionSearchRadiusPx = radius
+                                selectedMotionPointId?.let { viewModel.setMotionPointSearchRadius(it, radius) }
+                            },
+                            selectedPlanarPointKind = selectedPlanarPointKind,
+                            planarManualSearchRadiusPx = planarManualSearchRadiusPx,
+                            onPlanarManualSearchRadiusChanged = { planarManualSearchRadiusPx = it.coerceIn(12f, 240f) },
                         manualTrackingActive = manualTrackingActive,
                         keyframeCount = state.editorKeyframes.size,
                         onManualTrackingSelected = {
