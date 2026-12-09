@@ -1311,7 +1311,7 @@ class ViewerViewModel(
             frameIndex = startFrame,
             frameBoundaries = initial.planarBoundariesByFrame,
             keyframes = initial.editorKeyframes,
-            minimumPointCount = if (pointBasedMode) 1 else 3
+            minimumPointCount = if (pointBasedMode) 4 else 3
         )
         val effectiveManualPoints = if (pointBasedMode) {
             // The live editable list is authoritative. A stale boundary/keyframe
@@ -1323,8 +1323,8 @@ class ViewerViewModel(
             val authoritativeBoundary = resolvedKeyframeSeed ?: surface?.boundary
             authoritativeBoundary?.let { points -> runCatching { PlanarSurface(points) }.getOrNull() }
         }
-        if (pointBasedMode && effectiveManualPoints.distinct().isEmpty()) {
-            _uiState.update { it.copy(planarTrackingError = "Add at least one Circle Search point on the current frame.") }
+        if (pointBasedMode && effectiveManualPoints.distinct().size < 4) {
+            _uiState.update { it.copy(planarTrackingError = "Add at least four valid Circle Search points on the current frame.") }
             return
         }
         if (!pointBasedMode && effectiveSurface == null) {

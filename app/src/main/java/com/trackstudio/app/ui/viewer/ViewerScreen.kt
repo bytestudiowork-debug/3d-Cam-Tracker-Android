@@ -416,7 +416,11 @@ fun ViewerScreen(
             PlanarTrackingMode.OPENCV
         }
         if (planarSelectionTool == "Manual Points") {
-            val seeds = currentPlanarManualSeedPoints
+            val seeds = currentPlanarManualSeedPoints.distinct()
+            if (seeds.size < 4) {
+                viewModel.setPlanarTrackingError("Add at least four valid Circle Search points before starting planar tracking.")
+                return
+            }
             viewModel.startPlanarAutoTrack(null, mode, seeds, planarManualSearchRadiusPx)
         } else {
             val boundary = keyedBoundary?.takeIf { it.size >= 3 }

@@ -40,10 +40,11 @@ class PointBasedPlanarTracker(
         requireGrayFrame(frame)
         require(frameIndex >= 0)
         val points = selectedPoints.distinct()
-        require(points.isNotEmpty()) { "Add at least one point before starting planar tracking." }
+        require(points.size >= MINIMUM_POINTS) { "Add at least four Circle Search points before starting planar tracking." }
         require(points.all { it.x >= 0.0 && it.y >= 0.0 && it.x < frame.cols() && it.y < frame.rows() }) {
             "Every selected tracking point must lie inside the current frame."
         }
+        require(hasSpread(points)) { "Place four or more points across a 2D area; points on one line cannot define a planar surface." }
         referencePoints = points
         width = frame.cols()
         height = frame.rows()
@@ -57,7 +58,7 @@ class PointBasedPlanarTracker(
     @Synchronized
     fun trackNext(frame: Mat, frameIndex: Int): PointBasedPlanarResult {
         requireGrayFrame(frame)
-        check(initialized) { "Add at least one Circle Search point before starting planar tracking." }
+        check(initialized) { "Add at least four Circle Search points before starting planar tracking." }
         require(frameIndex > lastFrameIndex) { "Frame indices must increase during planar tracking." }
         require(frame.cols() == width && frame.rows() == height) { "Planar tracking frames must keep the same dimensions." }
         lastFrameIndex = frameIndex
@@ -71,24 +72,9 @@ class PointBasedPlanarTracker(
         }
         if (candidates.isEmpty()) return lostResult(frameIndex)
 
-        // One to three selected features can still be tracked independently. A
-        // planar homography is only estimated once four or more well-spread
-        // correspondences are available; never invent extra user points.
-        if (candidates.size < MINIMUM_POINTS) {
-            // Without a homography, retain a stable point ordering only when every
-            // selected feature survived this frame. Partial lists would shift point
-            // indices and make later manual selection/deletion target the wrong seed.
-            if (candidates.size != referencePoints.size) return lostResult(frameIndex)
-            return PointBasedPlanarResult(
-                frameIndex = frameIndex,
-                trackedPoints = candidates.map { it.third },
-                inlierCount = candidates.size,
-                selectedPointCount = referencePoints.size,
-                confidence = (candidates.size.toFloat() / referencePoints.size).coerceIn(0f, 1f),
-                homography = null,
-                tracked = true
-            )
-        }
+        // A planar surface requires a valid homography. Never report a few
+        // independently tracked points as a successful planar matchmove.
+        if (candidates.size < MINIMUM_POINTS) return lostResult(frameIndex)
         val source = MatOfPoint2f(*candidates.map { it.first }.toTypedArray())
         val target = MatOfPoint2f(*candidates.map { it.second }.toTypedArray())
         val inlierMask = MatOfByte()

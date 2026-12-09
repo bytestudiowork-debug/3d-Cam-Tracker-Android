@@ -221,7 +221,7 @@ fun ViewerCanvas(
     val currentOnCleanupStroke by rememberUpdatedState(onCleanupStroke)
     val currentAllowPointEditing by rememberUpdatedState(allowPointEditing)
     // Single-finger gestures must remain available to point placement and dragging.
-    val pointEditingEnabled = allowPointEditing || onPlanarPointMoved != null
+    val pointEditingEnabled = allowPointEditing || pointPlacementEnabled || onPlanarPointMoved != null
     val motionHitRadiusPx = with(LocalDensity.current) { 28.dp.toPx() }
     val planarHitRadiusPx = with(LocalDensity.current) { 28.dp.toPx() }
     val trackStudioLogoBitmap = remember { createTrackStudioLogoBitmap() }
@@ -399,8 +399,8 @@ fun ViewerCanvas(
                     }
                 }
             }
-            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight, currentPlanarManualPoints.size) {
-                if ((currentOnPlanarPointMoved != null || currentOnPlanarPointSelected != null) && currentPlanarManualPoints.isNotEmpty()) awaitEachGesture {
+            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight, currentPlanarManualPoints.size, pointPlacementEnabled) {
+                if (!pointPlacementEnabled && (currentOnPlanarPointMoved != null || currentOnPlanarPointSelected != null) && currentPlanarManualPoints.isNotEmpty()) awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val image = currentBitmap ?: return@awaitEachGesture
                     val movePoint = currentOnPlanarPointMoved
@@ -447,10 +447,10 @@ fun ViewerCanvas(
                     }
                 }
             }
-            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight, currentPlanarBoundary.size) {
+            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight, currentPlanarBoundary.size, pointPlacementEnabled) {
                 // Manual-point mode renders the same coordinates in both collections.
                 // Handle those points once, not with two competing pointer-input detectors.
-                if ((currentOnPlanarPointMoved != null || currentOnPlanarPointSelected != null) &&
+                if (!pointPlacementEnabled && (currentOnPlanarPointMoved != null || currentOnPlanarPointSelected != null) &&
                     currentPlanarBoundary.isNotEmpty() &&
                     currentPlanarBoundary != currentPlanarManualPoints
                 ) awaitEachGesture {
@@ -546,30 +546,32 @@ fun ViewerCanvas(
                         if (currentOnPlanarCoordinateTap != null && image != null) {
                             val imagePosition = screenToImageCoordinates(position, image, containerSize, latestTransform)
                                 ?: return@detectTapGestures
-                            val scaleX = if (trackingCoordinateWidth > 0) image.width.toFloat() / trackingCoordinateWidth else 1f
-                            val scaleY = if (trackingCoordinateHeight > 0) image.height.toFloat() / trackingCoordinateHeight else 1f
-                            val fitScale = min(containerSize.width.toFloat() / image.width, containerSize.height.toFloat() / image.height) *
-                                latestTransform.zoom
-                            val candidates = buildList {
-                                currentPlanarManualPoints.forEachIndexed { index, point -> add(Triple("manual", index, point)) }
-                                if (currentPlanarBoundary != currentPlanarManualPoints) {
-                                    currentPlanarBoundary.forEachIndexed { index, point -> add(Triple("boundary", index, point)) }
-                                }
-                            }
-                            val nearest = candidates.minByOrNull { (_, _, point) ->
-                                val dx = (point.x.toFloat() * scaleX - imagePosition.x) * fitScale
-                                val dy = (point.y.toFloat() * scaleY - imagePosition.y) * fitScale
-                                dx * dx + dy * dy
-                            }
-                            val hit = nearest?.let { (kind, index, point) ->
-                                val dx = (point.x.toFloat() * scaleX - imagePosition.x) * fitScale
-                                val dy = (point.y.toFloat() * scaleY - imagePosition.y) * fitScale
-                                if (dx * dx + dy * dy <= planarHitRadiusPx * planarHitRadiusPx) kind to index else null
-                            }
-                            if (hit != null) {
-                                currentOnPlanarPointSelected?.invoke(hit.first, hit.second)
-                            } else if (currentPointPlacementEnabled) {
+                            if (currentPointPlacementEnabled) {
+                                // Add mode is deliberately not a hit-test mode: every tap
+                                // places one point, even when it lands near an existing one.
                                 currentOnPlanarCoordinateTap?.invoke(imagePosition.x, imagePosition.y)
+                            } else {
+                                val scaleX = if (trackingCoordinateWidth > 0) image.width.toFloat() / trackingCoordinateWidth else 1f
+                                val scaleY = if (trackingCoordinateHeight > 0) image.height.toFloat() / trackingCoordinateHeight else 1f
+                                val fitScale = min(containerSize.width.toFloat() / image.width, containerSize.height.toFloat() / image.height) *
+                                    latestTransform.zoom
+                                val candidates = buildList {
+                                    currentPlanarManualPoints.forEachIndexed { index, point -> add(Triple("manual", index, point)) }
+                                    if (currentPlanarBoundary != currentPlanarManualPoints) {
+                                        currentPlanarBoundary.forEachIndexed { index, point -> add(Triple("boundary", index, point)) }
+                                    }
+                                }
+                                val nearest = candidates.minByOrNull { (_, _, point) ->
+                                    val dx = (point.x.toFloat() * scaleX - imagePosition.x) * fitScale
+                                    val dy = (point.y.toFloat() * scaleY - imagePosition.y) * fitScale
+                                    dx * dx + dy * dy
+                                }
+                                val hit = nearest?.let { (kind, index, point) ->
+                                    val dx = (point.x.toFloat() * scaleX - imagePosition.x) * fitScale
+                                    val dy = (point.y.toFloat() * scaleY - imagePosition.y) * fitScale
+                                    if (dx * dx + dy * dy <= planarHitRadiusPx * planarHitRadiusPx) kind to index else null
+                                }
+                                if (hit != null) currentOnPlanarPointSelected?.invoke(hit.first, hit.second)
                             }
                         } else if (currentAllowPointEditing && image != null) {
                             val pointId = findMotionPointAt(
