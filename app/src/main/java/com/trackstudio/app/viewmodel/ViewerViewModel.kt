@@ -1188,8 +1188,8 @@ class ViewerViewModel(
             minimumPointCount = if (pointKind == "manual") 1 else 3
         )
         val source = if (pointKind == "manual") {
-            current.planarManualPoints.takeIf { it.isNotEmpty() }
-                ?: resolvedCurrentPoints ?: framePoints.orEmpty()
+            framePoints ?: current.planarManualPoints.takeIf { it.isNotEmpty() }
+                ?: resolvedCurrentPoints.orEmpty()
         } else {
             resolvedCurrentPoints ?: framePoints ?: current.planarDraftPoints
         }
