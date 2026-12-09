@@ -244,7 +244,11 @@ fun ViewerScreen(
             )
             val hasCurrentTrack = state.isPlanarTracking || state.lastCompletedTrackingMode == "Planar Tracker"
             if (hasCurrentTrack) {
-                framePoints ?: state.planarManualPoints.takeIf { it.isNotEmpty() } ?: keyedPoints.orEmpty()
+                // During replay, prefer the tracked/keyframed position when the
+                // current frame has no successful sample (for example, after a
+                // feature-loss frame). Falling back to the original manual seeds
+                // here makes every point jump back to its frame-1 placement.
+                framePoints ?: keyedPoints ?: state.planarManualPoints.takeIf { it.isNotEmpty() } ?: emptyList()
             } else {
                 state.planarManualPoints.takeIf { it.isNotEmpty() } ?: framePoints ?: keyedPoints.orEmpty()
             }
