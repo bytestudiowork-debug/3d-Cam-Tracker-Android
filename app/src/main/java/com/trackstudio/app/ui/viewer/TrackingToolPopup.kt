@@ -201,7 +201,7 @@ internal fun TrackingToolPopup(
                     }
                     Text(
                         if (pointInteractionMode == "ADD")
-                            "Tap empty footage to add a point. Existing points can still be selected and moved."
+                            "Add mode: tap empty footage to add points. Switch to Select to move or delete existing points."
                         else
                             "Tap an existing point to select or move it. Empty-space taps will not add points.",
                         color = TextSecondary, fontSize = 10.sp
@@ -230,13 +230,13 @@ internal fun TrackingToolPopup(
                     Text(
                         when (planarSelectionTool) {
                             "Rectangle" -> "Tap two opposite corners on the footage."
-                            "Manual Points" -> "Tap at least 4 well-spread points across the surface. No polygon is needed; the tracking region is generated automatically."
+                            "Manual Points" -> "Add one or more points on the features you want to track. Track them individually, then add more points to build a stronger planar solve."
                             else -> "Tap three or more corners, then finish the polygon."
                         },
                         color = TextSecondary, fontSize = 11.sp
                     )
                     if (planarSelectionTool == "Manual Points") {
-                        Text("Selected surface points · $planarPointCount / 4 minimum", color = Color(0xFF42E6A4), fontSize = 12.sp)
+                        Text("Selected Circle Search points · $planarPointCount", color = Color(0xFF42E6A4), fontSize = 12.sp)
                         Text("CIRCLE SEARCH", color = AccentPrimary, fontSize = 11.sp)
                         Text("Search radius · ${planarManualSearchRadiusPx.toInt()} px", color = TextPrimary, fontSize = 12.sp)
                         Slider(
