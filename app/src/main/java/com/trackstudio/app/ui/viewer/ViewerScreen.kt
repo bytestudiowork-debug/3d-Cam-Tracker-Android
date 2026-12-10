@@ -1022,8 +1022,15 @@ planeGridRotationX = planeGridRotationX,
                             "Motion Tracking" -> {
                             val point = state.motionPoints.firstOrNull { it.id == selectedMotionPointId } ?: state.motionPoints.lastOrNull()
                             val observation = point?.let { selected -> state.motionObservationsByFrame[frame].orEmpty().firstOrNull { it.pointId == selected.id } }
-                            if (point != null && observation?.status != com.trackstudio.app.motion.model.MotionTrackStatus.LOST) {
-                                viewModel.addEditorKeyframe(point.id, "MOTION_POINT", listOf(observation?.x ?: point.x, observation?.y ?: point.y), "MANUAL")
+                            if (point != null) {
+                                val usableObservation = observation?.takeIf {
+                                    it.status != com.trackstudio.app.motion.model.MotionTrackStatus.LOST
+                                }
+                                viewModel.addEditorKeyframe(
+                                    point.id, "MOTION_POINT",
+                                    listOf(usableObservation?.x ?: point.x, usableObservation?.y ?: point.y),
+                                    "MANUAL"
+                                )
                                 scheduleMotionKeyframeInterval(point.id, frame)
                             }
                             }
