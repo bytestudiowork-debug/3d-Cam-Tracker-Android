@@ -418,6 +418,21 @@ fun ViewerScreen(
         }
         planarSurface = runCatching { PlanarSurface(updated) }.getOrNull()
     }
+    fun schedulePlanarKeyframeInterval(frame: Int) {
+        if (state.isPlanarTracking) return
+        val previousManualKey = state.editorKeyframes
+            .filter {
+                it.targetType == "PLANAR_SURFACE" &&
+                    it.targetId == "planar-surface" &&
+                    it.frameIndex < frame &&
+                    (it.source.equals("MANUAL", ignoreCase = true) || it.locked)
+            }
+            .maxByOrNull { it.frameIndex }
+        if (previousManualKey != null && frame > previousManualKey.frameIndex) {
+            pendingPlanarKeyframeInterval = previousManualKey.frameIndex to frame
+        }
+    }
+
     fun finishPlanarPointMove() {
         val points = planarDragEditedPoints.ifEmpty { if (planarSelectionTool == "Manual Points") {
             currentPlanarManualSeedPoints
@@ -431,6 +446,7 @@ fun ViewerScreen(
                 points.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) },
                 "MANUAL"
             )
+            schedulePlanarKeyframeInterval(state.playback.currentFrame)
         }
         planarDragHistoryGroup = ""
         planarDragEditedPoints = emptyList()
@@ -959,7 +975,10 @@ planeGridRotationX = planeGridRotationX,
                                 else currentPlanarKeyframeBoundary.takeIf { it.isNotEmpty() }
                                     ?: state.planarBoundariesByFrame[frame]?.takeIf { it.isNotEmpty() }
                                     ?: state.planarDraftPoints
-                            if (points.isNotEmpty()) viewModel.addEditorKeyframe("planar-surface", "PLANAR_SURFACE", points.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) }, "MANUAL")
+                            if (points.isNotEmpty()) {
+                                viewModel.addEditorKeyframe("planar-surface", "PLANAR_SURFACE", points.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) }, "MANUAL")
+                                schedulePlanarKeyframeInterval(frame)
+                            }
                             }
                             }
                             },
