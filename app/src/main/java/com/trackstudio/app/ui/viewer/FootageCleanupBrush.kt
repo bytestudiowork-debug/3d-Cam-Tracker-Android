@@ -145,6 +145,11 @@ internal object FootageCleanupBrush {
         return applyStroke(bitmap, bitmap, points, radius, color, null)
     }
 
+    /** Applies a paint stroke to a frame buffer already owned by the caller. */
+    fun paintColorInPlace(bitmap: Bitmap, points: List<PointF>, radius: Float, color: Int) {
+        applyStroke(bitmap, bitmap, points, radius, color, null, copyOutput = false)
+    }
+
     fun cloneTexture(
         bitmap: Bitmap,
         sourceSnapshot: Bitmap,
@@ -162,7 +167,8 @@ internal object FootageCleanupBrush {
         points: List<PointF>,
         radiusPx: Float,
         color: Int?,
-        cloneSource: PointF?
+        cloneSource: PointF?,
+        copyOutput: Boolean = true
     ): Bitmap {
         if (points.isEmpty() || bitmap.width <= 0 || bitmap.height <= 0) return bitmap
         val width = bitmap.width
@@ -253,7 +259,7 @@ internal object FootageCleanupBrush {
             val b = (((target and 255) * alpha + (old and 255) * inverse) / 255)
             pixels[index] = (a shl 24) or (r shl 16) or (g shl 8) or b
         }
-        val output = bitmap.copy(Bitmap.Config.ARGB_8888, true) ?: return bitmap
+        val output = if (copyOutput) bitmap.copy(Bitmap.Config.ARGB_8888, true) ?: return bitmap else bitmap
         output.setPixels(pixels, 0, regionWidth, left, top, regionWidth, regionHeight)
         return output
     }
