@@ -495,15 +495,8 @@ fun ViewerScreen(
                                 val keyedPosition = if (observation == null) {
                                     val samples = editorKeyframes.filter { it.targetType == "MOTION_POINT" && it.targetId == id }
                                         .sortedBy { it.frameIndex }
-                                    val before = samples.lastOrNull { it.frameIndex <= targetFrame }
-                                    val after = samples.firstOrNull { it.frameIndex >= targetFrame }
-                                    when {
-                                        before != null && after != null && before.frameIndex != after.frameIndex ->
-                                            com.trackstudio.app.viewmodel.EditorKeyframeInterpolator.interpolate(before, after, targetFrame)
-                                        before != null -> before.values
-                                        after != null -> after.values
-                                        else -> null
-                                    }
+                                    com.trackstudio.app.viewmodel.EditorKeyframeInterpolator
+                                        .interpolate(samples, targetFrame)
                                 } else null
                                 val x = observation?.x?.toDouble() ?: keyedPosition?.getOrNull(0)?.toDouble()
                                 val y = observation?.y?.toDouble() ?: keyedPosition?.getOrNull(1)?.toDouble()
@@ -527,7 +520,7 @@ fun ViewerScreen(
                             }
                         }
                         val minimumMatches = if (record.trackingMode == "Motion Tracking") 2 else 3
-                        if (currentPairs.size < minimumMatches) continue
+                        if (currentPairs.size < minimumMatches) return@forEach
                         FootageCleanupBrush.transformPoints(
                             currentPairs.map { it.first }, currentPairs.map { it.second },
                             record.points, sourceBitmap.width, sourceBitmap.height
