@@ -1645,7 +1645,7 @@ class ViewerViewModel(
                             (it.source.equals("MANUAL", ignoreCase = true) || it.locked)
                     }
                     val manualEndPoints = manualEndKey?.values
-                        ?.takeIf { it.size >= 6 && it.size % 2 == 0 && it.all(Float::isFinite) }
+                        ?.takeIf { it.size >= 6 && it.size % 2 == 0 && it.all { value -> value.isFinite() } }
                         ?.chunked(2)?.map { PlanarPoint(it[0].toDouble(), it[1].toDouble()) }
                     val trackedEndPoints = _uiState.value.planarBoundariesByFrame[trimEndFrame]
                     if (!manualEndPoints.isNullOrEmpty() &&
