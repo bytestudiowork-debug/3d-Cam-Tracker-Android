@@ -556,6 +556,13 @@ fun ViewerScreen(
                 val ordered = samples.sortedBy { it.frameIndex }
                 val before = ordered.lastOrNull { it.frameIndex <= frame }
                 val after = ordered.firstOrNull { it.frameIndex >= frame }
+                val exactManual = ordered.any {
+                    it.frameIndex == frame &&
+                        (it.source.equals("MANUAL", ignoreCase = true) || it.locked)
+                }
+                val bracketed = before != null && after != null && before.frameIndex != after.frameIndex
+                val manualHold = before?.source.equals("MANUAL", ignoreCase = true) || before?.locked == true
+                if (!exactManual && !bracketed && !manualHold) return@mapNotNull null
                 val values = com.trackstudio.app.viewmodel.EditorKeyframeInterpolator
                     .interpolate(ordered, frame) ?: return@mapNotNull null
                 com.trackstudio.app.motion.model.MotionTrackObservation(
@@ -619,9 +626,18 @@ fun ViewerScreen(
                                 }
                                 val keyedPosition = if (observation == null) {
                                     val samples = editorKeyframes.filter { it.targetType == "MOTION_POINT" && it.targetId == id }
-                                        .sortedBy { it.frameIndex }
-                                    com.trackstudio.app.viewmodel.EditorKeyframeInterpolator
-                                        .interpolate(samples, targetFrame)
+                                    .sortedBy { it.frameIndex }
+                                    val before = samples.lastOrNull { it.frameIndex <= targetFrame }
+                                    val after = samples.firstOrNull { it.frameIndex >= targetFrame }
+                                    val exactManual = samples.any {
+                                        it.frameIndex == targetFrame &&
+                                            (it.source.equals("MANUAL", ignoreCase = true) || it.locked)
+                                    }
+                                    val bracketed = before != null && after != null && before.frameIndex != after.frameIndex
+                                    val manualHold = before?.source.equals("MANUAL", ignoreCase = true) || before?.locked == true
+                                    if (exactManual || bracketed || manualHold) {
+                                        com.trackstudio.app.viewmodel.EditorKeyframeInterpolator.interpolate(samples, targetFrame)
+                                    } else null
                                 } else null
                                 val x = observation?.x?.toDouble() ?: keyedPosition?.getOrNull(0)?.toDouble()
                                 val y = observation?.y?.toDouble() ?: keyedPosition?.getOrNull(1)?.toDouble()
