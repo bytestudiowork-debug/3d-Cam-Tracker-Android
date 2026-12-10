@@ -549,6 +549,8 @@ fun ViewerScreen(
         val editorKeyframes = state.editorKeyframes
         cleanupRenderJob?.cancel()
         cleanupRenderJob = brushScope.launch {
+            var retainedSnapshot = false
+            try {
             val targetTrackingWidth = if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1) else sourceBitmap.width
             val targetTrackingHeight = if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1) else sourceBitmap.height
             val targetScaleX = sourceBitmap.width.toFloat() / targetTrackingWidth.coerceAtLeast(1)
@@ -612,6 +614,10 @@ fun ViewerScreen(
                 // Keep only the currently displayed edited frame. Retaining a full
                 // bitmap for every frame visited during playback caused heap growth.
                 cleanupFrames = mapOf(targetFrame to processed)
+                retainedSnapshot = true
+            }
+            } finally {
+                if (!retainedSnapshot && !sourceSnapshot.isRecycled) sourceSnapshot.recycle()
             }
         }
     }
