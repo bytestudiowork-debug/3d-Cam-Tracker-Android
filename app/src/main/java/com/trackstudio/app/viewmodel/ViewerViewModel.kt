@@ -1093,6 +1093,55 @@ class ViewerViewModel(
                     } finally { gray.release() }
                 }
                 if (runId == motionTrackingRunId) {
+                    // A manually placed endpoint keyframe is an anchor, not just a
+                    // display hint. Distribute tracking drift across this interval so
+                    // the existing tracker lands on the user's endpoint correction.
+                    if (pointId != null) {
+                        val manualEndKey = initial.editorKeyframes.lastOrNull {
+                            it.targetType == "MOTION_POINT" &&
+                                it.targetId == pointId &&
+                                it.frameIndex == endFrame &&
+                                (it.source.equals("MANUAL", ignoreCase = true) || it.locked) &&
+                                it.values.size >= 2
+                        }
+                        val trackedEnd = _uiState.value.motionObservationsByFrame[endFrame]
+                            ?.firstOrNull { it.pointId == pointId && it.status == MotionTrackStatus.TRACKED }
+                        if (manualEndKey != null && trackedEnd != null && endFrame > startFrame) {
+                            val deltaX = manualEndKey.values[0] - trackedEnd.x
+                            val deltaY = manualEndKey.values[1] - trackedEnd.y
+                            _uiState.update { current ->
+                                val correctedHistory = current.motionObservationsByFrame.mapValues { (frame, observations) ->
+                                    if (frame !in startFrame..endFrame) observations
+                                    else {
+                                        val t = (frame - startFrame).toFloat() / (endFrame - startFrame).toFloat()
+                                        observations.map { observation ->
+                                            if (observation.pointId == pointId && observation.status == MotionTrackStatus.TRACKED) {
+                                                observation.copy(x = observation.x + deltaX * t, y = observation.y + deltaY * t)
+                                            } else observation
+                                        }
+                                    }
+                                }
+                                val correctedKeyframes = current.editorKeyframes.map { keyframe ->
+                                    if (keyframe.targetType == "MOTION_POINT" &&
+                                        keyframe.targetId == pointId &&
+                                        keyframe.frameIndex in startFrame..endFrame &&
+                                        keyframe.source.equals("AUTO", ignoreCase = true) &&
+                                        keyframe.values.size >= 2
+                                    ) {
+                                        val t = (keyframe.frameIndex - startFrame).toFloat() / (endFrame - startFrame).toFloat()
+                                        keyframe.copy(values = listOf(
+                                            keyframe.values[0] + deltaX * t,
+                                            keyframe.values[1] + deltaY * t
+                                        ))
+                                    } else keyframe
+                                }
+                                current.copy(
+                                    motionObservationsByFrame = correctedHistory,
+                                    editorKeyframes = correctedKeyframes
+                                )
+                            }
+                        }
+                    }
                     _uiState.update { it.copy(motionTrackingProgress = 1f, lastCompletedTrackingMode = "Motion Tracking") }
                     persistEditorTrackingResults()?.join()
                     _uiState.update { if (runId == motionTrackingRunId) it.copy(isMotionTracking = false) else it }
