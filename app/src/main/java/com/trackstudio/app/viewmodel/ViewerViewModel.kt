@@ -1634,6 +1634,58 @@ class ViewerViewModel(
                     }
                 }
                 if (runId == planarTrackingRunId) {
+                    // If this pass was bounded by a later manual keyframe, distribute
+                    // endpoint drift across the tracked interval. This keeps the start
+                    // fixed and makes the tracked surface land exactly on the user's
+                    // correction without changing either tracking engine.
+                    val manualEndKey = initial.editorKeyframes.lastOrNull {
+                        it.targetType == "PLANAR_SURFACE" &&
+                            it.targetId == "planar-surface" &&
+                            it.frameIndex == trimEndFrame &&
+                            (it.source.equals("MANUAL", ignoreCase = true) || it.locked)
+                    }
+                    val manualEndPoints = manualEndKey?.values
+                        ?.takeIf { it.size >= 6 && it.size % 2 == 0 && it.all(Float::isFinite) }
+                        ?.chunked(2)?.map { PlanarPoint(it[0].toDouble(), it[1].toDouble()) }
+                    val trackedEndPoints = _uiState.value.planarBoundariesByFrame[trimEndFrame]
+                    if (!manualEndPoints.isNullOrEmpty() &&
+                        trackedEndPoints != null &&
+                        trackedEndPoints.size == manualEndPoints.size &&
+                        trimEndFrame > startFrame
+                    ) {
+                        val corrections = manualEndPoints.indices.map { index ->
+                            (manualEndPoints[index].x - trackedEndPoints[index].x) to
+                                (manualEndPoints[index].y - trackedEndPoints[index].y)
+                        }
+                        _uiState.update { current ->
+                            val correctedBoundaries = current.planarBoundariesByFrame.mapValues { (frame, points) ->
+                                if (frame !in startFrame..trimEndFrame || points.size != corrections.size) points
+                                else {
+                                    val t = (frame - startFrame).toDouble() / (trimEndFrame - startFrame).toDouble()
+                                    points.mapIndexed { index, point ->
+                                        PlanarPoint(
+                                            point.x + corrections[index].first * t,
+                                            point.y + corrections[index].second * t
+                                        )
+                                    }
+                                }
+                            }
+                            val correctedKeyframes = current.editorKeyframes.map { keyframe ->
+                                val corrected = correctedBoundaries[keyframe.frameIndex]
+                                if (keyframe.targetType == "PLANAR_SURFACE" &&
+                                    keyframe.targetId == "planar-surface" &&
+                                    keyframe.source.equals("AUTO", ignoreCase = true) &&
+                                    corrected != null && corrected.size == corrections.size
+                                ) keyframe.copy(values = corrected.flatMap {
+                                    listOf(it.x.toFloat(), it.y.toFloat())
+                                }) else keyframe
+                            }
+                            current.copy(
+                                planarBoundariesByFrame = correctedBoundaries,
+                                editorKeyframes = correctedKeyframes
+                            )
+                        }
+                    }
                     _uiState.update { it.copy(planarTrackingProgress = 1f, lastCompletedTrackingMode = "Planar Tracker") }
                     persistEditorTrackingResults()?.join()
                     _uiState.update { if (runId == planarTrackingRunId) it.copy(isPlanarTracking = false) else it }
