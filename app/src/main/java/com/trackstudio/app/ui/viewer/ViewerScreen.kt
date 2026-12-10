@@ -73,6 +73,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -210,12 +211,57 @@ fun ViewerScreen(
     var planarFeatureMode by remember { mutableStateOf("OpenCV") }
     var planarManualSearchRadiusPx by remember { mutableFloatStateOf(36f) }
     var planarSurface by remember { mutableStateOf<PlanarSurface?>(null) }
+    var pendingPlanarKeyframeInterval by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     LaunchedEffect(state.playback.currentFrame) {
         cleanupCloneSource = null
         cleanupCloneSnapshot = null
     }
     LaunchedEffect(state.planarDraftPoints) {
         planarSurface = runCatching { PlanarSurface(state.planarDraftPoints) }.getOrNull()
+    }
+    LaunchedEffect(pendingPlanarKeyframeInterval, planarSelectionTool, planarFeatureMode) {
+        val interval = pendingPlanarKeyframeInterval ?: return@LaunchedEffect
+        pendingPlanarKeyframeInterval = null
+        val (startFrame, endFrame) = interval
+        if (endFrame <= startFrame || state.isPlanarTracking) return@LaunchedEffect
+        viewModel.seekTo(startFrame)
+        val startState = viewModel.uiState.first {
+            it.playback.currentFrame == startFrame && it.currentBitmap != null
+        }
+        val pointBased = planarSelectionTool == "Manual Points"
+        val seedPoints = com.trackstudio.app.viewmodel.PlanarTrackSeedResolver.resolve(
+            frameIndex = startFrame,
+            frameBoundaries = startState.planarBoundariesByFrame,
+            keyframes = startState.editorKeyframes,
+            minimumPointCount = if (pointBased) 4 else 3
+        )
+        if (seedPoints == null) {
+            viewModel.setPlanarTrackingError("The starting keyframe does not contain enough valid planar points to track this interval.")
+            return@LaunchedEffect
+        }
+        val trackingMode = if (planarFeatureMode == "OpenCV + COLMAP SIFT") {
+            PlanarTrackingMode.OPENCV_COLMAP_SIFT
+        } else PlanarTrackingMode.OPENCV
+        if (pointBased) {
+            viewModel.startPlanarAutoTrack(
+                surface = null,
+                mode = trackingMode,
+                manualPoints = seedPoints,
+                manualSearchRadiusPx = planarManualSearchRadiusPx,
+                endFrameInclusive = endFrame
+            )
+        } else {
+            val surface = runCatching { PlanarSurface(seedPoints) }.getOrNull()
+            if (surface == null) {
+                viewModel.setPlanarTrackingError("The starting keyframe is not a valid planar surface.")
+            } else {
+                viewModel.startPlanarAutoTrack(
+                    surface = surface,
+                    mode = trackingMode,
+                    endFrameInclusive = endFrame
+                )
+            }
+        }
     }
     // Circle Search seeds are stored separately from polygon/rectangle drafts.
     // Restore the corresponding display/edit mode when reopening a project.
