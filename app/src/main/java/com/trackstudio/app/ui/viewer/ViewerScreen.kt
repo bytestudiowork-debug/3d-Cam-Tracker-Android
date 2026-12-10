@@ -452,7 +452,14 @@ fun ViewerScreen(
             }
             .maxByOrNull { it.frameIndex }
         if (previousManualKey != null && frame > previousManualKey.frameIndex) {
-            pendingMotionKeyframeInterval = pointId to (previousManualKey.frameIndex to frame)
+            val alreadyTracked = (previousManualKey.frameIndex + 1 until frame).any { sampleFrame ->
+                state.motionObservationsByFrame[sampleFrame].orEmpty().any {
+                    it.pointId == pointId && it.status == com.trackstudio.app.motion.model.MotionTrackStatus.TRACKED
+                }
+            }
+            if (!alreadyTracked) {
+                pendingMotionKeyframeInterval = pointId to (previousManualKey.frameIndex to frame)
+            }
         }
     }
 
@@ -467,7 +474,12 @@ fun ViewerScreen(
             }
             .maxByOrNull { it.frameIndex }
         if (previousManualKey != null && frame > previousManualKey.frameIndex) {
-            pendingPlanarKeyframeInterval = previousManualKey.frameIndex to frame
+            val alreadyTracked = (previousManualKey.frameIndex + 1 until frame).any { sampleFrame ->
+                state.planarBoundariesByFrame[sampleFrame].orEmpty().isNotEmpty()
+            }
+            if (!alreadyTracked) {
+                pendingPlanarKeyframeInterval = previousManualKey.frameIndex to frame
+            }
         }
     }
 
