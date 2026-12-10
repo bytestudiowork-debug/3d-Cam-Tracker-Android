@@ -151,12 +151,19 @@ class PlanarTrackSeedResolverTest {
             source = "MANUAL"
         )
 
+        val correctionKey = EditorKeyframe(
+            id = "correction", frameIndex = 12, targetId = "planar-surface",
+            targetType = "PLANAR_SURFACE",
+            values = moved.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) },
+            source = "MANUAL"
+        )
+
         assertEquals(
             initial,
             PlanarTrackReferenceResolver.resolve(
                 frameIndex = 12,
                 frameBoundaries = mapOf(0 to initial, 12 to moved),
-                keyframes = listOf(seedKey),
+                keyframes = listOf(seedKey, correctionKey),
                 fallback = moved
             )
         )
