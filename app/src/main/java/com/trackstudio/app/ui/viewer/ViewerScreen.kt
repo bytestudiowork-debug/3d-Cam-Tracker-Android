@@ -233,7 +233,7 @@ fun ViewerScreen(
         viewModel.uiState.first {
             it.playback.currentFrame == startFrame && it.currentBitmap != null
         }
-        viewModel.startMotionAutoTrack(pointId = pointId, endFrameInclusive = endFrame)
+        viewModel.startMotionAutoTrack(useColmapRecovery = colmapRecoveryEnabled, pointId = pointId, endFrameInclusive = endFrame)
         pendingMotionKeyframeInterval = null
     }
     LaunchedEffect(pendingPlanarKeyframeInterval, planarSelectionTool, planarFeatureMode) {
