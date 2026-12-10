@@ -1674,6 +1674,7 @@ class ViewerViewModel(
                                 val corrected = correctedBoundaries[keyframe.frameIndex]
                                 if (keyframe.targetType == "PLANAR_SURFACE" &&
                                     keyframe.targetId == "planar-surface" &&
+                                    keyframe.frameIndex in startFrame..trimEndFrame &&
                                     keyframe.source.equals("AUTO", ignoreCase = true) &&
                                     corrected != null && corrected.size == corrections.size
                                 ) keyframe.copy(values = corrected.flatMap {
