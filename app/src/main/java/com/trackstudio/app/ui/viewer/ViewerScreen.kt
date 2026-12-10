@@ -228,6 +228,7 @@ fun ViewerScreen(
             pendingMotionKeyframeInterval = null
             return@LaunchedEffect
         }
+        viewModel.pause()
         viewModel.seekTo(startFrame)
         viewModel.uiState.first {
             it.playback.currentFrame == startFrame && it.currentBitmap != null
@@ -242,6 +243,7 @@ fun ViewerScreen(
             pendingPlanarKeyframeInterval = null
             return@LaunchedEffect
         }
+        viewModel.pause()
         viewModel.seekTo(startFrame)
         val startState = viewModel.uiState.first {
             it.playback.currentFrame == startFrame && it.currentBitmap != null
