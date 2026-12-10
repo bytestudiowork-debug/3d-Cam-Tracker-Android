@@ -135,6 +135,34 @@ class PlanarTrackSeedResolverTest {
     }
 
     @Test
+    fun keepsInitialManualPlaneAsReferenceWhileCurrentBoundaryMoves() {
+        val initial = listOf(
+            PlanarPoint(10.0, 10.0), PlanarPoint(90.0, 10.0),
+            PlanarPoint(90.0, 90.0), PlanarPoint(10.0, 90.0)
+        )
+        val moved = listOf(
+            PlanarPoint(20.0, 15.0), PlanarPoint(100.0, 18.0),
+            PlanarPoint(95.0, 100.0), PlanarPoint(15.0, 95.0)
+        )
+        val seedKey = EditorKeyframe(
+            id = "seed", frameIndex = 0, targetId = "planar-surface",
+            targetType = "PLANAR_SURFACE",
+            values = initial.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) },
+            source = "MANUAL"
+        )
+
+        assertEquals(
+            initial,
+            PlanarTrackReferenceResolver.resolve(
+                frameIndex = 12,
+                frameBoundaries = mapOf(0 to initial, 12 to moved),
+                keyframes = listOf(seedKey),
+                fallback = moved
+            )
+        )
+    }
+
+    @Test
     fun usesCubicKeyframeInterpolationWhenNeighboringKeysAreAvailable() {
         val keys = listOf(0, 2, 4, 6).mapIndexed { index, frame ->
             val x = (frame * frame).toFloat()
