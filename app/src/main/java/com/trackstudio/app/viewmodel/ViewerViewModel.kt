@@ -816,24 +816,35 @@ class ViewerViewModel(
         if (current.motionPoints.none { it.id == id }) return
         val existing = current.motionPoints.first { it.id == id }
         if (existing.x == x && existing.y == y) return
+        val correctionFrame = current.playback.currentFrame
+        val correctedKeyframes = MotionTrackKeyframeEditor.correctPointAtFrame(
+            keyframes = current.editorKeyframes,
+            pointId = id,
+            frameIndex = correctionFrame,
+            x = x,
+            y = y,
+            newKeyframeId = "kf-manual-${java.util.UUID.randomUUID()}"
+        )
         recordEditorHistory("motion_move_$id")
         _uiState.update { state ->
             state.copy(
                 motionPoints = state.motionPoints.map { point -> if (point.id == id) point.copy(x = x, y = y) else point },
-                // Keep the complete path before the correction frame. Only discard
-                // this point's stale current/future samples so tracking can resume here.
+                // A drag is an explicit correction: preserve it as a MANUAL keyframe
+                // and discard stale AUTO keys from this frame onward. Otherwise the
+                // old trajectory can snap the point back on the next displayed frame.
+                editorKeyframes = correctedKeyframes,
                 motionObservationsByFrame = (
                     state.motionObservationsByFrame.mapValues { (frame, values) ->
-                        if (frame >= state.playback.currentFrame) values.filterNot { it.pointId == id }
+                        if (frame >= correctionFrame) values.filterNot { it.pointId == id }
                         else values
                     }.filterValues { it.isNotEmpty() } +
-                    (state.playback.currentFrame to (
-                        state.motionObservationsByFrame[state.playback.currentFrame].orEmpty()
+                    (correctionFrame to (
+                        state.motionObservationsByFrame[correctionFrame].orEmpty()
                             .filterNot { it.pointId == id } +
-                            MotionTrackObservation(id, state.playback.currentFrame, x, y, 1f, MotionTrackStatus.TRACKED)
+                            MotionTrackObservation(id, correctionFrame, x, y, 1f, MotionTrackStatus.TRACKED)
                     ))
                 ).filterValues { it.isNotEmpty() },
-                motionStartFrame = state.playback.currentFrame,
+                motionStartFrame = correctionFrame,
                 motionTrackingProgress = 0f,
                 motionTrackingError = null
             )
