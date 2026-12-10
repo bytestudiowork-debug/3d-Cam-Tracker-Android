@@ -925,10 +925,7 @@ class ViewerViewModel(
             _uiState.update { it.copy(motionTrackingError = "Select at least one point in the viewer before starting Motion Tracking.") }
             return
         }
-        // Keyframe interval recovery can run from an earlier manual anchor while
-        // leaving the user's current preview frame untouched.
-        val startFrame = (startFrameOverride ?: initial.playback.currentFrame)
-            .coerceIn(0, (initial.playback.frameCount - 1).coerceAtLeast(0))
+        val startFrame = initial.playback.currentFrame
         val totalFrames = initial.playback.frameCount
         val trimEndFrame = initial.playback.trimEndFrame.takeIf { it >= 0 } ?: (totalFrames - 1)
         if (startFrame >= trimEndFrame) {
@@ -1467,7 +1464,10 @@ class ViewerViewModel(
             }
             return
         }
-        val startFrame = initial.playback.currentFrame
+        // Interval recovery can decode from an earlier manual anchor while keeping
+        // the user's visible preview/playhead on the corrected frame.
+        val startFrame = (startFrameOverride ?: initial.playback.currentFrame)
+            .coerceIn(0, (initial.playback.frameCount - 1).coerceAtLeast(0))
         val totalFrames = initial.playback.frameCount
         val projectEndFrame = initial.playback.trimEndFrame.takeIf { it >= 0 } ?: (totalFrames - 1)
         val trimEndFrame = if (endFrameInclusive == Int.MAX_VALUE) projectEndFrame
