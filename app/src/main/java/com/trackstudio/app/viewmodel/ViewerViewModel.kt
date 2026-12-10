@@ -925,7 +925,10 @@ class ViewerViewModel(
             _uiState.update { it.copy(motionTrackingError = "Select at least one point in the viewer before starting Motion Tracking.") }
             return
         }
-        val startFrame = initial.playback.currentFrame
+        // Keyframe interval recovery can run from an earlier manual anchor while
+        // leaving the user's current preview frame untouched.
+        val startFrame = (startFrameOverride ?: initial.playback.currentFrame)
+            .coerceIn(0, (initial.playback.frameCount - 1).coerceAtLeast(0))
         val totalFrames = initial.playback.frameCount
         val trimEndFrame = initial.playback.trimEndFrame.takeIf { it >= 0 } ?: (totalFrames - 1)
         if (startFrame >= trimEndFrame) {
@@ -1453,7 +1456,9 @@ class ViewerViewModel(
         mode: PlanarTrackingMode,
         manualPoints: List<PlanarPoint> = emptyList(),
         manualSearchRadiusPx: Float = 36f,
-        endFrameInclusive: Int = Int.MAX_VALUE
+        endFrameInclusive: Int = Int.MAX_VALUE,
+        startFrameOverride: Int? = null,
+        publishPreviewFrames: Boolean = true
     ) {
         val initial = _uiState.value
         if (initial.isPlanarTracking || initial.isMotionTracking || initial.isAutoTracking) {
@@ -1629,13 +1634,13 @@ class ViewerViewModel(
                         if (runId != planarTrackingRunId) {
                             throw CancellationException("Planar Tracking run was superseded.")
                         }
-                        val oldPreview = previousPreview
-                        previousPreview = bitmap
+                        val oldPreview = if (publishPreviewFrames) previousPreview else null
+                        if (publishPreviewFrames) previousPreview = bitmap
                         _uiState.update { state ->
                             if (runId != planarTrackingRunId) state else state.copy(
-                                playback = state.playback.copy(currentFrame = frameIndex),
-                                currentBitmap = bitmap,
-                                isLoadingFrame = false,
+                                playback = if (publishPreviewFrames) state.playback.copy(currentFrame = frameIndex) else state.playback,
+                                currentBitmap = if (publishPreviewFrames) bitmap else state.currentBitmap,
+                                isLoadingFrame = if (publishPreviewFrames) false else state.isLoadingFrame,
                                 // Only successful tracking results are restart seeds. A lost
                                 // frame must not inherit the previous frame's coordinates, or a
                                 // later restart will prefer that stale sample over the manual keyframe.
@@ -1667,9 +1672,15 @@ class ViewerViewModel(
                         // The tracker presents frames directly instead of using PlaybackController.
                         // Keep its internal playhead aligned so paused preview and the next Play
                         // action continue from the same frame without replaying from the seed.
-                        playbackController.synchronizeFrame(frameIndex)
+                        if (publishPreviewFrames) playbackController.synchronizeFrame(frameIndex)
                         delay(24)
-                        if (oldPreview != null && oldPreview !== bitmap && !oldPreview.isRecycled) oldPreview.recycle()
+                        if (publishPreviewFrames) {
+                            if (oldPreview != null && oldPreview !== bitmap && !oldPreview.isRecycled) oldPreview.recycle()
+                        } else if (!bitmap.isRecycled) {
+                            // Interval recovery is analysis-only: never flash the playhead
+                            // back to the earlier anchor or replace the visible preview.
+                            bitmap.recycle()
+                        }
                         if (!isTracked && runId == planarTrackingRunId) {
                             _uiState.update { it.copy(planarTrackingError = if (pointBasedMode)
                                 "Selected planar points were lost at frame ${frameIndex + 1}; no floating points are displayed."
