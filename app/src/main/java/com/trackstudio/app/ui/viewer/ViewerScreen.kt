@@ -221,9 +221,11 @@ fun ViewerScreen(
     }
     LaunchedEffect(pendingPlanarKeyframeInterval, planarSelectionTool, planarFeatureMode) {
         val interval = pendingPlanarKeyframeInterval ?: return@LaunchedEffect
-        pendingPlanarKeyframeInterval = null
         val (startFrame, endFrame) = interval
-        if (endFrame <= startFrame || state.isPlanarTracking) return@LaunchedEffect
+        if (endFrame <= startFrame || state.isPlanarTracking) {
+            pendingPlanarKeyframeInterval = null
+            return@LaunchedEffect
+        }
         viewModel.seekTo(startFrame)
         val startState = viewModel.uiState.first {
             it.playback.currentFrame == startFrame && it.currentBitmap != null
@@ -237,6 +239,7 @@ fun ViewerScreen(
         )
         if (seedPoints == null) {
             viewModel.setPlanarTrackingError("The starting keyframe does not contain enough valid planar points to track this interval.")
+            pendingPlanarKeyframeInterval = null
             return@LaunchedEffect
         }
         val trackingMode = if (planarFeatureMode == "OpenCV + COLMAP SIFT") {
@@ -254,6 +257,7 @@ fun ViewerScreen(
             val surface = runCatching { PlanarSurface(seedPoints) }.getOrNull()
             if (surface == null) {
                 viewModel.setPlanarTrackingError("The starting keyframe is not a valid planar surface.")
+                pendingPlanarKeyframeInterval = null
             } else {
                 viewModel.startPlanarAutoTrack(
                     surface = surface,
@@ -262,6 +266,7 @@ fun ViewerScreen(
                 )
             }
         }
+        pendingPlanarKeyframeInterval = null
     }
     // Circle Search seeds are stored separately from polygon/rectangle drafts.
     // Restore the corresponding display/edit mode when reopening a project.
