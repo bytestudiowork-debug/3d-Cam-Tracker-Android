@@ -543,12 +543,16 @@ fun ViewerScreen(
             planarSurface = runCatching { PlanarSurface(state.planarDraftPoints) }.getOrNull()
         }
     }
-    val currentMotionObservations = state.motionObservationsByFrame[state.playback.currentFrame].orEmpty().ifEmpty {
+    val currentMotionObservations = run {
         val frame = state.playback.currentFrame
-        val interpolated = state.editorKeyframes
+        val tracked = state.motionObservationsByFrame[frame].orEmpty()
+            .filter { it.status == com.trackstudio.app.motion.model.MotionTrackStatus.TRACKED }
+        val trackedIds = tracked.mapTo(mutableSetOf()) { it.pointId }
+        val keyed = state.editorKeyframes
             .filter { it.targetType == "MOTION_POINT" && it.values.size >= 2 }
             .groupBy { it.targetId }
             .mapNotNull { (pointId, samples) ->
+                if (pointId in trackedIds) return@mapNotNull null
                 val ordered = samples.sortedBy { it.frameIndex }
                 val before = ordered.lastOrNull { it.frameIndex <= frame }
                 val after = ordered.firstOrNull { it.frameIndex >= frame }
@@ -560,7 +564,8 @@ fun ViewerScreen(
                     com.trackstudio.app.motion.model.MotionTrackStatus.TRACKED
                 )
             }
-        if (interpolated.isNotEmpty()) interpolated
+        val resolved = tracked + keyed
+        if (resolved.isNotEmpty()) resolved
         else if (state.motionStartFrame == frame) state.motionPoints.map { point ->
             com.trackstudio.app.motion.model.MotionTrackObservation(
                 point.id, frame, point.x, point.y, 1f,
