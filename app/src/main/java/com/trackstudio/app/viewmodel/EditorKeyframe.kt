@@ -208,7 +208,9 @@ object PlanarTrackReferenceResolver {
                     it.frameIndex <= frameIndex &&
                     (it.source.equals("MANUAL", ignoreCase = true) || it.locked)
             }
-            .maxByOrNull { it.frameIndex }
+            // The logo's local coordinates are defined by the first manual plane.
+            // Later manual corrections are destinations/constraints, not new origins.
+            .minByOrNull { it.frameIndex }
             ?.values
             ?.takeIf { it.size >= 8 && it.size % 2 == 0 && it.all { value -> value.isFinite() && value >= 0f } }
             ?.chunked(2)
