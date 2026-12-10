@@ -1403,7 +1403,8 @@ class ViewerViewModel(
         surface: PlanarSurface?,
         mode: PlanarTrackingMode,
         manualPoints: List<PlanarPoint> = emptyList(),
-        manualSearchRadiusPx: Float = 36f
+        manualSearchRadiusPx: Float = 36f,
+        endFrameInclusive: Int = Int.MAX_VALUE
     ) {
         val initial = _uiState.value
         if (initial.isPlanarTracking || initial.isMotionTracking || initial.isAutoTracking) {
@@ -1414,9 +1415,11 @@ class ViewerViewModel(
         }
         val startFrame = initial.playback.currentFrame
         val totalFrames = initial.playback.frameCount
-        val trimEndFrame = initial.playback.trimEndFrame.takeIf { it >= 0 } ?: (totalFrames - 1)
-        if (startFrame >= trimEndFrame) {
-            _uiState.update { it.copy(planarTrackingError = "Move to a frame before the end of the footage, then start Planar Tracking.") }
+        val projectEndFrame = initial.playback.trimEndFrame.takeIf { it >= 0 } ?: (totalFrames - 1)
+        val trimEndFrame = if (endFrameInclusive == Int.MAX_VALUE) projectEndFrame
+            else endFrameInclusive.coerceAtMost(projectEndFrame)
+        if (trimEndFrame <= startFrame) {
+            _uiState.update { it.copy(planarTrackingError = "The keyframe interval must end after the current frame.") }
             return
         }
         if (initial.currentBitmap == null) {
@@ -1468,7 +1471,7 @@ class ViewerViewModel(
                 planarTrackingProgress = 0f,
                 planarTrackingError = null,
                 planarBoundariesByFrame = state.planarBoundariesByFrame
-                    .filterKeys { it < startFrame } + (startFrame to initialTrackedPoints),
+                    .filterKeys { it < startFrame || it > trimEndFrame } + (startFrame to initialTrackedPoints),
                 editorKeyframes = run {
                     val retainedKeyframes = state.editorKeyframes.filterNot { keyframe ->
                         keyframe.targetType == "PLANAR_SURFACE" &&
