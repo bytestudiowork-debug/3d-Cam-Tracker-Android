@@ -210,7 +210,7 @@ object PlanarTrackReferenceResolver {
             }
             .maxByOrNull { it.frameIndex }
             ?.values
-            ?.takeIf { it.size >= 6 && it.size % 2 == 0 && it.all { value -> value.isFinite() && value >= 0f } }
+            ?.takeIf { it.size >= 8 && it.size % 2 == 0 && it.all { value -> value.isFinite() && value >= 0f } }
             ?.chunked(2)
             ?.map { PlanarPoint(it[0].toDouble(), it[1].toDouble()) }
         if (!manualReference.isNullOrEmpty()) return manualReference
