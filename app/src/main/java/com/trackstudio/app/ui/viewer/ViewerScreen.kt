@@ -806,12 +806,19 @@ fun ViewerScreen(
                                     ?: planarSurface?.boundary ?: state.planarDraftPoints
                             } else emptyList(),
                             planarReferenceBoundary = if (selectedTrackingMode == "Planar Tracker") {
-                                if (planarSelectionTool == "Manual Points") currentPlanarManualSeedPoints
-                                else com.trackstudio.app.viewmodel.PlanarTrackReferenceResolver.resolve(
+                                // Keep the original manual-seed plane stable across frames.
+                                // Using currentPlanarManualSeedPoints here made the reference
+                                // move with the destination points, collapsing the homography
+                                // to an identity transform and flattening the attached logo.
+                                com.trackstudio.app.viewmodel.PlanarTrackReferenceResolver.resolve(
                                     frameIndex = state.playback.currentFrame,
                                     frameBoundaries = state.planarBoundariesByFrame,
                                     keyframes = state.editorKeyframes,
-                                    fallback = planarSurface?.boundary ?: state.planarDraftPoints
+                                    fallback = if (planarSelectionTool == "Manual Points") {
+                                        state.planarManualPoints
+                                    } else {
+                                        planarSurface?.boundary ?: state.planarDraftPoints
+                                    }
                                 )
                             } else emptyList(),
                             connectPlanarBoundary = (planarSelectionTool == "Rectangle" || planarSelectionTool == "Polygon") &&
