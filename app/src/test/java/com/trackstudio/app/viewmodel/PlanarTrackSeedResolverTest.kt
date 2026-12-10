@@ -106,4 +106,44 @@ class PlanarTrackSeedResolverTest {
             )
         )
     }
+
+    @Test
+    fun usesLatestManualKeyframeAsReferenceForTheActivePlanarSegment() {
+        val original = listOf(
+            PlanarPoint(10.0, 10.0), PlanarPoint(90.0, 10.0),
+            PlanarPoint(90.0, 90.0), PlanarPoint(10.0, 90.0)
+        )
+        val corrected = listOf(
+            PlanarPoint(20.0, 15.0), PlanarPoint(100.0, 15.0),
+            PlanarPoint(100.0, 95.0), PlanarPoint(20.0, 95.0)
+        )
+        val manualKey = EditorKeyframe(
+            id = "manual-segment", frameIndex = 10, targetId = "planar-surface",
+            targetType = "PLANAR_SURFACE",
+            values = corrected.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) },
+            source = "MANUAL"
+        )
+
+        assertEquals(
+            original,
+            PlanarTrackReferenceResolver.resolve(5, mapOf(0 to original, 10 to corrected), listOf(manualKey))
+        )
+        assertEquals(
+            corrected,
+            PlanarTrackReferenceResolver.resolve(12, mapOf(0 to original, 10 to corrected), listOf(manualKey))
+        )
+    }
+
+    @Test
+    fun usesCubicKeyframeInterpolationWhenNeighboringKeysAreAvailable() {
+        val keys = listOf(0, 2, 4, 6).mapIndexed { index, frame ->
+            val x = (frame * frame).toFloat()
+            EditorKeyframe(
+                id = "key-$index", frameIndex = frame, targetId = "point-1",
+                targetType = "MOTION_POINT", values = listOf(x, x * 2f)
+            )
+        }
+
+        assertEquals(listOf(9f, 18f), EditorKeyframeInterpolator.interpolate(keys, 3))
+    }
 }
