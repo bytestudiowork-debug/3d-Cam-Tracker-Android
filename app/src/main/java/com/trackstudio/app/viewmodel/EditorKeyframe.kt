@@ -26,6 +26,52 @@ object EditorKeyframeInterpolator {
             (after.frameIndex - before.frameIndex).toFloat()).coerceIn(0f, 1f)
         return before.values.indices.map { i -> before.values[i] + (after.values[i] - before.values[i]) * t }
     }
+
+    /**
+     * Time-aware cubic interpolation when neighboring keys exist. With only two keys,
+     * linear interpolation remains the deterministic fallback; no curve can be inferred
+     * reliably from two samples alone.
+     */
+    fun interpolate(keyframes: List<EditorKeyframe>, frame: Int): List<Float>? {
+        val ordered = keyframes.sortedBy { it.frameIndex }
+        val beforeIndex = ordered.indexOfLast { it.frameIndex <= frame }
+        val afterIndex = ordered.indexOfFirst { it.frameIndex >= frame }
+        if (beforeIndex < 0) return ordered.firstOrNull()?.values
+        if (afterIndex < 0) return ordered.lastOrNull()?.values
+        val before = ordered[beforeIndex]
+        val after = ordered[afterIndex]
+        if (before.frameIndex == after.frameIndex) return before.values
+        if (before.targetId != after.targetId || before.targetType != after.targetType ||
+            before.values.size != after.values.size) return null
+        val previous = ordered.getOrNull(beforeIndex - 1)?.takeIf {
+            it.targetId == before.targetId && it.targetType == before.targetType &&
+                it.values.size == before.values.size && it.frameIndex < before.frameIndex
+        }
+        val next = ordered.getOrNull(afterIndex + 1)?.takeIf {
+            it.targetId == after.targetId && it.targetType == after.targetType &&
+                it.values.size == after.values.size && it.frameIndex > after.frameIndex
+        }
+        if (previous == null && next == null) return interpolate(before, after, frame)
+        val span = (after.frameIndex - before.frameIndex).toFloat()
+        val t = ((frame - before.frameIndex).toFloat() / span).coerceIn(0f, 1f)
+        val t2 = t * t
+        val t3 = t2 * t
+        val h00 = 2f * t3 - 3f * t2 + 1f
+        val h10 = t3 - 2f * t2 + t
+        val h01 = -2f * t3 + 3f * t2
+        val h11 = t3 - t2
+        return before.values.indices.map { i ->
+            val p1 = before.values[i]
+            val p2 = after.values[i]
+            val m1 = if (previous != null) {
+                (p2 - previous.values[i]) / (after.frameIndex - previous.frameIndex).toFloat() * span
+            } else p2 - p1
+            val m2 = if (next != null) {
+                (next.values[i] - p1) / (next.frameIndex - before.frameIndex).toFloat() * span
+            } else p2 - p1
+            h00 * p1 + h10 * m1 + h01 * p2 + h11 * m2
+        }
+    }
 }
 
 /**
@@ -107,7 +153,7 @@ object PlanarTrackSeedResolver {
         val after = ordered.firstOrNull { it.frameIndex >= frameIndex }
         val values = when {
             before != null && after != null && before.frameIndex != after.frameIndex ->
-                EditorKeyframeInterpolator.interpolate(before, after, frameIndex) ?: before.values
+                EditorKeyframeInterpolator.interpolate(ordered, frameIndex) ?: before.values
             before != null -> before.values
             after != null -> after.values
             else -> return null
@@ -142,5 +188,34 @@ object PlanarTrackDisplayResolver {
             minimumPointCount = 1
         )
         return framePoints ?: keyedPoints ?: manualSeedPoints.takeIf { it.isNotEmpty() } ?: emptyList()
+    }
+}
+
+
+/** Selects the reference plane for the active planar tracking segment. */
+object PlanarTrackReferenceResolver {
+    fun resolve(
+        frameIndex: Int,
+        frameBoundaries: Map<Int, List<PlanarPoint>>,
+        keyframes: List<EditorKeyframe>,
+        fallback: List<PlanarPoint> = emptyList()
+    ): List<PlanarPoint> {
+        if (frameIndex < 0) return emptyList()
+        val manualReference = keyframes.asSequence()
+            .filter {
+                it.targetType == "PLANAR_SURFACE" &&
+                    it.targetId == "planar-surface" &&
+                    it.frameIndex <= frameIndex &&
+                    (it.source.equals("MANUAL", ignoreCase = true) || it.locked)
+            }
+            .maxByOrNull { it.frameIndex }
+            ?.values
+            ?.takeIf { it.size >= 6 && it.size % 2 == 0 && it.all { value -> value.isFinite() && value >= 0f } }
+            ?.chunked(2)
+            ?.map { PlanarPoint(it[0].toDouble(), it[1].toDouble()) }
+        if (!manualReference.isNullOrEmpty()) return manualReference
+        return frameBoundaries.minByOrNull { it.key }?.value
+            ?.takeIf { it.size >= 4 }
+            ?: fallback
     }
 }
