@@ -70,6 +70,7 @@ import com.trackstudio.app.tracking.PlanarSurface
 import com.trackstudio.app.tracking.PlanarTrackingMode
 import com.trackstudio.app.viewmodel.ViewerViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -157,6 +158,7 @@ fun ViewerScreen(
     var cleanupCloneSource by remember { mutableStateOf<Offset?>(null) }
     var cleanupCloneSnapshot by remember { mutableStateOf<Bitmap?>(null) }
     var cleanupFrames by remember { mutableStateOf<Map<Int, Bitmap>>(emptyMap()) }
+    var cleanupRenderJob by remember { mutableStateOf<Job?>(null) }
     var cleanupStrokeRecords by remember { mutableStateOf<List<TrackedCleanupStroke>>(emptyList()) }
     var selectedPlanarManualPointIndex by remember { mutableIntStateOf(-1) }
     var selectedPlanarPointKind by remember { mutableStateOf("manual") }
@@ -214,6 +216,13 @@ fun ViewerScreen(
     }
     LaunchedEffect(state.planarDraftPoints) {
         planarSurface = runCatching { PlanarSurface(state.planarDraftPoints) }.getOrNull()
+    }
+    // Circle Search seeds are stored separately from polygon/rectangle drafts.
+    // Restore the corresponding display/edit mode when reopening a project.
+    LaunchedEffect(projectId, state.planarManualPoints, state.planarDraftPoints) {
+        if (state.planarManualPoints.isNotEmpty() && state.planarDraftPoints.isEmpty()) {
+            planarSelectionTool = "Manual Points"
+        }
     }
     val currentPlanarKeyframeBoundary = remember(
         state.editorKeyframes, state.planarBoundariesByFrame, state.playback.currentFrame
@@ -431,13 +440,8 @@ fun ViewerScreen(
                 val ordered = samples.sortedBy { it.frameIndex }
                 val before = ordered.lastOrNull { it.frameIndex <= frame }
                 val after = ordered.firstOrNull { it.frameIndex >= frame }
-                val values = when {
-                    before != null && after != null && before.frameIndex != after.frameIndex ->
-                        com.trackstudio.app.viewmodel.EditorKeyframeInterpolator.interpolate(before, after, frame)
-                    before != null -> before.values
-                    after != null -> after.values
-                    else -> null
-                } ?: return@mapNotNull null
+                val values = com.trackstudio.app.viewmodel.EditorKeyframeInterpolator
+                    .interpolate(ordered, frame) ?: return@mapNotNull null
                 com.trackstudio.app.motion.model.MotionTrackObservation(
                     pointId, frame, values[0], values[1],
                     minOf(before?.confidence ?: 1f, after?.confidence ?: 1f),
@@ -471,13 +475,15 @@ fun ViewerScreen(
         val motionByFrame = state.motionObservationsByFrame
         val planarByFrame = state.planarBoundariesByFrame
         val editorKeyframes = state.editorKeyframes
-        brushScope.launch {
+        cleanupRenderJob?.cancel()
+        cleanupRenderJob = brushScope.launch {
             val targetTrackingWidth = if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1) else sourceBitmap.width
             val targetTrackingHeight = if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1) else sourceBitmap.height
             val targetScaleX = sourceBitmap.width.toFloat() / targetTrackingWidth.coerceAtLeast(1)
             val targetScaleY = sourceBitmap.height.toFloat() / targetTrackingHeight.coerceAtLeast(1)
             val processed = withContext(Dispatchers.Default) {
-                var output = sourceBitmap
+                val output = sourceBitmap.copy(Bitmap.Config.ARGB_8888, true)
+                    ?: return@withContext null
                 records.forEach { record ->
                     currentCoroutineContext().ensureActive()
                     val transformed = if (record.frameIndex == targetFrame) record.points else {
@@ -508,15 +514,8 @@ fun ViewerScreen(
                             val trackedBoundary = planarByFrame[targetFrame].orEmpty()
                             val planarSamples = editorKeyframes.filter { it.targetType == "PLANAR_SURFACE" }
                                 .groupBy { it.targetId }.values.flatten().sortedBy { it.frameIndex }
-                            val before = planarSamples.lastOrNull { it.frameIndex <= targetFrame }
-                            val after = planarSamples.firstOrNull { it.frameIndex >= targetFrame }
-                            val keyedValues = when {
-                                before != null && after != null && before.frameIndex != after.frameIndex ->
-                                    com.trackstudio.app.viewmodel.EditorKeyframeInterpolator.interpolate(before, after, targetFrame)
-                                before != null -> before.values
-                                after != null -> after.values
-                                else -> null
-                            }
+                            val keyedValues = com.trackstudio.app.viewmodel.EditorKeyframeInterpolator
+                                .interpolate(planarSamples, targetFrame)
                             val keyedBoundary = keyedValues?.chunked(2)?.mapNotNull { pair ->
                                 if (pair.size < 2) null else PlanarPoint(pair[0].toDouble(), pair[1].toDouble())
                             }.orEmpty()
@@ -527,21 +526,28 @@ fun ViewerScreen(
                                 else record.referencePoints[index] to PointF(boundary[index].x.toFloat() * targetScaleX, boundary[index].y.toFloat() * targetScaleY)
                             }
                         }
-                        if (currentPairs.isEmpty()) record.points else FootageCleanupBrush.transformPoints(
+                        val minimumMatches = if (record.trackingMode == "Motion Tracking") 2 else 3
+                        if (currentPairs.size < minimumMatches) continue
+                        FootageCleanupBrush.transformPoints(
                             currentPairs.map { it.first }, currentPairs.map { it.second },
                             record.points, sourceBitmap.width, sourceBitmap.height
                         )
                     }
                     if (transformed.isNotEmpty()) {
-                        output = FootageCleanupBrush.paintColor(output, transformed, record.radius, record.color)
+                        FootageCleanupBrush.paintColorInPlace(output, transformed, record.radius, record.color)
                     }
                 }
                 output
             }
             // Ignore late results from an older brush edit; they must not overwrite
             // frames rendered with the latest stroke set.
-            if (cleanupStrokeRecords == records) {
-                cleanupFrames = cleanupFrames + (targetFrame to processed)
+            if (processed != null &&
+                cleanupStrokeRecords == records &&
+                viewModel.uiState.value.playback.currentFrame == targetFrame
+            ) {
+                // Keep only the currently displayed edited frame. Retaining a full
+                // bitmap for every frame visited during playback caused heap growth.
+                cleanupFrames = mapOf(targetFrame to processed)
             }
         }
     }
@@ -663,8 +669,12 @@ fun ViewerScreen(
                             } else emptyList(),
                             planarReferenceBoundary = if (selectedTrackingMode == "Planar Tracker") {
                                 if (planarSelectionTool == "Manual Points") currentPlanarManualSeedPoints
-                                else state.planarBoundariesByFrame.minByOrNull { it.key }?.value
-                                    ?: planarSurface?.boundary ?: state.planarDraftPoints
+                                else com.trackstudio.app.viewmodel.PlanarTrackReferenceResolver.resolve(
+                                    frameIndex = state.playback.currentFrame,
+                                    frameBoundaries = state.planarBoundariesByFrame,
+                                    keyframes = state.editorKeyframes,
+                                    fallback = planarSurface?.boundary ?: state.planarDraftPoints
+                                )
                             } else emptyList(),
                             connectPlanarBoundary = planarSelectionTool == "Rectangle" || planarSelectionTool == "Polygon",
                             planeGridTranslationX = planeGridTranslationX,
