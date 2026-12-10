@@ -614,7 +614,9 @@ fun ViewerScreen(
                             val observations = motionByFrame[targetFrame].orEmpty().associateBy { it.pointId }
                             record.referencePointIds.mapIndexedNotNull { index, id ->
                                 if (index !in record.referencePoints.indices) return@mapIndexedNotNull null
-                                val observation = observations[id]
+                                val observation = observations[id]?.takeIf {
+                                    it.status == com.trackstudio.app.motion.model.MotionTrackStatus.TRACKED
+                                }
                                 val keyedPosition = if (observation == null) {
                                     val samples = editorKeyframes.filter { it.targetType == "MOTION_POINT" && it.targetId == id }
                                         .sortedBy { it.frameIndex }
