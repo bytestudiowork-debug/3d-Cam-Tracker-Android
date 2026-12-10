@@ -669,7 +669,8 @@ fun ViewerScreen(
                                     fallback = planarSurface?.boundary ?: state.planarDraftPoints
                                 )
                             } else emptyList(),
-                            connectPlanarBoundary = planarSelectionTool == "Rectangle" || planarSelectionTool == "Polygon",
+                            connectPlanarBoundary = (planarSelectionTool == "Rectangle" || planarSelectionTool == "Polygon") &&
+                                state.planarManualPoints.isEmpty(),
                             planeGridTranslationX = planeGridTranslationX,
                             planeGridTranslationY = planeGridTranslationY,
                             planeGridTranslationZ = planeGridTranslationZ,
