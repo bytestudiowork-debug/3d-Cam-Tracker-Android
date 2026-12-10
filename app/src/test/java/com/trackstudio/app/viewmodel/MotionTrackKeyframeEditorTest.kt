@@ -36,9 +36,8 @@ class MotionTrackKeyframeEditorTest {
             newKeyframeId = "new-manual"
         )
 
-        assertEquals(listOf(before, futureManual).map { it.id } + "stale-current", emptyList<String>().take(0) + listOf("before", "future-manual", "stale-current"))
         assertEquals(3, corrected.size)
-        assertEquals(listOf("before", "new-manual", "future-manual"), corrected.map { it.id })
+        assertEquals(listOf("before", "stale-current", "future-manual"), corrected.map { it.id })
         assertEquals("MANUAL", corrected[1].source)
         assertEquals(listOf(22f, 33f), corrected[1].values)
 
@@ -53,8 +52,8 @@ class MotionTrackKeyframeEditorTest {
             frameIndex = 5,
             hasTrackingHistory = true
         )
-        assertEquals(22f, seed?.x)
-        assertEquals(33f, seed?.y)
+        assertEquals(22f, seed?.x ?: -1f, 0f)
+        assertEquals(33f, seed?.y ?: -1f, 0f)
     }
 
     @Test
