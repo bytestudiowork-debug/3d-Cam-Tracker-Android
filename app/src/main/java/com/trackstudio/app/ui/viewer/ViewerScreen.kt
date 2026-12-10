@@ -470,6 +470,11 @@ fun ViewerScreen(
     LaunchedEffect(state.currentBitmap, state.playback.currentFrame, cleanupStrokeRecords, state.motionObservationsByFrame, state.planarBoundariesByFrame, state.editorKeyframes) {
         val sourceBitmap = state.currentBitmap ?: return@LaunchedEffect
         if (cleanupStrokeRecords.isEmpty()) return@LaunchedEffect
+        // Take ownership of a stable frame snapshot before the playback decoder is
+        // allowed to recycle its previous preview bitmap.
+        val sourceSnapshot = runCatching {
+            sourceBitmap.copy(Bitmap.Config.ARGB_8888, true)
+        }.getOrNull() ?: return@LaunchedEffect
         val targetFrame = state.playback.currentFrame
         val records = cleanupStrokeRecords
         val motionByFrame = state.motionObservationsByFrame
@@ -482,8 +487,7 @@ fun ViewerScreen(
             val targetScaleX = sourceBitmap.width.toFloat() / targetTrackingWidth.coerceAtLeast(1)
             val targetScaleY = sourceBitmap.height.toFloat() / targetTrackingHeight.coerceAtLeast(1)
             val processed = withContext(Dispatchers.Default) {
-                val output = sourceBitmap.copy(Bitmap.Config.ARGB_8888, true)
-                    ?: return@withContext null
+                val output = sourceSnapshot
                 records.forEach { record ->
                     currentCoroutineContext().ensureActive()
                     val transformed = if (record.frameIndex == targetFrame) record.points else {
