@@ -243,11 +243,9 @@ fun ViewerScreen(
             pendingPlanarKeyframeInterval = null
             return@LaunchedEffect
         }
-        viewModel.pause()
-        viewModel.seekTo(startFrame)
-        val startState = viewModel.uiState.first {
-            it.playback.currentFrame == startFrame && it.currentBitmap != null
-        }
+        // Resolve the interval from its earlier manual anchor without seeking
+        // the visible playhead. The tracker decodes its own seed frame off-screen.
+        val startState = viewModel.uiState.value
         val pointBased = planarSelectionTool == "Manual Points"
         val seedPoints = com.trackstudio.app.viewmodel.PlanarTrackSeedResolver.resolve(
             frameIndex = startFrame,
@@ -269,7 +267,9 @@ fun ViewerScreen(
                 mode = trackingMode,
                 manualPoints = seedPoints,
                 manualSearchRadiusPx = planarManualSearchRadiusPx,
-                endFrameInclusive = endFrame
+                endFrameInclusive = endFrame,
+                startFrameOverride = startFrame,
+                publishPreviewFrames = false
             )
         } else {
             val surface = runCatching { PlanarSurface(seedPoints) }.getOrNull()
@@ -280,7 +280,9 @@ fun ViewerScreen(
                 viewModel.startPlanarAutoTrack(
                     surface = surface,
                     mode = trackingMode,
-                    endFrameInclusive = endFrame
+                    endFrameInclusive = endFrame,
+                    startFrameOverride = startFrame,
+                    publishPreviewFrames = false
                 )
             }
         }
@@ -806,12 +808,18 @@ fun ViewerScreen(
                                     ?: planarSurface?.boundary ?: state.planarDraftPoints
                             } else emptyList(),
                             planarReferenceBoundary = if (selectedTrackingMode == "Planar Tracker") {
-                                if (planarSelectionTool == "Manual Points") currentPlanarManualSeedPoints
-                                else com.trackstudio.app.viewmodel.PlanarTrackReferenceResolver.resolve(
+                                // The current tracked points are the destination, not the
+                                // reference plane. Keep the first manual seed/keyframe fixed
+                                // so the logo homography captures the surface's actual motion.
+                                com.trackstudio.app.viewmodel.PlanarTrackReferenceResolver.resolve(
                                     frameIndex = state.playback.currentFrame,
                                     frameBoundaries = state.planarBoundariesByFrame,
                                     keyframes = state.editorKeyframes,
-                                    fallback = planarSurface?.boundary ?: state.planarDraftPoints
+                                    fallback = if (planarSelectionTool == "Manual Points") {
+                                        state.planarManualPoints
+                                    } else {
+                                        planarSurface?.boundary ?: state.planarDraftPoints
+                                    }
                                 )
                             } else emptyList(),
                             connectPlanarBoundary = (planarSelectionTool == "Rectangle" || planarSelectionTool == "Polygon") &&
