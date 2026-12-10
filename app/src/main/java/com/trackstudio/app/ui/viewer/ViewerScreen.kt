@@ -212,12 +212,28 @@ fun ViewerScreen(
     var planarManualSearchRadiusPx by remember { mutableFloatStateOf(36f) }
     var planarSurface by remember { mutableStateOf<PlanarSurface?>(null) }
     var pendingPlanarKeyframeInterval by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var pendingMotionKeyframeInterval by remember { mutableStateOf<Pair<String, Pair<Int, Int>>?>(null) }
     LaunchedEffect(state.playback.currentFrame) {
         cleanupCloneSource = null
         cleanupCloneSnapshot = null
     }
     LaunchedEffect(state.planarDraftPoints) {
         planarSurface = runCatching { PlanarSurface(state.planarDraftPoints) }.getOrNull()
+    }
+    LaunchedEffect(pendingMotionKeyframeInterval) {
+        val pending = pendingMotionKeyframeInterval ?: return@LaunchedEffect
+        val (pointId, interval) = pending
+        val (startFrame, endFrame) = interval
+        if (endFrame <= startFrame || state.isMotionTracking) {
+            pendingMotionKeyframeInterval = null
+            return@LaunchedEffect
+        }
+        viewModel.seekTo(startFrame)
+        viewModel.uiState.first {
+            it.playback.currentFrame == startFrame && it.currentBitmap != null
+        }
+        viewModel.startMotionAutoTrack(pointId = pointId, endFrameInclusive = endFrame)
+        pendingMotionKeyframeInterval = null
     }
     LaunchedEffect(pendingPlanarKeyframeInterval, planarSelectionTool, planarFeatureMode) {
         val interval = pendingPlanarKeyframeInterval ?: return@LaunchedEffect
@@ -423,6 +439,21 @@ fun ViewerScreen(
         }
         planarSurface = runCatching { PlanarSurface(updated) }.getOrNull()
     }
+    fun scheduleMotionKeyframeInterval(pointId: String, frame: Int) {
+        if (state.isMotionTracking) return
+        val previousManualKey = state.editorKeyframes
+            .filter {
+                it.targetType == "MOTION_POINT" &&
+                    it.targetId == pointId &&
+                    it.frameIndex < frame &&
+                    (it.source.equals("MANUAL", ignoreCase = true) || it.locked)
+            }
+            .maxByOrNull { it.frameIndex }
+        if (previousManualKey != null && frame > previousManualKey.frameIndex) {
+            pendingMotionKeyframeInterval = pointId to (previousManualKey.frameIndex to frame)
+        }
+    }
+
     fun schedulePlanarKeyframeInterval(frame: Int) {
         if (state.isPlanarTracking) return
         val previousManualKey = state.editorKeyframes
@@ -979,6 +1010,7 @@ planeGridRotationX = planeGridRotationX,
                             val observation = point?.let { selected -> state.motionObservationsByFrame[frame].orEmpty().firstOrNull { it.pointId == selected.id } }
                             if (point != null && observation?.status != com.trackstudio.app.motion.model.MotionTrackStatus.LOST) {
                                 viewModel.addEditorKeyframe(point.id, "MOTION_POINT", listOf(observation?.x ?: point.x, observation?.y ?: point.y), "MANUAL")
+                                scheduleMotionKeyframeInterval(point.id, frame)
                             }
                             }
                             "Planar Tracker" -> {
