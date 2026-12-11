@@ -170,6 +170,23 @@ class PlanarTrackSeedResolverTest {
     }
 
     @Test
+    fun usesManualCircleSearchSeedsAsReferenceBeforeTrackingStarts() {
+        val seeds = listOf(
+            PlanarPoint(10.0, 12.0), PlanarPoint(90.0, 12.0),
+            PlanarPoint(90.0, 82.0), PlanarPoint(10.0, 82.0)
+        )
+
+        assertEquals(
+            seeds,
+            PlanarTrackReferenceResolver.resolve(
+                frameIndex = 0,
+                frameBoundaries = emptyMap(),
+                keyframes = emptyList(),
+                fallback = seeds
+            )
+        )
+    }
+
     fun usesCubicKeyframeInterpolationWhenNeighboringKeysAreAvailable() {
         val keys = listOf(0, 2, 4, 6).mapIndexed { index, frame ->
             val x = (frame * frame).toFloat()

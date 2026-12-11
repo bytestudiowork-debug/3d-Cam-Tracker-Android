@@ -75,6 +75,47 @@ object EditorKeyframeInterpolator {
 }
 
 /**
+ * Applies a user drag as an authoritative Motion Tracker correction.
+ * Stale automatic samples at and after the correction frame are removed, while
+ * later manual/locked anchors are preserved for the next tracking interval.
+ */
+object MotionTrackKeyframeEditor {
+    fun correctPointAtFrame(
+        keyframes: List<EditorKeyframe>,
+        pointId: String,
+        frameIndex: Int,
+        x: Float,
+        y: Float,
+        newKeyframeId: String
+    ): List<EditorKeyframe> {
+        if (pointId.isBlank() || frameIndex < 0 || !x.isFinite() || !y.isFinite()) return keyframes
+        val existingAtFrame = keyframes.firstOrNull {
+            it.targetType == "MOTION_POINT" && it.targetId == pointId && it.frameIndex == frameIndex
+        }
+        val withoutStaleAuto = keyframes.filterNot {
+            it.targetType == "MOTION_POINT" &&
+                it.targetId == pointId &&
+                it.frameIndex >= frameIndex &&
+                it.source.equals("AUTO", ignoreCase = true) &&
+                !it.locked
+        }
+        val corrected = EditorKeyframe(
+            id = existingAtFrame?.id ?: newKeyframeId,
+            frameIndex = frameIndex,
+            targetId = pointId,
+            targetType = "MOTION_POINT",
+            values = listOf(x, y),
+            source = "MANUAL",
+            locked = existingAtFrame?.locked ?: false,
+            confidence = 1f
+        )
+        return (withoutStaleAuto.filterNot {
+            it.targetType == "MOTION_POINT" && it.targetId == pointId && it.frameIndex == frameIndex
+        } + corrected).sortedWith(compareBy<EditorKeyframe> { it.frameIndex }.thenBy { it.targetId })
+    }
+}
+
+/**
  * Resolves a safe Motion Tracker seed at a user-selected restart frame.
  *
  * An exact manual/locked keyframe is authoritative over a stale LOST observation.
