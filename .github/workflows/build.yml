@@ -114,6 +114,7 @@ jobs:
         run: ./gradlew assembleRelease --stacktrace --no-daemon
 
       # PR builds still compile and run tests, but only branch/manual runs publish APK artifacts.
+      # Keep the release APK attached to the branch build for easy retrieval.
       - name: Upload release APK
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
