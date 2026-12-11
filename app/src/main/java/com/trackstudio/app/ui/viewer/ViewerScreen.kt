@@ -71,7 +71,6 @@ import com.trackstudio.app.tracking.PlanarSurface
 import com.trackstudio.app.tracking.PlanarTrackingMode
 import com.trackstudio.app.viewmodel.ViewerViewModel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
@@ -162,7 +161,6 @@ fun ViewerScreen(
     var cleanupCloneSource by remember { mutableStateOf<Offset?>(null) }
     var cleanupCloneSnapshot by remember { mutableStateOf<Bitmap?>(null) }
     var cleanupFrames by remember { mutableStateOf<Map<Int, Bitmap>>(emptyMap()) }
-    var cleanupRenderJob by remember { mutableStateOf<Job?>(null) }
     val cleanupRenderMutex = remember { Mutex() }
     var cleanupStrokeRecords by remember { mutableStateOf<List<TrackedCleanupStroke>>(emptyList()) }
     val latestCleanupStrokeRecords = rememberUpdatedState(cleanupStrokeRecords)
@@ -602,9 +600,9 @@ fun ViewerScreen(
     val motionProgressFrames = (state.motionTrackingProgress * state.playback.frameCount).toInt().coerceIn(0, state.playback.frameCount)
     val cleanupAvailable = (selectedTrackingMode == "Motion Tracking" && state.motionTrackingProgress >= 0.999f) ||
         (selectedTrackingMode == "Planar Tracker" && state.planarTrackingProgress >= 0.999f)
-    // Do not bind the processing job to LaunchedEffect cancellation: playback changes
-    // currentFrame every tick, which previously cancelled the brush render before it
-    // could finish. Each frame render now completes in the screen scope and is cached.
+    // Playback frames can arrive faster than a brush render. A single serialized
+    // renderer skips stale queued frames rather than cancelling useful work or running
+    // multiple full-frame bitmap copies concurrently.
     LaunchedEffect(state.currentBitmap, state.playback.currentFrame, cleanupStrokeRecords, state.motionObservationsByFrame, state.planarBoundariesByFrame, state.editorKeyframes) {
         if (state.currentBitmap == null || cleanupStrokeRecords.isEmpty()) return@LaunchedEffect
         val targetFrame = state.playback.currentFrame
@@ -615,7 +613,7 @@ fun ViewerScreen(
         // Brush rendering is serialized and conflated by frame: stale queued frames
         // are skipped instead of spawning competing full-frame bitmap jobs. The frame
         // copy itself runs off the UI thread so playback decoding stays responsive.
-        cleanupRenderJob = brushScope.launch {
+        brushScope.launch {
             cleanupRenderMutex.withLock {
                 val latestState = viewModel.uiState.value
                 if (latestState.playback.currentFrame != targetFrame ||
