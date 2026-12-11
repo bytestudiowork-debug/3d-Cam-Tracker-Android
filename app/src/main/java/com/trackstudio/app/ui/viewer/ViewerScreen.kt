@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,11 +71,12 @@ import com.trackstudio.app.tracking.PlanarSurface
 import com.trackstudio.app.tracking.PlanarTrackingMode
 import com.trackstudio.app.viewmodel.ViewerViewModel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 private data class TrackedCleanupStroke(
@@ -159,8 +161,9 @@ fun ViewerScreen(
     var cleanupCloneSource by remember { mutableStateOf<Offset?>(null) }
     var cleanupCloneSnapshot by remember { mutableStateOf<Bitmap?>(null) }
     var cleanupFrames by remember { mutableStateOf<Map<Int, Bitmap>>(emptyMap()) }
-    var cleanupRenderJob by remember { mutableStateOf<Job?>(null) }
+    val cleanupRenderMutex = remember { Mutex() }
     var cleanupStrokeRecords by remember { mutableStateOf<List<TrackedCleanupStroke>>(emptyList()) }
+    val latestCleanupStrokeRecords = rememberUpdatedState(cleanupStrokeRecords)
     var selectedPlanarManualPointIndex by remember { mutableIntStateOf(-1) }
     var selectedPlanarPointKind by remember { mutableStateOf("manual") }
     // Camera solve results should be visible immediately after a successful solve,
@@ -212,6 +215,7 @@ fun ViewerScreen(
     var planarManualSearchRadiusPx by remember { mutableFloatStateOf(36f) }
     var planarSurface by remember { mutableStateOf<PlanarSurface?>(null) }
     var pendingPlanarKeyframeInterval by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var planarKeyframeRecoveryActive by remember { mutableStateOf(false) }
     var pendingMotionKeyframeInterval by remember { mutableStateOf<Pair<String, Pair<Int, Int>>?>(null) }
     LaunchedEffect(state.playback.currentFrame) {
         cleanupCloneSource = null
@@ -235,6 +239,11 @@ fun ViewerScreen(
         }
         viewModel.startMotionAutoTrack(useColmapRecovery = colmapRecoveryEnabled, pointId = pointId, endFrameInclusive = endFrame)
         pendingMotionKeyframeInterval = null
+    }
+    LaunchedEffect(state.isPlanarTracking, planarKeyframeRecoveryActive) {
+        if (planarKeyframeRecoveryActive && !state.isPlanarTracking) {
+            planarKeyframeRecoveryActive = false
+        }
     }
     LaunchedEffect(pendingPlanarKeyframeInterval, planarSelectionTool, planarFeatureMode) {
         val interval = pendingPlanarKeyframeInterval ?: return@LaunchedEffect
@@ -261,6 +270,7 @@ fun ViewerScreen(
         val trackingMode = if (planarFeatureMode == "OpenCV + COLMAP SIFT") {
             PlanarTrackingMode.OPENCV_COLMAP_SIFT
         } else PlanarTrackingMode.OPENCV
+        planarKeyframeRecoveryActive = true
         if (pointBased) {
             viewModel.startPlanarAutoTrack(
                 surface = null,
@@ -590,26 +600,31 @@ fun ViewerScreen(
     val motionProgressFrames = (state.motionTrackingProgress * state.playback.frameCount).toInt().coerceIn(0, state.playback.frameCount)
     val cleanupAvailable = (selectedTrackingMode == "Motion Tracking" && state.motionTrackingProgress >= 0.999f) ||
         (selectedTrackingMode == "Planar Tracker" && state.planarTrackingProgress >= 0.999f)
-    // Do not bind the processing job to LaunchedEffect cancellation: playback changes
-    // currentFrame every tick, which previously cancelled the brush render before it
-    // could finish. Each frame render now completes in the screen scope and is cached.
+    // Playback frames can arrive faster than a brush render. A single serialized
+    // renderer skips stale queued frames rather than cancelling useful work or running
+    // multiple full-frame bitmap copies concurrently.
     LaunchedEffect(state.currentBitmap, state.playback.currentFrame, cleanupStrokeRecords, state.motionObservationsByFrame, state.planarBoundariesByFrame, state.editorKeyframes) {
-        val sourceBitmap = state.currentBitmap ?: return@LaunchedEffect
-        if (cleanupStrokeRecords.isEmpty()) return@LaunchedEffect
-        // Take ownership of a stable frame snapshot before the playback decoder is
-        // allowed to recycle its previous preview bitmap.
-        val sourceSnapshot = runCatching {
-            sourceBitmap.copy(Bitmap.Config.ARGB_8888, true)
-        }.getOrNull() ?: return@LaunchedEffect
+        if (state.currentBitmap == null || cleanupStrokeRecords.isEmpty()) return@LaunchedEffect
         val targetFrame = state.playback.currentFrame
         val records = cleanupStrokeRecords
         val motionByFrame = state.motionObservationsByFrame
         val planarByFrame = state.planarBoundariesByFrame
         val editorKeyframes = state.editorKeyframes
-        cleanupRenderJob?.cancel()
-        cleanupRenderJob = brushScope.launch {
-            var retainedSnapshot = false
-            try {
+        // Brush rendering is serialized and conflated by frame: stale queued frames
+        // are skipped instead of spawning competing full-frame bitmap jobs. The frame
+        // copy itself runs off the UI thread so playback decoding stays responsive.
+        brushScope.launch {
+            cleanupRenderMutex.withLock {
+                val latestState = viewModel.uiState.value
+                if (latestState.playback.currentFrame != targetFrame ||
+                    latestCleanupStrokeRecords.value != records
+                ) return@withLock
+                val sourceBitmap = latestState.currentBitmap ?: return@withLock
+                val sourceSnapshot = withContext(Dispatchers.Default) {
+                    runCatching { sourceBitmap.copy(Bitmap.Config.ARGB_8888, true) }.getOrNull()
+                } ?: return@withLock
+                var retainedSnapshot = false
+                try {
             val targetTrackingWidth = if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1) else sourceBitmap.width
             val targetTrackingHeight = if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1) else sourceBitmap.height
             val targetScaleX = sourceBitmap.width.toFloat() / targetTrackingWidth.coerceAtLeast(1)
@@ -678,7 +693,7 @@ fun ViewerScreen(
             // Ignore late results from an older brush edit; they must not overwrite
             // frames rendered with the latest stroke set.
             if (processed != null &&
-                cleanupStrokeRecords == records &&
+                latestCleanupStrokeRecords.value == records &&
                 viewModel.uiState.value.playback.currentFrame == targetFrame
             ) {
                 // Keep only the currently displayed edited frame. Retaining a full
@@ -686,8 +701,9 @@ fun ViewerScreen(
                 cleanupFrames = mapOf(targetFrame to processed)
                 retainedSnapshot = true
             }
-            } finally {
-                if (!retainedSnapshot && !sourceSnapshot.isRecycled) sourceSnapshot.recycle()
+                } finally {
+                    if (!retainedSnapshot && !sourceSnapshot.isRecycled) sourceSnapshot.recycle()
+                }
             }
         }
     }
@@ -958,7 +974,8 @@ planeGridRotationX = planeGridRotationX,
                             projectName = projectName,
                             fps = state.playback.fps,
                             frameCount = state.playback.frameCount,
-                            isAutoTracking = state.isAutoTracking || state.isMotionTracking || state.isPlanarTracking,
+                            isAutoTracking = state.isAutoTracking || state.isMotionTracking || (state.isPlanarTracking && !planarKeyframeRecoveryActive),
+                            isTrackingBusy = state.isAutoTracking || state.isMotionTracking || state.isPlanarTracking,
                             isTrackingPaused = state.isTrackingPaused,
                             trackingProgress = activeTrackingProgress,
                             trackingError = when (selectedTrackingMode) { "Motion Tracking" -> state.motionTrackingError; "Planar Tracker" -> state.planarTrackingError; else -> state.trackingError },
@@ -1117,7 +1134,8 @@ planeGridRotationX = planeGridRotationX,
                         projectName = projectName,
                         fps = state.playback.fps,
                         frameCount = state.playback.frameCount,
-                        isAutoTracking = state.isAutoTracking || state.isMotionTracking || state.isPlanarTracking,
+                        isAutoTracking = state.isAutoTracking || state.isMotionTracking || (state.isPlanarTracking && !planarKeyframeRecoveryActive),
+                        isTrackingBusy = state.isAutoTracking || state.isMotionTracking || state.isPlanarTracking,
                         isTrackingPaused = state.isTrackingPaused,
                         trackingProgress = activeTrackingProgress,
                         trackingError = when (selectedTrackingMode) { "Motion Tracking" -> state.motionTrackingError; "Planar Tracker" -> state.planarTrackingError; else -> state.trackingError },
