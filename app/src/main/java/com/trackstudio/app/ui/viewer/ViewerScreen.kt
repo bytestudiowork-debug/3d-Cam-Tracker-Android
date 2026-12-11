@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +76,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 private data class TrackedCleanupStroke(
@@ -160,6 +163,8 @@ fun ViewerScreen(
     var cleanupCloneSnapshot by remember { mutableStateOf<Bitmap?>(null) }
     var cleanupFrames by remember { mutableStateOf<Map<Int, Bitmap>>(emptyMap()) }
     var cleanupRenderJob by remember { mutableStateOf<Job?>(null) }
+    val cleanupRenderMutex = remember { Mutex() }
+    val latestCleanupStrokeRecords = rememberUpdatedState(cleanupStrokeRecords)
     var cleanupStrokeRecords by remember { mutableStateOf<List<TrackedCleanupStroke>>(emptyList()) }
     var selectedPlanarManualPointIndex by remember { mutableIntStateOf(-1) }
     var selectedPlanarPointKind by remember { mutableStateOf("manual") }
@@ -594,22 +599,27 @@ fun ViewerScreen(
     // currentFrame every tick, which previously cancelled the brush render before it
     // could finish. Each frame render now completes in the screen scope and is cached.
     LaunchedEffect(state.currentBitmap, state.playback.currentFrame, cleanupStrokeRecords, state.motionObservationsByFrame, state.planarBoundariesByFrame, state.editorKeyframes) {
-        val sourceBitmap = state.currentBitmap ?: return@LaunchedEffect
-        if (cleanupStrokeRecords.isEmpty()) return@LaunchedEffect
-        // Take ownership of a stable frame snapshot before the playback decoder is
-        // allowed to recycle its previous preview bitmap.
-        val sourceSnapshot = runCatching {
-            sourceBitmap.copy(Bitmap.Config.ARGB_8888, true)
-        }.getOrNull() ?: return@LaunchedEffect
+        if (state.currentBitmap == null || cleanupStrokeRecords.isEmpty()) return@LaunchedEffect
         val targetFrame = state.playback.currentFrame
         val records = cleanupStrokeRecords
         val motionByFrame = state.motionObservationsByFrame
         val planarByFrame = state.planarBoundariesByFrame
         val editorKeyframes = state.editorKeyframes
-        cleanupRenderJob?.cancel()
+        // Brush rendering is serialized and conflated by frame: stale queued frames
+        // are skipped instead of spawning competing full-frame bitmap jobs. The frame
+        // copy itself runs off the UI thread so playback decoding stays responsive.
         cleanupRenderJob = brushScope.launch {
-            var retainedSnapshot = false
-            try {
+            cleanupRenderMutex.withLock {
+                val latestState = viewModel.uiState.value
+                if (latestState.playback.currentFrame != targetFrame ||
+                    latestCleanupStrokeRecords.value != records
+                ) return@withLock
+                val sourceBitmap = latestState.currentBitmap ?: return@withLock
+                val sourceSnapshot = withContext(Dispatchers.Default) {
+                    runCatching { sourceBitmap.copy(Bitmap.Config.ARGB_8888, true) }.getOrNull()
+                } ?: return@withLock
+                var retainedSnapshot = false
+                try {
             val targetTrackingWidth = if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1) else sourceBitmap.width
             val targetTrackingHeight = if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1) else sourceBitmap.height
             val targetScaleX = sourceBitmap.width.toFloat() / targetTrackingWidth.coerceAtLeast(1)
@@ -686,8 +696,9 @@ fun ViewerScreen(
                 cleanupFrames = mapOf(targetFrame to processed)
                 retainedSnapshot = true
             }
-            } finally {
-                if (!retainedSnapshot && !sourceSnapshot.isRecycled) sourceSnapshot.recycle()
+                } finally {
+                    if (!retainedSnapshot && !sourceSnapshot.isRecycled) sourceSnapshot.recycle()
+                }
             }
         }
     }
