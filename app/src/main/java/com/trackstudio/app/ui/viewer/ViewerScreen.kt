@@ -164,8 +164,8 @@ fun ViewerScreen(
     var cleanupFrames by remember { mutableStateOf<Map<Int, Bitmap>>(emptyMap()) }
     var cleanupRenderJob by remember { mutableStateOf<Job?>(null) }
     val cleanupRenderMutex = remember { Mutex() }
-    val latestCleanupStrokeRecords = rememberUpdatedState(cleanupStrokeRecords)
     var cleanupStrokeRecords by remember { mutableStateOf<List<TrackedCleanupStroke>>(emptyList()) }
+    val latestCleanupStrokeRecords = rememberUpdatedState(cleanupStrokeRecords)
     var selectedPlanarManualPointIndex by remember { mutableIntStateOf(-1) }
     var selectedPlanarPointKind by remember { mutableStateOf("manual") }
     // Camera solve results should be visible immediately after a successful solve,
@@ -688,7 +688,7 @@ fun ViewerScreen(
             // Ignore late results from an older brush edit; they must not overwrite
             // frames rendered with the latest stroke set.
             if (processed != null &&
-                cleanupStrokeRecords == records &&
+                latestCleanupStrokeRecords.value == records &&
                 viewModel.uiState.value.playback.currentFrame == targetFrame
             ) {
                 // Keep only the currently displayed edited frame. Retaining a full
