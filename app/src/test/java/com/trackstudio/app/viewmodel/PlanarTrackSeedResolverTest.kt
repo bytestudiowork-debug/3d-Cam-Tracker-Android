@@ -170,7 +170,6 @@ class PlanarTrackSeedResolverTest {
     }
 
     @Test
-    @Test
     fun usesManualCircleSearchSeedsAsReferenceBeforeTrackingStarts() {
         val seeds = listOf(
             PlanarPoint(10.0, 12.0), PlanarPoint(90.0, 12.0),
