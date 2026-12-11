@@ -82,6 +82,7 @@ fun WorkspaceRightPanel(
     fps: Double,
     frameCount: Int,
     isAutoTracking: Boolean,
+    isTrackingBusy: Boolean,
     isTrackingPaused: Boolean,
     trackingProgress: CameraTrackingProgress?,
     trackingError: String?,
@@ -290,7 +291,7 @@ fun WorkspaceRightPanel(
 
         when (selectedTab) {
             "Tracking" -> TrackingToolsCard(
-                isAutoTracking, isTrackingPaused, trackingProgress, trackingError, trackingSummary,
+                isAutoTracking, isTrackingBusy, isTrackingPaused, trackingProgress, trackingError, trackingSummary,
                 hasCameraSolve, trackingExportMessage, onExportCameraSolve, onAutoTrack, onCancelAutoTrack,
                 onToggleTrackingPause, selectedTrackingMode, onTrackingModeSelected,
                 if (planarSelectionTool == "Manual Points") planarPointCount >= 4 else planarPointCount >= 3,
@@ -308,7 +309,7 @@ fun WorkspaceRightPanel(
                 onOpenReconstruction = onOpenReconstruction,
                 selectedTrackingMode = selectedTrackingMode,
                 onTrackingModeSelected = onTrackingModeSelected,
-                isAutoTracking = isAutoTracking,
+                isAutoTracking = isTrackingBusy,
                 planarSelectionTool = planarSelectionTool,
                 onPlanarSelectionToolChanged = onPlanarSelectionToolChanged,
                 onPlanarFinishPolygon = onPlanarFinishPolygon,
@@ -424,6 +425,7 @@ private fun ProjectDetailRow(label: String, value: String) {
 @Composable
 private fun TrackingToolsCard(
     isAutoTracking: Boolean,
+    isTrackingBusy: Boolean,
     isTrackingPaused: Boolean,
     progress: CameraTrackingProgress?,
     error: String?,
@@ -457,12 +459,12 @@ private fun TrackingToolsCard(
                 selected = selectedTrackingMode,
                 options = listOf("3D Cam Track", "Motion Tracking", "Planar Tracker"),
                 onSelected = onTrackingModeSelected,
-                enabled = !isAutoTracking
+                enabled = !isTrackingBusy
             )
             Box(
                 modifier = Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(8.dp))
                     .background(if (isAutoTracking) PanelSurfaceRaised else AccentPrimary)
-                    .clickable(enabled = !isAutoTracking && (selectedTrackingMode != "Planar Tracker" || planarSurfaceReady), onClick = onAutoTrack)
+                    .clickable(enabled = !isTrackingBusy && (selectedTrackingMode != "Planar Tracker" || planarSurfaceReady), onClick = onAutoTrack)
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -489,10 +491,10 @@ private fun TrackingToolsCard(
             }
             if (selectedTrackingMode == "Motion Tracking" || selectedTrackingMode == "Planar Tracker") {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PointModeButton("Add Point", pointInteractionMode == "ADD", !isAutoTracking) {
+                    PointModeButton("Add Point", pointInteractionMode == "ADD", !isTrackingBusy) {
                         onPointInteractionModeChanged("ADD")
                     }
-                    PointModeButton("Select Point", pointInteractionMode == "SELECT", !isAutoTracking) {
+                    PointModeButton("Select Point", pointInteractionMode == "SELECT", !isTrackingBusy) {
                         onPointInteractionModeChanged("SELECT")
                     }
                 }
