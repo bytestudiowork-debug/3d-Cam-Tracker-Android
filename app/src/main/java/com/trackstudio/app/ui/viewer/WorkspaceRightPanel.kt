@@ -168,7 +168,7 @@ fun WorkspaceRightPanel(
                         selected = selectedTrackingMode,
                         options = listOf("Motion Tracking", "Planar Tracker"),
                         onSelected = onTrackingModeSelected,
-                        enabled = !isAutoTracking
+                        enabled = !isTrackingBusy
                     )
                     Text("FRAME $currentFrame", color = TextSecondary, fontSize = 11.sp)
                     Text("KEYFRAMES · $keyframeCount", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
