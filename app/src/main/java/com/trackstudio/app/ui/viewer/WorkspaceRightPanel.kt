@@ -506,7 +506,7 @@ private fun TrackingToolsCard(
                         onClick = if (selectedTrackingMode == "Motion Tracking") onDeleteSelectedMotionPoint else onDeleteSelectedPlanarPoint,
                         modifier = Modifier.fillMaxWidth(),
                         height = 38.dp,
-                        enabled = !isAutoTracking
+                        enabled = !isTrackingBusy
                     )
                 }
                 if (selectedTrackingMode == "Motion Tracking") {
@@ -557,7 +557,7 @@ private fun TrackingToolsCard(
                         text = "Export Camera Solve",
                         onClick = onExportCameraSolve,
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !isAutoTracking
+                        enabled = !isTrackingBusy
                     )
                     trackingExportMessage?.let { message ->
                         Text(
