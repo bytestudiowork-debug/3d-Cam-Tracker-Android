@@ -217,6 +217,7 @@ fun ViewerScreen(
     var planarManualSearchRadiusPx by remember { mutableFloatStateOf(36f) }
     var planarSurface by remember { mutableStateOf<PlanarSurface?>(null) }
     var pendingPlanarKeyframeInterval by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var planarKeyframeRecoveryActive by remember { mutableStateOf(false) }
     var pendingMotionKeyframeInterval by remember { mutableStateOf<Pair<String, Pair<Int, Int>>?>(null) }
     LaunchedEffect(state.playback.currentFrame) {
         cleanupCloneSource = null
@@ -240,6 +241,11 @@ fun ViewerScreen(
         }
         viewModel.startMotionAutoTrack(useColmapRecovery = colmapRecoveryEnabled, pointId = pointId, endFrameInclusive = endFrame)
         pendingMotionKeyframeInterval = null
+    }
+    LaunchedEffect(state.isPlanarTracking, planarKeyframeRecoveryActive) {
+        if (planarKeyframeRecoveryActive && !state.isPlanarTracking) {
+            planarKeyframeRecoveryActive = false
+        }
     }
     LaunchedEffect(pendingPlanarKeyframeInterval, planarSelectionTool, planarFeatureMode) {
         val interval = pendingPlanarKeyframeInterval ?: return@LaunchedEffect
@@ -266,6 +272,7 @@ fun ViewerScreen(
         val trackingMode = if (planarFeatureMode == "OpenCV + COLMAP SIFT") {
             PlanarTrackingMode.OPENCV_COLMAP_SIFT
         } else PlanarTrackingMode.OPENCV
+        planarKeyframeRecoveryActive = true
         if (pointBased) {
             viewModel.startPlanarAutoTrack(
                 surface = null,
@@ -969,7 +976,8 @@ planeGridRotationX = planeGridRotationX,
                             projectName = projectName,
                             fps = state.playback.fps,
                             frameCount = state.playback.frameCount,
-                            isAutoTracking = state.isAutoTracking || state.isMotionTracking || state.isPlanarTracking,
+                            isAutoTracking = state.isAutoTracking || state.isMotionTracking || (state.isPlanarTracking && !planarKeyframeRecoveryActive),
+                            isTrackingBusy = state.isAutoTracking || state.isMotionTracking || state.isPlanarTracking,
                             isTrackingPaused = state.isTrackingPaused,
                             trackingProgress = activeTrackingProgress,
                             trackingError = when (selectedTrackingMode) { "Motion Tracking" -> state.motionTrackingError; "Planar Tracker" -> state.planarTrackingError; else -> state.trackingError },
