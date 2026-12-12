@@ -112,6 +112,19 @@ internal fun TrackingToolPopup(
     onPointInteractionModeChanged: (String) -> Unit,
     showPlaneGrid: Boolean,
     onPlaneGridChanged: (Boolean) -> Unit,
+    showTestObject: Boolean,
+    onTestObjectChanged: (Boolean) -> Unit,
+    testObjectTranslationX: Float,
+    testObjectTranslationY: Float,
+    testObjectTranslationZ: Float,
+    testObjectScale: Float,
+    testObjectRotationX: Float,
+    testObjectRotationY: Float,
+    testObjectRotationZ: Float,
+    onTestObjectTranslationChanged: (Float, Float, Float) -> Unit,
+    onTestObjectScaleChanged: (Float) -> Unit,
+    onTestObjectRotationChanged: (Float, Float, Float) -> Unit,
+    onResetTestObjectTransform: () -> Unit,
     planeGridTranslationX: Float,
     planeGridTranslationY: Float,
     planeGridTranslationZ: Float,
@@ -521,6 +534,26 @@ internal fun TrackingToolPopup(
                     Text("Translation and rotation are applied in the tracked surface's local preview space. Z uses perspective scale in this 2D viewer; it is not a metric world-depth measurement.", color = TextSecondary, fontSize = 10.sp)
                     Text("Reset logo transform", color = AccentPrimary, fontSize = 12.sp,
                         modifier = Modifier.clickable(onClick = onResetPlaneGridTransform).padding(5.dp))
+                    Text("PLANAR MATCH-MOVE TEST OBJECT", color = AccentPrimary, fontSize = 11.sp)
+                    PopupSwitch("Show Test Cube", showTestObject, onTestObjectChanged)
+                    Text("A perspective cube is projected onto the tracked plane. It follows the planar solve while these controls adjust its local placement.", color = TextSecondary, fontSize = 10.sp)
+                    Text("OBJECT TRANSLATION · X ${String.format(java.util.Locale.US, "%.2f", testObjectTranslationX)}", color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider("Object translation X", testObjectTranslationX, { onTestObjectTranslationChanged(it, testObjectTranslationY, testObjectTranslationZ) }, -2f..2f, onPopupTransparencyChanged)
+                    Text("Y ${String.format(java.util.Locale.US, "%.2f", testObjectTranslationY)}", color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider("Object translation Y", testObjectTranslationY, { onTestObjectTranslationChanged(testObjectTranslationX, it, testObjectTranslationZ) }, -2f..2f, onPopupTransparencyChanged)
+                    Text("Z / depth ${String.format(java.util.Locale.US, "%.2f", testObjectTranslationZ)}", color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider("Object depth", testObjectTranslationZ, { onTestObjectTranslationChanged(testObjectTranslationX, testObjectTranslationY, it) }, -2f..2f, onPopupTransparencyChanged)
+                    Text("OBJECT SCALE · ${String.format(java.util.Locale.US, "%.2f", testObjectScale)}×", color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider("Object scale", testObjectScale.coerceIn(0.1f, 5f), onTestObjectScaleChanged, 0.1f..5f, onPopupTransparencyChanged)
+                    Text("OBJECT ROTATION", color = AccentPrimary, fontSize = 11.sp)
+                    Text("X · ${testObjectRotationX.toInt()}°", color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider("Object rotation X", testObjectRotationX, { onTestObjectRotationChanged(it, testObjectRotationY, testObjectRotationZ) }, -180f..180f, onPopupTransparencyChanged)
+                    Text("Y · ${testObjectRotationY.toInt()}°", color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider("Object rotation Y", testObjectRotationY, { onTestObjectRotationChanged(testObjectRotationX, it, testObjectRotationZ) }, -180f..180f, onPopupTransparencyChanged)
+                    Text("Z · ${testObjectRotationZ.toInt()}°", color = TextPrimary, fontSize = 12.sp)
+                    PopupSlider("Object rotation Z", testObjectRotationZ, { onTestObjectRotationChanged(testObjectRotationX, testObjectRotationY, it) }, -180f..180f, onPopupTransparencyChanged)
+                    Text("Reset test object transform", color = AccentPrimary, fontSize = 12.sp,
+                        modifier = Modifier.clickable(onClick = onResetTestObjectTransform).padding(5.dp))
                     Text("3D OBJECT", color = AccentPrimary, fontSize = 11.sp)
                     PopupSwitch("Show Push Pin", showAnchorPin, onAnchorPinChanged)
                     Text("Push Pin rotation · ${motionPinRotationDegrees.toInt()}°", color = TextPrimary, fontSize = 12.sp)

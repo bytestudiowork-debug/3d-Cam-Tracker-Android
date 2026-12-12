@@ -180,6 +180,14 @@ fun ViewerScreen(
     var showAnchorOverlay by remember { mutableStateOf(false) }
     var showAnchorPin by remember { mutableStateOf(false) }
     var showPlaneGrid by remember { mutableStateOf(false) }
+    var showTestObject by remember { mutableStateOf(false) }
+    var testObjectTranslationX by remember { mutableFloatStateOf(0f) }
+    var testObjectTranslationY by remember { mutableFloatStateOf(0f) }
+    var testObjectTranslationZ by remember { mutableFloatStateOf(0f) }
+    var testObjectScale by remember { mutableFloatStateOf(1f) }
+    var testObjectRotationX by remember { mutableFloatStateOf(0f) }
+    var testObjectRotationY by remember { mutableFloatStateOf(0f) }
+    var testObjectRotationZ by remember { mutableFloatStateOf(0f) }
     var planeGridTranslationX by remember { mutableFloatStateOf(0f) }
     var planeGridTranslationY by remember { mutableFloatStateOf(0f) }
     var planeGridTranslationZ by remember { mutableFloatStateOf(0f) }
@@ -767,6 +775,14 @@ fun ViewerScreen(
                             anchorSegments = if (selectedTrackingMode == "3D Cam Track" && (showAnchorOverlay || (showAnchorPin && trackingMarkerStyle == "LOGO"))) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             showAnchorAxes = showAnchorOverlay,
                             showPlaneGrid = showPlaneGrid,
+                            showTestObject = showTestObject,
+                            testObjectTranslationX = testObjectTranslationX,
+                            testObjectTranslationY = testObjectTranslationY,
+                            testObjectTranslationZ = testObjectTranslationZ,
+                            testObjectScale = testObjectScale,
+                            testObjectRotationX = testObjectRotationX,
+                            testObjectRotationY = testObjectRotationY,
+                            testObjectRotationZ = testObjectRotationZ,
                             showAnchorPin = showAnchorPin && if (trackingMarkerStyle == "LOGO") {
                                 !state.isMotionTracking && !state.isPlanarTracking && !state.isAutoTracking &&
                                     ((selectedTrackingMode == "3D Cam Track" && state.cameraSolveAvailable) ||
@@ -1332,6 +1348,22 @@ planeGridRotationX = planeGridRotationX,
                 onClearMotionPoints = viewModel::clearMotionPoints,
                 showPlaneGrid = showPlaneGrid,
                 onPlaneGridChanged = { showPlaneGrid = it },
+                showTestObject = showTestObject,
+                onTestObjectChanged = { showTestObject = it },
+                testObjectTranslationX = testObjectTranslationX,
+                testObjectTranslationY = testObjectTranslationY,
+                testObjectTranslationZ = testObjectTranslationZ,
+                testObjectScale = testObjectScale,
+                testObjectRotationX = testObjectRotationX,
+                testObjectRotationY = testObjectRotationY,
+                testObjectRotationZ = testObjectRotationZ,
+                onTestObjectTranslationChanged = { x, y, z -> testObjectTranslationX = x; testObjectTranslationY = y; testObjectTranslationZ = z },
+                onTestObjectScaleChanged = { testObjectScale = it.coerceIn(0.1f, 5f) },
+                onTestObjectRotationChanged = { x, y, z -> testObjectRotationX = x; testObjectRotationY = y; testObjectRotationZ = z },
+                onResetTestObjectTransform = {
+                    testObjectTranslationX = 0f; testObjectTranslationY = 0f; testObjectTranslationZ = 0f
+                    testObjectScale = 1f; testObjectRotationX = 0f; testObjectRotationY = 0f; testObjectRotationZ = 0f
+                },
                 planeGridTranslationX = planeGridTranslationX,
                 planeGridTranslationY = planeGridTranslationY,
                 planeGridTranslationZ = planeGridTranslationZ,
@@ -1400,6 +1432,14 @@ private fun ViewerPanel(
     showAnchorAxes: Boolean,
     showAnchorPin: Boolean,
     showPlaneGrid: Boolean,
+    showTestObject: Boolean,
+    testObjectTranslationX: Float,
+    testObjectTranslationY: Float,
+    testObjectTranslationZ: Float,
+    testObjectScale: Float,
+    testObjectRotationX: Float,
+    testObjectRotationY: Float,
+    testObjectRotationZ: Float,
     trackingMarkerStyle: String,
     logoRotationX: Float,
     logoRotationY: Float,
@@ -1509,6 +1549,14 @@ private fun ViewerPanel(
             planarReferenceBoundary = planarReferenceBoundary,
             connectPlanarBoundary = connectPlanarBoundary,
             showPlaneGrid = showPlaneGrid,
+            showTestObject = showTestObject,
+            testObjectTranslationX = testObjectTranslationX,
+            testObjectTranslationY = testObjectTranslationY,
+            testObjectTranslationZ = testObjectTranslationZ,
+            testObjectScale = testObjectScale,
+            testObjectRotationX = testObjectRotationX,
+            testObjectRotationY = testObjectRotationY,
+            testObjectRotationZ = testObjectRotationZ,
             planeGridTranslationX = planeGridTranslationX,
             planeGridTranslationY = planeGridTranslationY,
             planeGridTranslationZ = planeGridTranslationZ,

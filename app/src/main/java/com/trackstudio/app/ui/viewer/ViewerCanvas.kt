@@ -178,6 +178,14 @@ fun ViewerCanvas(
     planarReferenceBoundary: List<PlanarPoint> = emptyList(),
     connectPlanarBoundary: Boolean = true,
     showPlaneGrid: Boolean = false,
+    showTestObject: Boolean = false,
+    testObjectTranslationX: Float = 0f,
+    testObjectTranslationY: Float = 0f,
+    testObjectTranslationZ: Float = 0f,
+    testObjectScale: Float = 1f,
+    testObjectRotationX: Float = 0f,
+    testObjectRotationY: Float = 0f,
+    testObjectRotationZ: Float = 0f,
     planeGridTranslationX: Float = 0f,
     planeGridTranslationY: Float = 0f,
     planeGridTranslationZ: Float = 0f,
@@ -706,7 +714,7 @@ fun ViewerCanvas(
                         }
                         drawCircle(color, 1.15.dp.toPx(), center)
                     }
-                    if (showPlaneGrid && planarBoundary.size >= 4) {
+                    if ((showPlaneGrid || showTestObject) && planarBoundary.size >= 4) {
                         val reference = planarReferenceBoundary.takeIf {
                             it.size == planarBoundary.size && it.size >= 4
                         } ?: planarBoundary
@@ -751,6 +759,7 @@ fun ViewerCanvas(
                                 val mappedV = 0.5f + (y3 + planeGridTranslationY * 0.5f) * perspective
                                 return project(mappedU, mappedV)
                             }
+                            if (showPlaneGrid) {
                             val left = 0.17f
                             val right = 0.83f
                             val top = 0.37f
@@ -786,6 +795,48 @@ fun ViewerCanvas(
                                         }
                                     )
                                     nativeCanvas.restoreToCount(checkpoint)
+                                }
+                            }
+                            }
+                            if (showTestObject) {
+                                fun objectPoint(u: Float, v: Float, depth: Float): Offset? {
+                                    val sx = (u - 0.5f) * testObjectScale.coerceIn(0.1f, 5f)
+                                    val sy = (v - 0.5f) * testObjectScale.coerceIn(0.1f, 5f)
+                                    val rx = Math.toRadians(testObjectRotationX.toDouble())
+                                    val ry = Math.toRadians(testObjectRotationY.toDouble())
+                                    val rz = Math.toRadians(testObjectRotationZ.toDouble())
+                                    val y1 = sy * kotlin.math.cos(rx).toFloat() - depth * kotlin.math.sin(rx).toFloat()
+                                    val z1 = sy * kotlin.math.sin(rx).toFloat() + depth * kotlin.math.cos(rx).toFloat()
+                                    val x2 = sx * kotlin.math.cos(ry).toFloat() + z1 * kotlin.math.sin(ry).toFloat()
+                                    val z2 = -sx * kotlin.math.sin(ry).toFloat() + z1 * kotlin.math.cos(ry).toFloat()
+                                    val x3 = x2 * kotlin.math.cos(rz).toFloat() - y1 * kotlin.math.sin(rz).toFloat()
+                                    val y3 = x2 * kotlin.math.sin(rz).toFloat() + y1 * kotlin.math.cos(rz).toFloat()
+                                    val perspective = (1f / (1f + z2 * 0.8f + testObjectTranslationZ * 0.15f).coerceAtLeast(0.2f)).coerceIn(0.25f, 4f)
+                                    return project(0.5f + (x3 + testObjectTranslationX * 0.5f) * perspective,
+                                        0.5f + (y3 + testObjectTranslationY * 0.5f) * perspective)
+                                }
+                                val a = 0.34f
+                                val b = 0.66f
+                                val d = 0.20f
+                                val cube = listOf(
+                                    objectPoint(a, a, 0f), objectPoint(b, a, 0f), objectPoint(b, b, 0f), objectPoint(a, b, 0f),
+                                    objectPoint(a + d, a - d, 0.25f), objectPoint(b + d, a - d, 0.25f),
+                                    objectPoint(b + d, b - d, 0.25f), objectPoint(a + d, b - d, 0.25f)
+                                )
+                                if (cube.all { it != null }) {
+                                    val p = cube.map { it!! }
+                                    val faces = listOf(listOf(0, 1, 2, 3), listOf(0, 1, 5, 4), listOf(1, 2, 6, 5))
+                                    val fills = listOf(Color(0x4436D9C5), Color(0x3358A6FF), Color(0x33FFFFFF))
+                                    faces.forEachIndexed { index, face ->
+                                        val path = Path().apply {
+                                            moveTo(p[face[0]].x, p[face[0]].y)
+                                            face.drop(1).forEach { pointIndex -> lineTo(p[pointIndex].x, p[pointIndex].y) }
+                                            close()
+                                        }
+                                        drawPath(path, fills[index])
+                                    }
+                                    listOf(0 to 1, 1 to 2, 2 to 3, 3 to 0, 4 to 5, 5 to 6, 6 to 7, 7 to 4, 0 to 4, 1 to 5, 2 to 6, 3 to 7)
+                                        .forEach { (from, to) -> drawLine(Color(0xFF36D9C5), p[from], p[to], strokeWidth = 2.dp.toPx()) }
                                 }
                             }
                         }
