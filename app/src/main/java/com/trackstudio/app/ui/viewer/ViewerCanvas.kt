@@ -865,6 +865,38 @@ fun ViewerCanvas(
                             coordinateScaleX * fitScale
                         drawCircleSearchReticle(center, searchRadius, visibleMarkerColor)
                     }
+                    // The same Show TrackStudio Logo switch also works in Motion Tracking.
+                    // Anchor the wordmark to the selected tracked point (or the first reliable
+                    // point when none is selected) so it follows the footage without another option.
+                    if (showPlaneGrid && planarBoundary.size < 4) {
+                        val logoObservation = motionObservations.firstOrNull {
+                            it.status == MotionTrackStatus.TRACKED && it.pointId == selectedMotionPointId
+                        } ?: motionObservations.firstOrNull { it.status == MotionTrackStatus.TRACKED }
+                        if (logoObservation != null) {
+                            val center = Offset(
+                                imageLeft + logoObservation.x * coordinateScaleX * fitScale,
+                                imageTop + logoObservation.y * coordinateScaleY * fitScale
+                            )
+                            val logoWidth = 104.dp.toPx()
+                            val logoHeight = logoWidth * trackStudioLogoBitmap.height / trackStudioLogoBitmap.width.toFloat()
+                            val nativeCanvas = drawContext.canvas.nativeCanvas
+                            val checkpoint = nativeCanvas.save()
+                            nativeCanvas.translate(center.x, center.y)
+                            nativeCanvas.rotate(logoRotationZ)
+                            val scaleX = kotlin.math.abs(kotlin.math.cos(Math.toRadians(logoRotationY.toDouble()))).toFloat().coerceAtLeast(0.12f)
+                            val scaleY = kotlin.math.abs(kotlin.math.cos(Math.toRadians(logoRotationX.toDouble()))).toFloat().coerceAtLeast(0.12f)
+                            nativeCanvas.scale(scaleX, scaleY)
+                            nativeCanvas.drawBitmap(
+                                trackStudioLogoBitmap,
+                                null,
+                                android.graphics.RectF(-logoWidth * 0.5f, -logoHeight * 0.5f, logoWidth * 0.5f, logoHeight * 0.5f),
+                                android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG).apply {
+                                    alpha = (markerOpacity.coerceIn(0f, 1f) * 255f).roundToInt()
+                                }
+                            )
+                            nativeCanvas.restoreToCount(checkpoint)
+                        }
+                    }
                     if (showAnchorAxes) anchorSegments.forEach { segment ->
                         val startPoint = Offset(
                             imageLeft + segment.startX * coordinateScaleX * fitScale,
