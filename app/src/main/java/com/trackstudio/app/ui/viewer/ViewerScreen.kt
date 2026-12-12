@@ -834,11 +834,14 @@ fun ViewerScreen(
                                 selectedPlanarManualPointIndex = -1
                             },
                             planarBoundary = if (selectedTrackingMode == "Planar Tracker") {
-                                if (planarSelectionTool == "Manual Points") currentPlanarManualSeedPoints
-                                else currentPlanarKeyframeBoundary.takeIf { it.size >= 3 }
+                                if (planarSelectionTool == "Manual Points") {
+                                    // Use current-frame Circle Search observations for match-move; original seeds are fallback only.
+                                    state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.size >= 4 }
+                                        ?: currentPlanarManualSeedPoints
+                                } else currentPlanarKeyframeBoundary.takeIf { it.size >= 3 }
                                     ?: state.planarBoundariesByFrame[state.playback.currentFrame]?.takeIf { it.size >= 3 }
                                     ?: planarSurface?.boundary ?: state.planarDraftPoints
-                            } else emptyList(),
+                                } else emptyList(),
                             planarReferenceBoundary = if (selectedTrackingMode == "Planar Tracker") {
                                 // The current tracked points are the destination, not the
                                 // reference plane. Keep the first manual seed/keyframe fixed
