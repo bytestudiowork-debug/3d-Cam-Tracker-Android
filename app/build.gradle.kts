@@ -52,8 +52,11 @@ android {
             // Optimized/minified release APK, signed with the CI debug key for device testing.
             // Replace this with a private release keystore before Play Store publication.
             signingConfig = signingConfigs.getByName("debug")
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // Keep release bytecode/resources intact while diagnosing device-only startup
+            // crashes. R8/resource shrinking can remove JNI/reflection/Compose-linked code
+            // that is exercised only on real devices and not by the emulator test suite.
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         debug {
