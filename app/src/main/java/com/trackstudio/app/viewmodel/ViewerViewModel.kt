@@ -90,6 +90,22 @@ data class CameraTrackingSummary(
     val globalRotationIterations: Int = 0
 )
 
+data class ViewerOverlaySettings(
+    val cleanupBrushMode: String = "OFF", val cleanupBrushColorArgb: Int = 0xFFFF5252.toInt(),
+    val cleanupBrushColors: List<Int> = emptyList(), val cleanupBrushRadiusPx: Float = 18f,
+    val markerColorArgb: Int = 0xFF00E5FF.toInt(), val markerSizeDp: Float = 3f, val markerOutline: Boolean = false,
+    val markerOpacity: Float = 0.78f, val motionPinRotationDegrees: Float = 0f,
+    val showAnchorOverlay: Boolean = false, val showAnchorPin: Boolean = false, val showPlaneGrid: Boolean = false,
+    val showTestObject: Boolean = false,
+    val testObjectTranslationX: Float = 0f, val testObjectTranslationY: Float = 0f, val testObjectTranslationZ: Float = 0f,
+    val testObjectScale: Float = 1f, val testObjectRotationX: Float = 0f, val testObjectRotationY: Float = 0f, val testObjectRotationZ: Float = 0f,
+    val planeGridTranslationX: Float = 0f, val planeGridTranslationY: Float = 0f, val planeGridTranslationZ: Float = 0f,
+    val planeGridScale: Float = 1f, val planeGridRotationX: Float = 0f, val planeGridRotationY: Float = 0f, val planeGridRotationZ: Float = 0f,
+    val trackingMarkerStyle: String = "PIN", val logoRotationX: Float = 0f, val logoRotationY: Float = 0f, val logoRotationZ: Float = 0f,
+    val anchorLineWidthDp: Float = 2.2f, val motionSearchRadiusPx: Float = 36f, val planarManualSearchRadiusPx: Float = 36f,
+    val showMotionPlanarPoints: Boolean = true, val showTrackPointsOverlay: Boolean = false
+)
+
 data class ViewerUiState(
     val playback: PlaybackState = PlaybackState(),
     val currentBitmap: Bitmap? = null,
@@ -135,6 +151,7 @@ data class ViewerUiState(
     val lastCompletedTrackingMode: String? = null,
     val planarTrackingError: String? = null,
     val editorKeyframes: List<EditorKeyframe> = emptyList(),
+    val overlaySettings: ViewerOverlaySettings = ViewerOverlaySettings(),
     val canUndo: Boolean = false,
     val canRedo: Boolean = false
 )
@@ -164,7 +181,9 @@ private data class EditorSnapshot(
     val cameraLandmarks: List<CameraLandmark>,
     val trackingSummary: CameraTrackingSummary?,
     val cameraSolveAvailable: Boolean,
-    val editorKeyframes: List<EditorKeyframe>
+    val editorKeyframes: List<EditorKeyframe>,
+    val overlaySettings: ViewerOverlaySettings,
+    val playbackSpeed: Double
 )
 
 class ViewerViewModel(
@@ -513,7 +532,9 @@ class ViewerViewModel(
             cameraLandmarks = state.cameraLandmarks,
             trackingSummary = state.trackingSummary,
             cameraSolveAvailable = state.cameraSolveAvailable,
-            editorKeyframes = state.editorKeyframes
+            editorKeyframes = state.editorKeyframes,
+            overlaySettings = state.overlaySettings,
+            playbackSpeed = state.playback.speed
         )
     }
 
@@ -536,6 +557,7 @@ class ViewerViewModel(
         val trimEnd = snapshot.trimEndFrame.coerceIn(trimStart, lastFrame)
         val currentFrame = state.playback.currentFrame.coerceIn(trimStart, trimEnd)
         playbackController.setRange(trimStart, trimEnd)
+        playbackController.setSpeed(snapshot.playbackSpeed)
         if (currentFrame != state.playback.currentFrame) playbackController.seekTo(currentFrame)
         val segments = anchorProjectionContext?.let {
             TrackingAnchorProjector.project(
@@ -549,7 +571,8 @@ class ViewerViewModel(
                 playback = it.playback.copy(
                     currentFrame = currentFrame,
                     trimStartFrame = trimStart,
-                    trimEndFrame = trimEnd
+                    trimEndFrame = trimEnd,
+                    speed = snapshot.playbackSpeed
                 ),
                 anchorPositionX = snapshot.anchorPositionX,
                 anchorPositionY = snapshot.anchorPositionY,
@@ -575,6 +598,7 @@ class ViewerViewModel(
                 trackingSummary = snapshot.trackingSummary,
                 cameraSolveAvailable = snapshot.cameraSolveAvailable,
                 editorKeyframes = snapshot.editorKeyframes,
+                overlaySettings = snapshot.overlaySettings,
                 canUndo = undoHistory.isNotEmpty(),
                 canRedo = redoHistory.isNotEmpty()
             )
@@ -641,6 +665,8 @@ class ViewerViewModel(
 
     fun setPlaybackSpeed(speed: Double) {
         val safeSpeed = speed.coerceIn(0.25, 2.0)
+        if (_uiState.value.playback.speed == safeSpeed) return
+        recordEditorHistory("playback_speed")
         playbackController.setSpeed(safeSpeed)
         _uiState.update {
             it.copy(playback = it.playback.copy(speed = safeSpeed))
@@ -1437,10 +1463,22 @@ class ViewerViewModel(
     }
 
     fun setEditorKeyframeLocked(id: String, locked: Boolean) {
-        _uiState.update { state ->
-            state.copy(editorKeyframes = state.editorKeyframes.map { if (it.id == id) it.copy(locked = locked) else it })
+        val state = _uiState.value
+        val keyframe = state.editorKeyframes.firstOrNull { it.id == id } ?: return
+        if (keyframe.locked == locked) return
+        recordEditorHistory("editor_keyframe_lock_$id")
+        _uiState.update { current ->
+            current.copy(editorKeyframes = current.editorKeyframes.map { if (it.id == id) it.copy(locked = locked) else it })
         }
         persistEditorTrackingResults()
+    }
+
+    fun updateOverlaySettings(historyGroup: String, transform: (ViewerOverlaySettings) -> ViewerOverlaySettings) {
+        val current = _uiState.value.overlaySettings
+        val updated = transform(current)
+        if (updated == current) return
+        recordEditorHistory("overlay_$historyGroup")
+        _uiState.update { it.copy(overlaySettings = updated) }
     }
 
     fun setPlanarTrackingError(message: String) {

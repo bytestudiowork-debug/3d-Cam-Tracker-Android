@@ -162,6 +162,7 @@ fun ViewerScreen(
     var cleanupCloneSnapshot by remember { mutableStateOf<Bitmap?>(null) }
     var cleanupFrames by remember { mutableStateOf<Map<Int, Bitmap>>(emptyMap()) }
     val cleanupRenderMutex = remember { Mutex() }
+    var cleanupRenderJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var cleanupStrokeRecords by remember { mutableStateOf<List<TrackedCleanupStroke>>(emptyList()) }
     val latestCleanupStrokeRecords = rememberUpdatedState(cleanupStrokeRecords)
     var selectedPlanarManualPointIndex by remember { mutableIntStateOf(-1) }
@@ -225,6 +226,45 @@ fun ViewerScreen(
     var pendingPlanarKeyframeInterval by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var planarKeyframeRecoveryActive by remember { mutableStateOf(false) }
     var pendingMotionKeyframeInterval by remember { mutableStateOf<Pair<String, Pair<Int, Int>>?>(null) }
+    LaunchedEffect(state.overlaySettings) {
+        val settings = state.overlaySettings
+        cleanupBrushMode = settings.cleanupBrushMode
+        cleanupBrushColorArgb = settings.cleanupBrushColorArgb
+        cleanupBrushColors = settings.cleanupBrushColors
+        cleanupBrushRadiusPx = settings.cleanupBrushRadiusPx
+        markerColorArgb = settings.markerColorArgb
+        markerSizeDp = settings.markerSizeDp
+        markerOutline = settings.markerOutline
+        markerOpacity = settings.markerOpacity
+        motionPinRotationDegrees = settings.motionPinRotationDegrees
+        showAnchorOverlay = settings.showAnchorOverlay
+        showAnchorPin = settings.showAnchorPin
+        showPlaneGrid = settings.showPlaneGrid
+        showTestObject = settings.showTestObject
+        testObjectTranslationX = settings.testObjectTranslationX
+        testObjectTranslationY = settings.testObjectTranslationY
+        testObjectTranslationZ = settings.testObjectTranslationZ
+        testObjectScale = settings.testObjectScale
+        testObjectRotationX = settings.testObjectRotationX
+        testObjectRotationY = settings.testObjectRotationY
+        testObjectRotationZ = settings.testObjectRotationZ
+        planeGridTranslationX = settings.planeGridTranslationX
+        planeGridTranslationY = settings.planeGridTranslationY
+        planeGridTranslationZ = settings.planeGridTranslationZ
+        planeGridScale = settings.planeGridScale
+        planeGridRotationX = settings.planeGridRotationX
+        planeGridRotationY = settings.planeGridRotationY
+        planeGridRotationZ = settings.planeGridRotationZ
+        trackingMarkerStyle = settings.trackingMarkerStyle
+        logoRotationX = settings.logoRotationX
+        logoRotationY = settings.logoRotationY
+        logoRotationZ = settings.logoRotationZ
+        anchorLineWidthDp = settings.anchorLineWidthDp
+        motionSearchRadiusPx = settings.motionSearchRadiusPx
+        planarManualSearchRadiusPx = settings.planarManualSearchRadiusPx
+        showMotionPlanarPoints = settings.showMotionPlanarPoints
+        showTrackPointsOverlay = settings.showTrackPointsOverlay
+    }
     LaunchedEffect(state.playback.currentFrame) {
         cleanupCloneSource = null
         cleanupCloneSnapshot = null
@@ -612,7 +652,12 @@ fun ViewerScreen(
     // renderer skips stale queued frames rather than cancelling useful work or running
     // multiple full-frame bitmap copies concurrently.
     LaunchedEffect(state.currentBitmap, state.playback.currentFrame, cleanupStrokeRecords, state.motionObservationsByFrame, state.planarBoundariesByFrame, state.editorKeyframes) {
-        if (state.currentBitmap == null || cleanupStrokeRecords.isEmpty()) return@LaunchedEffect
+        cleanupRenderJob?.cancel()
+        cleanupRenderJob = null
+        if (state.currentBitmap == null || cleanupStrokeRecords.isEmpty()) {
+            cleanupFrames = emptyMap()
+            return@LaunchedEffect
+        }
         val targetFrame = state.playback.currentFrame
         val records = cleanupStrokeRecords
         val motionByFrame = state.motionObservationsByFrame
@@ -621,7 +666,7 @@ fun ViewerScreen(
         // Brush rendering is serialized and conflated by frame: stale queued frames
         // are skipped instead of spawning competing full-frame bitmap jobs. The frame
         // copy itself runs off the UI thread so playback decoding stays responsive.
-        brushScope.launch {
+        cleanupRenderJob = brushScope.launch {
             cleanupRenderMutex.withLock {
                 val latestState = viewModel.uiState.value
                 if (latestState.playback.currentFrame != targetFrame ||
@@ -870,7 +915,7 @@ planeGridRotationX = planeGridRotationX,
                                 currentPlanarManualSeedPoints
                             } else emptyList(),
                             planarManualSearchRadiusPx = planarManualSearchRadiusPx,
-                            onPlanarManualSearchRadiusChanged = { planarManualSearchRadiusPx = it.coerceIn(12f, 240f) },
+                            onPlanarManualSearchRadiusChanged = { radius -> val safe = radius.coerceIn(12f, 240f); viewModel.updateOverlaySettings("planar_search_radius") { s -> s.copy(planarManualSearchRadiusPx = safe) }; planarManualSearchRadiusPx = safe },
                             allowPointEditing = selectedTrackingMode == "Motion Tracking" && cleanupBrushMode == "OFF" && !(state.isMotionTracking || state.isAutoTracking || state.isPlanarTracking),
                             // Video observations are measured in the smaller tracking
                             // proxy and projected onto the clearer viewer proxy.
@@ -1063,7 +1108,7 @@ planeGridRotationX = planeGridRotationX,
                                 cleanupBrushColorArgb = it
                                 if (it !in cleanupBrushColors) cleanupBrushColors = cleanupBrushColors + it
                             },
-                            onCleanupBrushRadiusChanged = { cleanupBrushRadiusPx = it.coerceIn(4f, 90f) },
+                            onCleanupBrushRadiusChanged = { val radius = it.coerceIn(4f, 90f); viewModel.updateOverlaySettings("cleanup_radius") { s -> s.copy(cleanupBrushRadiusPx = radius) }; cleanupBrushRadiusPx = radius },
                             onResetCleanupCloneSource = { cleanupCloneSource = null; cleanupCloneSnapshot = null },
                             selectedPlanarManualPointIndex = selectedPlanarManualPointIndex,
                             onDeleteSelectedPlanarPoint = {
@@ -1260,6 +1305,9 @@ planeGridRotationX = planeGridRotationX,
                         cleanupBrushColors = cleanupBrushColors,
                         cleanupBrushRadiusPx = cleanupBrushRadiusPx,
                         onCleanupBrushModeChanged = { mode ->
+                            viewModel.updateOverlaySettings("cleanup_mode") { it.copy(cleanupBrushMode = mode,
+                                cleanupBrushColors = if (mode == "OFF") emptyList() else it.cleanupBrushColors,
+                                cleanupBrushColorArgb = if (mode == "OFF") 0xFFFF5252.toInt() else it.cleanupBrushColorArgb) }
                             cleanupBrushMode = mode
                             if (mode == "OFF") {
                                 cleanupBrushColors = emptyList()
@@ -1267,6 +1315,7 @@ planeGridRotationX = planeGridRotationX,
                             }
                         },
                         onCleanupBrushColorChanged = { color ->
+                            viewModel.updateOverlaySettings("cleanup_color") { it.copy(cleanupBrushColorArgb = color, cleanupBrushColors = if (color in it.cleanupBrushColors) it.cleanupBrushColors else it.cleanupBrushColors + color) }
                             cleanupBrushColorArgb = color
                             if (color !in cleanupBrushColors) cleanupBrushColors = cleanupBrushColors + color
                         },
@@ -1327,7 +1376,9 @@ planeGridRotationX = planeGridRotationX,
                 },
                 motionSearchRadiusPx = state.motionPoints.firstOrNull { it.id == selectedMotionPointId }?.searchRadiusPx ?: motionSearchRadiusPx,
                 onMotionSearchRadiusChanged = { radius ->
-                    motionSearchRadiusPx = radius
+                    val safeRadius = radius.coerceIn(12f, 240f)
+                    if (selectedMotionPointId == null) viewModel.updateOverlaySettings("motion_search_radius") { it.copy(motionSearchRadiusPx = safeRadius) }
+                    motionSearchRadiusPx = safeRadius
                     selectedMotionPointId?.let { viewModel.setMotionPointSearchRadius(it, radius) }
                 },
                 motionTrackEndFrame = motionTrackEndFrame,
@@ -1350,9 +1401,9 @@ planeGridRotationX = planeGridRotationX,
                 onPlanarClearSurface = { clearPlanarSelection(removeKeyframes = true) },
                 onClearMotionPoints = viewModel::clearMotionPoints,
                 showPlaneGrid = showPlaneGrid,
-                onPlaneGridChanged = { showPlaneGrid = it },
+                onPlaneGridChanged = { viewModel.updateOverlaySettings("plane_grid_visibility") { s -> s.copy(showPlaneGrid = it) }; showPlaneGrid = it },
                 showTestObject = showTestObject,
-                onTestObjectChanged = { showTestObject = it },
+                onTestObjectChanged = { viewModel.updateOverlaySettings("test_object_visibility") { s -> s.copy(showTestObject = it) }; showTestObject = it },
                 testObjectTranslationX = testObjectTranslationX,
                 testObjectTranslationY = testObjectTranslationY,
                 testObjectTranslationZ = testObjectTranslationZ,
@@ -1360,10 +1411,11 @@ planeGridRotationX = planeGridRotationX,
                 testObjectRotationX = testObjectRotationX,
                 testObjectRotationY = testObjectRotationY,
                 testObjectRotationZ = testObjectRotationZ,
-                onTestObjectTranslationChanged = { x, y, z -> testObjectTranslationX = x; testObjectTranslationY = y; testObjectTranslationZ = z },
-                onTestObjectScaleChanged = { testObjectScale = it.coerceIn(0.1f, 5f) },
-                onTestObjectRotationChanged = { x, y, z -> testObjectRotationX = x; testObjectRotationY = y; testObjectRotationZ = z },
+                onTestObjectTranslationChanged = { x, y, z -> viewModel.updateOverlaySettings("test_object_translation") { it.copy(testObjectTranslationX = x, testObjectTranslationY = y, testObjectTranslationZ = z) }; testObjectTranslationX = x; testObjectTranslationY = y; testObjectTranslationZ = z },
+                onTestObjectScaleChanged = { val scale = it.coerceIn(0.1f, 5f); viewModel.updateOverlaySettings("test_object_scale") { s -> s.copy(testObjectScale = scale) }; testObjectScale = scale },
+                onTestObjectRotationChanged = { x, y, z -> viewModel.updateOverlaySettings("test_object_rotation") { it.copy(testObjectRotationX = x, testObjectRotationY = y, testObjectRotationZ = z) }; testObjectRotationX = x; testObjectRotationY = y; testObjectRotationZ = z },
                 onResetTestObjectTransform = {
+                    viewModel.updateOverlaySettings("test_object_reset") { it.copy(testObjectTranslationX = 0f, testObjectTranslationY = 0f, testObjectTranslationZ = 0f, testObjectScale = 1f, testObjectRotationX = 0f, testObjectRotationY = 0f, testObjectRotationZ = 0f) }
                     testObjectTranslationX = 0f; testObjectTranslationY = 0f; testObjectTranslationZ = 0f
                     testObjectScale = 1f; testObjectRotationX = 0f; testObjectRotationY = 0f; testObjectRotationZ = 0f
                 },
@@ -1371,17 +1423,20 @@ planeGridRotationX = planeGridRotationX,
                 planeGridTranslationY = planeGridTranslationY,
                 planeGridTranslationZ = planeGridTranslationZ,
                 planeGridScale = planeGridScale,
-                onPlaneGridScaleChanged = { planeGridScale = it.coerceIn(0.1f, 5f) },
+                onPlaneGridScaleChanged = { val scale = it.coerceIn(0.1f, 5f); viewModel.updateOverlaySettings("plane_grid_scale") { s -> s.copy(planeGridScale = scale) }; planeGridScale = scale },
                 planeGridRotationX = planeGridRotationX,
                 planeGridRotationY = planeGridRotationY,
                 planeGridRotationZ = planeGridRotationZ,
                 onPlaneGridTranslationChanged = { x, y, z ->
+                    viewModel.updateOverlaySettings("plane_grid_translation") { it.copy(planeGridTranslationX = x, planeGridTranslationY = y, planeGridTranslationZ = z) }
                     planeGridTranslationX = x; planeGridTranslationY = y; planeGridTranslationZ = z
                 },
                 onPlaneGridRotationChanged = { x, y, z ->
+                    viewModel.updateOverlaySettings("plane_grid_rotation") { it.copy(planeGridRotationX = x, planeGridRotationY = y, planeGridRotationZ = z) }
                     planeGridRotationX = x; planeGridRotationY = y; planeGridRotationZ = z
                 },
                 onResetPlaneGridTransform = {
+                    viewModel.updateOverlaySettings("plane_grid_reset") { it.copy(planeGridTranslationX = 0f, planeGridTranslationY = 0f, planeGridTranslationZ = 0f, planeGridScale = 1f, planeGridRotationX = 0f, planeGridRotationY = 0f, planeGridRotationZ = 0f) }
                     planeGridTranslationX = 0f; planeGridTranslationY = 0f; planeGridTranslationZ = 0f
                     planeGridScale = 1f
                     planeGridRotationX = 0f; planeGridRotationY = 0f; planeGridRotationZ = 0f
@@ -1397,17 +1452,17 @@ planeGridRotationX = planeGridRotationX,
                 logoRotationX = logoRotationX,
                 logoRotationY = logoRotationY,
                 logoRotationZ = logoRotationZ,
-                onLogoRotationChanged = { x, y, z -> logoRotationX = x; logoRotationY = y; logoRotationZ = z },
-                onAnchorChanged = { showAnchorOverlay = it },
-                onAnchorPinChanged = { showAnchorPin = it },
+                onLogoRotationChanged = { x, y, z -> viewModel.updateOverlaySettings("logo_rotation") { it.copy(logoRotationX = x, logoRotationY = y, logoRotationZ = z) }; logoRotationX = x; logoRotationY = y; logoRotationZ = z },
+                onAnchorChanged = { viewModel.updateOverlaySettings("anchor_visibility") { s -> s.copy(showAnchorOverlay = it) }; showAnchorOverlay = it },
+                onAnchorPinChanged = { viewModel.updateOverlaySettings("anchor_pin_visibility") { s -> s.copy(showAnchorPin = it) }; showAnchorPin = it },
                 onColmapRecoveryChanged = { colmapRecoveryEnabled = it },
                 onAnchorPositionChanged = viewModel::setAnchorPosition,
                 onAnchorAxisLengthChanged = viewModel::setAnchorAxisLength,
-                onAnchorLineWidthChanged = { anchorLineWidthDp = it },
+                onAnchorLineWidthChanged = { viewModel.updateOverlaySettings("anchor_line_width") { s -> s.copy(anchorLineWidthDp = it) }; anchorLineWidthDp = it },
                 onResetAnchor = viewModel::resetAnchorPosition,
                 showTracks = showTrackPointsOverlay,
                 showMotionPlanarPoints = showMotionPlanarPoints,
-                onMotionPlanarPointsChanged = { showMotionPlanarPoints = it },
+                onMotionPlanarPointsChanged = { viewModel.updateOverlaySettings("motion_planar_visibility") { s -> s.copy(showMotionPlanarPoints = it) }; showMotionPlanarPoints = it },
                 markerColorArgb = markerColorArgb,
                 markerSizeDp = markerSizeDp,
                 markerOutline = markerOutline,
@@ -1415,12 +1470,12 @@ planeGridRotationX = planeGridRotationX,
                 popupTransparency = popupTransparency,
                 onPopupTransparencyChanged = { dragging -> popupTransparency = if (dragging) 1f else 0f },
                 motionPinRotationDegrees = motionPinRotationDegrees,
-                onMotionPinRotationChanged = { motionPinRotationDegrees = it },
-                onMarkerOpacityChanged = { markerOpacity = it },
-                onMarkerColorChanged = { markerColorArgb = it },
-                onMarkerSizeChanged = { markerSizeDp = it },
-                onMarkerOutlineChanged = { markerOutline = it },
-                onTracksChanged = { showTrackPointsOverlay = it },
+                onMotionPinRotationChanged = { viewModel.updateOverlaySettings("motion_pin_rotation") { s -> s.copy(motionPinRotationDegrees = it) }; motionPinRotationDegrees = it },
+                onMarkerOpacityChanged = { viewModel.updateOverlaySettings("marker_opacity") { s -> s.copy(markerOpacity = it) }; markerOpacity = it },
+                onMarkerColorChanged = { viewModel.updateOverlaySettings("marker_color") { s -> s.copy(markerColorArgb = it) }; markerColorArgb = it },
+                onMarkerSizeChanged = { viewModel.updateOverlaySettings("marker_size") { s -> s.copy(markerSizeDp = it) }; markerSizeDp = it },
+                onMarkerOutlineChanged = { viewModel.updateOverlaySettings("marker_outline") { s -> s.copy(markerOutline = it) }; markerOutline = it },
+                onTracksChanged = { viewModel.updateOverlaySettings("track_overlay_visibility") { s -> s.copy(showTrackPointsOverlay = it) }; showTrackPointsOverlay = it },
                 onDismiss = { activeToolPopup = null }
             )
         }
