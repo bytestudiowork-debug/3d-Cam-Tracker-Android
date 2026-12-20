@@ -140,6 +140,10 @@ fun ViewerScreen(
         val mapped = videoTimeline?.positionMsForFrame(frame)
         return mapped ?: (frame.coerceAtLeast(0) * 1000.0 / fps.coerceAtLeast(1.0)).toLong()
     }
+    DisposableEffect(videoPlayer) {
+        val player = videoPlayer
+        onDispose { player?.release() }
+    }
     DisposableEffect(videoPlayer, videoTimeline) {
         val player = videoPlayer
         if (player == null) return@DisposableEffect onDispose { }
@@ -157,7 +161,7 @@ fun ViewerScreen(
             }
         }
         player.addListener(listener)
-        onDispose { player.removeListener(listener); player.release() }
+        onDispose { player.removeListener(listener) }
     }
     val brushScope = rememberCoroutineScope()
     val cameraSolveExportLauncher = rememberLauncherForActivityResult(
