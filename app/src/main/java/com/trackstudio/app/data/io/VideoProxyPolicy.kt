@@ -3,11 +3,8 @@ package com.trackstudio.app.data.io
 import com.trackstudio.app.data.model.ProxyResolution
 
 /**
- * Conservative automatic working-resolution policy for video projects.
- *
- * Video originals are never modified. Small footage stays full-size to retain
- * feature detail; 1080p/1440p footage is reduced by half, while long/high-load
- * 4K footage uses a quarter-size tracking copy. The viewer copy is kept larger.
+ * Keeps video working frames at the same power-of-two decode size used for
+ * imported image sequences. Original video media is never modified.
  */
 object VideoProxyPolicy {
     fun recommendedViewerScale(width: Int, height: Int, trackingScale: Float): Float {
@@ -20,6 +17,20 @@ object VideoProxyPolicy {
         return maxOf(trackingScale.coerceIn(0.125f, 1f), preferredViewerScale)
     }
 
+    /**
+     * Mirrors ViewerViewModel.calculateSampleSize(): choose the same
+     * power-of-two downsample factor as image-sequence footage.
+     */
+    fun recommendedTrackingScale(width: Int, height: Int, maxDimension: Int): Float {
+        val longestSide = maxOf(width, height).coerceAtLeast(1)
+        val target = maxDimension.coerceAtLeast(1)
+        var sampleSize = 1
+        while (longestSide / sampleSize > target) {
+            sampleSize *= 2
+        }
+        return (1f / sampleSize).coerceIn(0.125f, 1f)
+    }
+
     fun recommendedResolution(
         width: Int,
         height: Int,
@@ -27,21 +38,13 @@ object VideoProxyPolicy {
         frameCount: Int,
         sizeBytes: Long
     ): ProxyResolution {
-        val safeWidth = width.coerceAtLeast(0)
-        val safeHeight = height.coerceAtLeast(0)
-        val pixels = safeWidth.toLong() * safeHeight.toLong()
-        val durationSeconds = durationUs.coerceAtLeast(0L) / 1_000_000.0
-
-        // Keep small footage at its native size so feature detection does not
-        // lose corners and texture. 1080p/1440p footage is reduced by half.
-        // Only high-resolution footage receives the quarter-size tracking copy.
-        val highResolution = pixels >= 8_000_000L
-        val highResolutionWorkload = durationSeconds >= 30.0 ||
-            frameCount >= 900 || sizeBytes >= 500_000_000L
-
+        val longestSide = maxOf(width.coerceAtLeast(0), height.coerceAtLeast(0))
+        // The import default targets the same 1920px working dimension used
+        // on devices with a normal heap. Runtime selection is refined to the
+        // actual device limit when the viewer opens the project.
         return when {
-            highResolution && highResolutionWorkload -> ProxyResolution.QUARTER
-            safeWidth > 1280 || safeHeight > 720 -> ProxyResolution.HALF
+            longestSide > 3840 -> ProxyResolution.QUARTER
+            longestSide > 1920 -> ProxyResolution.HALF
             else -> ProxyResolution.FULL
         }
     }

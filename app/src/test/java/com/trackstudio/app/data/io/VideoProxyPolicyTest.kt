@@ -6,15 +6,23 @@ import org.junit.Test
 
 class VideoProxyPolicyTest {
     @Test
-    fun viewerProxyIsHigherResolutionThanTrackingProxy() {
-        assertEquals(0.75f, VideoProxyPolicy.recommendedViewerScale(1920, 1080, 0.5f))
+    fun viewerProxyIsAtLeastAsLargeAsTrackingProxy() {
+        assertEquals(1f, VideoProxyPolicy.recommendedViewerScale(1920, 1080, 1f))
         assertEquals(0.5f, VideoProxyPolicy.recommendedViewerScale(3840, 2160, 0.25f))
     }
 
     @Test
-    fun short1080pVideoUsesHalfResolution() {
+    fun trackingScaleMatchesPowerOfTwoImageSequenceSampling() {
+        assertEquals(1f, VideoProxyPolicy.recommendedTrackingScale(1920, 1080, 1920))
+        assertEquals(0.5f, VideoProxyPolicy.recommendedTrackingScale(3840, 2160, 1920))
+        assertEquals(0.25f, VideoProxyPolicy.recommendedTrackingScale(7680, 4320, 1920))
+        assertEquals(0.25f, VideoProxyPolicy.recommendedTrackingScale(3840, 2160, 1280))
+    }
+
+    @Test
+    fun fullHdVideoKeepsFullWorkingResolution() {
         assertEquals(
-            ProxyResolution.HALF,
+            ProxyResolution.FULL,
             VideoProxyPolicy.recommendedResolution(
                 width = 1920, height = 1080, durationUs = 30_000_000L,
                 frameCount = 900, sizeBytes = 120_000_000L
@@ -23,9 +31,9 @@ class VideoProxyPolicyTest {
     }
 
     @Test
-    fun long4kVideoUsesQuarterResolution() {
+    fun fourKVideoUsesHalfResolution() {
         assertEquals(
-            ProxyResolution.QUARTER,
+            ProxyResolution.HALF,
             VideoProxyPolicy.recommendedResolution(
                 width = 3840, height = 2160, durationUs = 90_000_000L,
                 frameCount = 2_700, sizeBytes = 500_000_000L
@@ -34,15 +42,16 @@ class VideoProxyPolicyTest {
     }
 
     @Test
-    fun veryLong1080pVideoKeepsHalfResolutionForFeatureDetail() {
+    fun eightKVideoUsesQuarterResolution() {
         assertEquals(
-            ProxyResolution.HALF,
+            ProxyResolution.QUARTER,
             VideoProxyPolicy.recommendedResolution(
-                width = 1920, height = 1080, durationUs = 360_000_000L,
-                frameCount = 8_640, sizeBytes = 700_000_000L
+                width = 7680, height = 4320, durationUs = 90_000_000L,
+                frameCount = 2_700, sizeBytes = 500_000_000L
             )
         )
     }
+
     @Test
     fun video720pKeepsFullResolutionForFeatureDetail() {
         assertEquals(
@@ -53,5 +62,4 @@ class VideoProxyPolicyTest {
             )
         )
     }
-
 }

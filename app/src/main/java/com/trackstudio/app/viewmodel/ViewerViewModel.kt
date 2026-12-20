@@ -324,7 +324,11 @@ class ViewerViewModel(
         sourceVideoRotation = videoRotationDegrees
         sourceVideoWidth = sourceWidth
         sourceVideoHeight = sourceHeight
-        sourceVideoTrackingScale = videoTrackingScale.coerceIn(0.125f, 1f)
+        sourceVideoTrackingScale = if (sourceWidth > 0 && sourceHeight > 0) {
+            VideoProxyPolicy.recommendedTrackingScale(sourceWidth, sourceHeight, maxDecodeDimension)
+        } else {
+            videoTrackingScale.coerceIn(0.125f, 1f)
+        }
         if (activeProjectId.isNotBlank() && activeProjectId != projectId) persistEditorTrackingResults()
         activeProjectId = projectId
         if (videoUri != null && uris.isEmpty()) videoPreviewDecoder = VideoPreviewDecoder(appContext, videoUri, videoRotationDegrees)
