@@ -798,7 +798,9 @@ fun ViewerScreen(
                                 else record.referencePoints[index] to PointF(boundary[index].x.toFloat() * targetScaleX, boundary[index].y.toFloat() * targetScaleY)
                             }
                         }
-                        val minimumMatches = if (record.trackingMode == "Motion Tracking") 2 else 3
+                        // One motion point is sufficient for a translation-only brush follow;
+                        // planar surface warps still require at least three correspondences.
+                        val minimumMatches = if (record.trackingMode == "Motion Tracking") 1 else 3
                         if (currentPairs.size < minimumMatches) record.points else FootageCleanupBrush.transformPoints(
                             currentPairs.map { it.first }, currentPairs.map { it.second },
                             record.points, sourceBitmap.width, sourceBitmap.height
