@@ -356,8 +356,8 @@ fun ViewerCanvas(
                     }
                 }
             }
-            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight, allowPointEditing) {
-                if (allowPointEditing) awaitEachGesture {
+            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight, allowPointEditing, cleanupBrushActive) {
+                if (allowPointEditing && !cleanupBrushActive) awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val image = currentBitmap
                     val pointId = image?.let { image ->
@@ -410,8 +410,8 @@ fun ViewerCanvas(
                     }
                 }
             }
-            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight, currentPlanarManualPoints.size, pointPlacementEnabled) {
-                if (!pointPlacementEnabled && (currentOnPlanarPointMoved != null || currentOnPlanarPointSelected != null) && currentPlanarManualPoints.isNotEmpty()) awaitEachGesture {
+            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight, currentPlanarManualPoints.size, pointPlacementEnabled, cleanupBrushActive) {
+                if (!cleanupBrushActive && !pointPlacementEnabled && (currentOnPlanarPointMoved != null || currentOnPlanarPointSelected != null) && currentPlanarManualPoints.isNotEmpty()) awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val image = currentBitmap ?: return@awaitEachGesture
                     val movePoint = currentOnPlanarPointMoved
@@ -458,10 +458,10 @@ fun ViewerCanvas(
                     }
                 }
             }
-            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight, currentPlanarBoundary.size, pointPlacementEnabled) {
+            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight, currentPlanarBoundary.size, pointPlacementEnabled, cleanupBrushActive) {
                 // Manual-point mode renders the same coordinates in both collections.
                 // Handle those points once, not with two competing pointer-input detectors.
-                if (!pointPlacementEnabled && (currentOnPlanarPointMoved != null || currentOnPlanarPointSelected != null) &&
+                if (!cleanupBrushActive && !pointPlacementEnabled && (currentOnPlanarPointMoved != null || currentOnPlanarPointSelected != null) &&
                     currentPlanarBoundary.isNotEmpty() &&
                     currentPlanarBoundary != currentPlanarManualPoints
                 ) awaitEachGesture {
@@ -517,8 +517,8 @@ fun ViewerCanvas(
                     }
                 }
             }
-            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight) {
-                detectTapGestures(
+            .pointerInput(bitmap, containerSize, trackingCoordinateWidth, trackingCoordinateHeight, cleanupBrushActive) {
+                if (!cleanupBrushActive) detectTapGestures(
                     onDoubleTap = { position ->
                         val image = currentBitmap ?: return@detectTapGestures
 
