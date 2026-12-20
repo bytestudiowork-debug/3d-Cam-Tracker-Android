@@ -158,27 +158,6 @@ fun ViewerScreen(
         mutableStateOf<Bitmap?>(null)
     }
 
-    LaunchedEffect(videoPlayer, isVideoPlayerPlaying, cleanupBrushMode) {
-        val player = videoPlayer ?: return@LaunchedEffect
-        if (cleanupBrushMode != "OFF" && player.isPlaying) {
-            val frame = ((player.currentPosition / 1000.0) * fps).toInt()
-            player.pause()
-            viewModel.seekTo(frame)
-        }
-    }
-
-    LaunchedEffect(videoPlayer, isVideoPlayerPlaying, cleanupBrushMode, fps, videoFrameCount) {
-        val player = videoPlayer ?: return@LaunchedEffect
-        if (cleanupBrushMode == "OFF" && isVideoPlayerPlaying) {
-            while (isActive && player.isPlaying) {
-                val frame = ((player.currentPosition / 1000.0) * fps).toInt()
-                    .coerceIn(0, (videoFrameCount - 1).coerceAtLeast(0))
-                viewModel.syncExternalVideoPlayback(frame, true)
-                delay(24)
-            }
-        }
-    }
-
     LaunchedEffect(frameUris, trackingFrameUris, fps, videoUri, videoFrameCount, sourceWidth, sourceHeight, videoRotationDegrees, projectId, videoProxyScale, videoProxyQuality) {
         viewModel.loadSequence(
             frameUris, fps, trackingFrameUris, videoUri, videoFrameCount,
@@ -841,6 +820,27 @@ fun ViewerScreen(
                 } finally {
                     if (!retainedSnapshot && !sourceSnapshot.isRecycled) sourceSnapshot.recycle()
                 }
+            }
+        }
+    }
+
+    LaunchedEffect(videoPlayer, isVideoPlayerPlaying, cleanupBrushMode) {
+        val player = videoPlayer ?: return@LaunchedEffect
+        if (cleanupBrushMode != "OFF" && player.isPlaying) {
+            val frame = ((player.currentPosition / 1000.0) * fps).toInt()
+            player.pause()
+            viewModel.seekTo(frame)
+        }
+    }
+
+    LaunchedEffect(videoPlayer, isVideoPlayerPlaying, cleanupBrushMode, fps, videoFrameCount) {
+        val player = videoPlayer ?: return@LaunchedEffect
+        if (cleanupBrushMode == "OFF" && isVideoPlayerPlaying) {
+            while (isActive && player.isPlaying) {
+                val frame = ((player.currentPosition / 1000.0) * fps).toInt()
+                    .coerceIn(0, (videoFrameCount - 1).coerceAtLeast(0))
+                viewModel.syncExternalVideoPlayback(frame, true)
+                delay(24)
             }
         }
     }
