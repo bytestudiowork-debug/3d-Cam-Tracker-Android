@@ -221,6 +221,8 @@ class ViewerViewModel(
     private var activeProjectId: String = ""
     private var videoProxyJob: Job? = null
     private var videoPreviewDecoder: VideoPreviewDecoder? = null
+    // Independent bounded read-ahead worker for original-video preview playback.
+    private var videoPrefetchJob: Job? = null
     private var anchorProjectionContext: TrackingAnchorContext? = null
 
     private val maxHeapMb =
@@ -306,6 +308,8 @@ class ViewerViewModel(
         planarTrackingJob = null
         videoProxyJob?.cancel()
         videoProxyJob = null
+        videoPrefetchJob?.cancel()
+        videoPrefetchJob = null
         requestJob?.cancel()
         thumbnailJob?.cancel()
         trackingJob?.cancel()
@@ -2308,7 +2312,10 @@ class ViewerViewModel(
     }
 
     private fun prefetchAhead(fromIndex: Int) {
-        if (sourceVideoUri != null) return
+        if (sourceVideoUri != null) {
+            prefetchVideoAhead(fromIndex)
+            return
+        }
         val ahead = aheadCount()
         // Image sequences can decode neighbouring frames independently.
         // Video playback deliberately stays sequential on its MediaCodec decoder.
@@ -2321,11 +2328,50 @@ class ViewerViewModel(
     }
 
     private fun prefetchAround(index: Int) {
-        if (sourceVideoUri != null) return
+        if (sourceVideoUri != null) {
+            prefetchVideoAhead(index)
+            return
+        }
         val radius = minOf(2, aheadCount())
         for (offset in 1..radius) {
             warm(index + offset)
             warm(index - offset)
+        }
+    }
+
+    /**
+     * Decode a small number of upcoming original-video frames ahead of the playhead.
+     * A single worker is used because MediaCodec is sequential: launching independent
+     * frame requests would contend for the same decoder and force repeated seeks.
+     * The worker shares the normal frame cache, so playback can present prefetched
+     * frames without changing the decoder or either tracking engine.
+     */
+    private fun prefetchVideoAhead(fromIndex: Int) {
+        if (sourceVideoUri == null || videoPreviewDecoder == null) return
+        if (videoPrefetchJob?.isActive == true) return
+
+        val frameCount = sourceVideoFrameCount
+        val readAhead = 5
+        videoPrefetchJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                for (offset in 1..readAhead) {
+                    currentCoroutineContext().ensureActive()
+                    val index = fromIndex + offset
+                    if (index !in 0 until frameCount) break
+                    if (bitmapCache.get(index) == null) {
+                        try {
+                            awaitFrame(index)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Throwable) {
+                            // Playback will surface a decode error if it reaches this frame.
+                            break
+                        }
+                    }
+                }
+            } finally {
+                videoPrefetchJob = null
+            }
         }
     }
 
