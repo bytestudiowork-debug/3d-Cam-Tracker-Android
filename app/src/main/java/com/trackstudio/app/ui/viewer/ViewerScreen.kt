@@ -73,6 +73,7 @@ import com.trackstudio.app.tracking.ReconstructionMode
 import com.trackstudio.app.tracking.PlanarPoint
 import com.trackstudio.app.tracking.PlanarSurface
 import com.trackstudio.app.tracking.PlanarTrackingMode
+import com.trackstudio.app.data.io.VideoFrameTimeline
 import com.trackstudio.app.viewmodel.ViewerViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -116,21 +117,36 @@ fun ViewerScreen(
     val context = LocalContext.current
     val videoPlayer = remember(videoUri) { videoUri?.let { ExoPlayer.Builder(context).build() } }
     var isVideoPlayerPlaying by remember(videoUri) { mutableStateOf(false) }
+    var videoTimeline by remember(videoUri) { mutableStateOf<VideoFrameTimeline?>(null) }
     LaunchedEffect(videoPlayer, videoUri) {
         val player = videoPlayer ?: return@LaunchedEffect
         val uri = videoUri ?: return@LaunchedEffect
+        // Build an exact presentation-timestamp -> decoded-frame-index map once.
+        // This is video-only; image-sequence frame numbering is unchanged.
+        videoTimeline = withContext(Dispatchers.IO) {
+            runCatching { VideoFrameTimeline.read(context, uri) }.getOrNull()
+        }
         player.setMediaItem(MediaItem.fromUri(uri))
         player.repeatMode = Player.REPEAT_MODE_OFF
         player.playWhenReady = false
         player.prepare()
     }
-    DisposableEffect(videoPlayer) {
+    fun frameAtVideoPosition(positionMs: Long): Int {
+        val mapped = videoTimeline?.frameIndexAtPositionMs(positionMs)
+        return (mapped ?: ((positionMs.coerceAtLeast(0L) / 1000.0) * fps).toInt())
+            .coerceIn(0, (videoFrameCount - 1).coerceAtLeast(0))
+    }
+    fun videoPositionForFrame(frame: Int): Long {
+        val mapped = videoTimeline?.positionMsForFrame(frame)
+        return mapped ?: (frame.coerceAtLeast(0) * 1000.0 / fps.coerceAtLeast(1.0)).toLong()
+    }
+    DisposableEffect(videoPlayer, videoTimeline) {
         val player = videoPlayer
         if (player == null) return@DisposableEffect onDispose { }
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 isVideoPlayerPlaying = isPlaying
-                val frame = ((player.currentPosition / 1000.0) * fps).toInt()
+                val frame = frameAtVideoPosition(player.currentPosition)
                 viewModel.syncExternalVideoPlayback(frame, isPlaying)
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -692,7 +708,7 @@ fun ViewerScreen(
         val player = videoPlayer
         if (useHardwareVideoPlayback && player != null) {
             val resume = player.isPlaying
-            player.seekTo((safeFrame * 1000.0 / fps.coerceAtLeast(1.0)).toLong())
+            player.seekTo(videoPositionForFrame(safeFrame))
             viewModel.seekTo(safeFrame)
             viewModel.syncExternalVideoPlayback(safeFrame, resume)
             if (resume) player.play()
@@ -702,7 +718,7 @@ fun ViewerScreen(
         val player = videoPlayer
         if (useHardwareVideoPlayback && player != null) {
             if (player.isPlaying) {
-                val frame = ((player.currentPosition / 1000.0) * fps).toInt()
+                val frame = frameAtVideoPosition(player.currentPosition)
                 player.pause()
                 viewModel.seekTo(frame)
             } else {
@@ -710,7 +726,7 @@ fun ViewerScreen(
                 val endFrame = if (state.playback.trimEndFrame >= 0) state.playback.trimEndFrame else state.playback.frameCount - 1
                 val startFrame = state.playback.trimStartFrame.coerceIn(0, endFrame.coerceAtLeast(0))
                 val startAt = if (state.playback.currentFrame >= endFrame) startFrame else state.playback.currentFrame
-                player.seekTo((startAt * 1000.0 / fps.coerceAtLeast(1.0)).toLong())
+                player.seekTo(videoPositionForFrame(startAt))
                 player.play()
                 viewModel.syncExternalVideoPlayback(startAt, true)
             }
@@ -833,7 +849,7 @@ fun ViewerScreen(
     LaunchedEffect(videoPlayer, isVideoPlayerPlaying, cleanupBrushMode) {
         val player = videoPlayer ?: return@LaunchedEffect
         if (cleanupBrushMode != "OFF" && player.isPlaying) {
-            val frame = ((player.currentPosition / 1000.0) * fps).toInt()
+            val frame = frameAtVideoPosition(player.currentPosition)
             player.pause()
             viewModel.seekTo(frame)
         }
@@ -843,8 +859,7 @@ fun ViewerScreen(
         val player = videoPlayer ?: return@LaunchedEffect
         if (cleanupBrushMode == "OFF" && isVideoPlayerPlaying) {
             while (isActive && player.isPlaying) {
-                val frame = ((player.currentPosition / 1000.0) * fps).toInt()
-                    .coerceIn(0, (videoFrameCount - 1).coerceAtLeast(0))
+                val frame = frameAtVideoPosition(player.currentPosition)
                 viewModel.syncExternalVideoPlayback(frame, true)
                 delay(24)
             }
