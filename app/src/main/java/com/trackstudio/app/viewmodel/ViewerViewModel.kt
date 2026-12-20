@@ -2356,24 +2356,20 @@ class ViewerViewModel(
         val frameCount = sourceVideoFrameCount
         val readAhead = 5
         videoPrefetchJob = viewModelScope.launch(Dispatchers.IO) {
-            try {
-                for (offset in 1..readAhead) {
-                    currentCoroutineContext().ensureActive()
-                    val index = fromIndex + offset
-                    if (index !in 0 until frameCount) break
-                    if (bitmapCache.get(index) == null) {
-                        try {
-                            awaitFrame(index)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Throwable) {
-                            // Playback will surface a decode error if it reaches this frame.
-                            break
-                        }
+            for (offset in 1..readAhead) {
+                currentCoroutineContext().ensureActive()
+                val index = fromIndex + offset
+                if (index !in 0 until frameCount) break
+                if (bitmapCache.get(index) == null) {
+                    try {
+                        awaitFrame(index)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Throwable) {
+                        // Playback will surface a decode error if it reaches this frame.
+                        break
                     }
                 }
-            } finally {
-                videoPrefetchJob = null
             }
         }
     }
@@ -2457,6 +2453,7 @@ class ViewerViewModel(
 
     override fun onCleared() {
         requestJob?.cancel()
+        videoPrefetchJob?.cancel()
         thumbnailJob?.cancel()
         motionTrackingJob?.cancel()
         planarTrackingJob?.cancel()
