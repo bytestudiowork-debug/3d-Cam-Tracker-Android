@@ -511,6 +511,18 @@ class ViewerViewModel(
     }
 
     fun pause() = playbackController.pause()
+
+    /** Synchronizes editor overlays/playhead with Media3 while the hardware video surface renders. */
+    fun syncExternalVideoPlayback(frame: Int, isPlaying: Boolean) {
+        val playback = _uiState.value.playback
+        if (playback.frameCount <= 0) return
+        val safeFrame = frame.coerceIn(0, playback.frameCount - 1)
+        playbackController.synchronizeFrame(safeFrame)
+        _uiState.update { current ->
+            current.copy(playback = current.playback.copy(currentFrame = safeFrame, isPlaying = isPlaying))
+        }
+    }
+
     fun nextFrame() = playbackController.nextFrame()
     fun previousFrame() = playbackController.previousFrame()
     fun firstFrame() = playbackController.firstFrame()
