@@ -136,9 +136,9 @@ object VideoSourceProbe {
  * MediaMetadataRetriever to perform an expensive random seek for every frame.
  */
 class VideoPreviewDecoder(
-    context: Context,
-    uri: Uri,
-    rotationDegrees: Int,
+    private val context: Context,
+    private val uri: Uri,
+    private val rotationDegrees: Int,
     sourceWidth: Int,
     sourceHeight: Int,
     maxDimension: Int
