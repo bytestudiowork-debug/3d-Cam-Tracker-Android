@@ -517,6 +517,7 @@ class ViewerViewModel(
         val playback = _uiState.value.playback
         if (playback.frameCount <= 0) return
         val safeFrame = frame.coerceIn(0, playback.frameCount - 1)
+        if (playback.currentFrame == safeFrame && playback.isPlaying == isPlaying) return
         playbackController.synchronizeFrame(safeFrame)
         _uiState.update { current ->
             current.copy(playback = current.playback.copy(currentFrame = safeFrame, isPlaying = isPlaying))
