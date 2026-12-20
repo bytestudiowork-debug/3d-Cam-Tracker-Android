@@ -2203,7 +2203,9 @@ class ViewerViewModel(
         requestJob = null
         wantedCenter = index - 1
         if (sourceVideoUri != null) {
-            inFlight.filterKeys { it != index }.values.forEach { it.cancel() }
+            // Keep upcoming sequential decode requests alive; only discard frames
+            // that are already behind the playhead or far outside the read-ahead window.
+            inFlight.filterKeys { it < index || it > index + 6 }.values.forEach { it.cancel() }
         }
 
         try {
