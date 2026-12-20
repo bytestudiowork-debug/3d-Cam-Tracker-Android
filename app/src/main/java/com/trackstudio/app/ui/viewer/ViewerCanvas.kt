@@ -2,6 +2,7 @@ package com.trackstudio.app.ui.viewer
 
 import android.graphics.Bitmap
 import android.view.MotionEvent
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -203,6 +204,8 @@ fun ViewerCanvas(
     showTrackPointMarkers: Boolean = true,
     cleanupBrushActive: Boolean = false,
     onCleanupStroke: ((List<Offset>) -> Unit)? = null,
+    videoPlayer: ExoPlayer? = null,
+    renderVideoSurface: Boolean = false,
     backgroundColor: Color = PanelSurface,
     showZoomLabel: Boolean = true
 ) {
@@ -624,8 +627,19 @@ fun ViewerCanvas(
             },
         contentAlignment = Alignment.Center
     ) {
+        if (renderVideoSurface && videoPlayer != null) {
+            VideoPlaybackSurface(
+                player = videoPlayer,
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = transform.zoom
+                    scaleY = transform.zoom
+                    translationX = transform.panX
+                    translationY = transform.panY
+                }
+            )
+        }
         if (bitmap != null) {
-            Image(
+            if (!renderVideoSurface) Image(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = "Current frame",
                 contentScale = ContentScale.Fit,
