@@ -342,7 +342,8 @@ class ViewerViewModel(
                 rotationDegrees = videoRotationDegrees,
                 sourceWidth = sourceWidth,
                 sourceHeight = sourceHeight,
-                maxDimension = maxDecodeDimension
+                // Keep interactive preview conversion bounded; tracking still uses its own working resolution.
+                maxDimension = minOf(maxDecodeDimension, 1280)
             )
         }
         frameUris = uris.toList()
