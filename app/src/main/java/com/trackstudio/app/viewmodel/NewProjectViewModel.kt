@@ -90,8 +90,8 @@ class NewProjectViewModel(
                     it.copy(
                         proxySettings =
                             it.proxySettings.copy(
-                                // Video projects always require their lightweight working copy.
-                                enabled = if (it.isVideoSource) true else event.enabled
+                                // Video projects play and track directly from the original stream.
+                                enabled = if (it.isVideoSource) false else event.enabled
                             )
                     )
                 }
@@ -185,11 +185,10 @@ class NewProjectViewModel(
                 _uiState.update {
                     it.copy(importPhase = ImportPhase.PROBED, footage = footage,
                         frameRate = info.frameRate,
-                        // Video projects always get a prepared working copy. Select
-                        // the scale from source dimensions, duration, sample count and
-                        // file size; the original URI remains the project source.
+                        // Video remains a video source: no JPEG sequence or preview
+                        // proxy is generated during import or project creation.
                         proxySettings = it.proxySettings.copy(
-                            enabled = true,
+                            enabled = false,
                             resolution = VideoProxyPolicy.recommendedResolution(
                                 width = info.width,
                                 height = info.height,
@@ -199,7 +198,7 @@ class NewProjectViewModel(
                             )
                         ),
                         probingProgress = info.frameCount to info.frameCount,
-                        probingCurrentName = "Video ready — proxy is prepared after project creation")
+                        probingCurrentName = "Video ready — original video stream will be used directly")
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

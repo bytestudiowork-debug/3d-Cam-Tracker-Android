@@ -53,104 +53,111 @@ fun ProxyPanel(
         title = "Proxy Settings",
         modifier = modifier
     ) {
-        Text(
-            text = if (state.isVideoSource) {
-                "Playback uses a clear, reduced-size preview copy. Tracking uses a separate working-resolution copy with its own high JPEG quality to preserve features. The original video remains untouched."
-            } else {
-                "Optional preview proxies are only for editor playback. Tracking reads the original image sequence independently; proxy generation never feeds or controls the reconstruction engine."
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextPrimary
-        )
-
-        Spacer(Modifier.height(14.dp))
-
-        ProxyEnableControl(
-            enabled = state.proxySettings.enabled,
-            onToggle = {
-                onEvent(
-                    NewProjectEvent.ProxyEnabledChanged(
-                        !state.proxySettings.enabled
-                    )
-                )
-            }
-        )
-
-        if (state.proxySettings.enabled) {
-            Spacer(Modifier.height(14.dp))
-
-            ResolutionDropdown(
-                state = state,
-                onEvent = onEvent
-            )
-
-            Spacer(Modifier.height(10.dp))
-
+        if (!state.isVideoSource) {
             Text(
-                text = (if (state.isVideoSource) "Preview JPEG Quality: " else "JPEG Quality: ") + state.proxySettings.jpegQuality,
-                style = MaterialTheme.typography.bodyLarge,
-                color = TextPrimary
-            )
-
-            Slider(
-                value = state.proxySettings.jpegQuality.toFloat(),
-                onValueChange = {
-                    onEvent(
-                        NewProjectEvent.ProxyQualityChanged(
-                            it.toInt()
-                        )
-                    )
-                },
-                valueRange = 40f..100f,
-                colors = androidx.compose.material3.SliderDefaults.colors(
-                    thumbColor = AccentPrimary,
-                    activeTrackColor = AccentPrimary
-                )
-            )
-
-            if (state.footage.frameCount > 0) {
-                val (w, h) =
-                    state.proxySettings.estimatedFrameDimensions(
-                        state.footage.width,
-                        state.footage.height
-                    )
-
-                Spacer(Modifier.height(6.dp))
-
-                Column {
-                    LabeledValueRow(
-                        if (state.isVideoSource) "Preview Resolution" else "Preview Proxy Resolution",
-                        "$w x $h"
-                    )
-
-                    LabeledValueRow(
-                        "Proxy Frame Count",
-                        state.footage.frameCount.toString()
-                    )
-                }
-            }
-        }
-        if (creationPhase == CreationPhase.GENERATING_PROXIES) {
-            val (done, total) = creationProgress
-            Spacer(Modifier.height(14.dp))
-            Text(
-                if (total > 0) "Generating proxies: $done / $total" else "Preparing proxies...",
+                text = "Optional preview proxies are only for editor playback. Tracking reads the original image sequence independently; proxy generation never feeds or controls the reconstruction engine.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextPrimary
             )
-            LinearProgressIndicator(
-                progress = { if (total <= 0) 0f else (done.toFloat() / total).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth()
-            )
         }
 
-        if (proxyWarning != null) {
+        if (state.isVideoSource) {
             Text(
-                proxyWarning,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 10.dp)
+                text = "Video stays as a video. Playback and timeline seeking decode directly from the original stream. Planar and Motion tracking use their own sequential working-resolution decoders. No JPEG image sequence or preview proxy is created.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextPrimary
             )
+        } else {
+            Spacer(Modifier.height(14.dp))
+    
+            ProxyEnableControl(
+                enabled = state.proxySettings.enabled,
+                onToggle = {
+                    onEvent(
+                        NewProjectEvent.ProxyEnabledChanged(
+                            !state.proxySettings.enabled
+                        )
+                    )
+                }
+            )
+    
+            if (state.proxySettings.enabled) {
+                Spacer(Modifier.height(14.dp))
+    
+                ResolutionDropdown(
+                    state = state,
+                    onEvent = onEvent
+                )
+    
+                Spacer(Modifier.height(10.dp))
+    
+                Text(
+                    text = (if (state.isVideoSource) "Preview JPEG Quality: " else "JPEG Quality: ") + state.proxySettings.jpegQuality,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = TextPrimary
+                )
+    
+                Slider(
+                    value = state.proxySettings.jpegQuality.toFloat(),
+                    onValueChange = {
+                        onEvent(
+                            NewProjectEvent.ProxyQualityChanged(
+                                it.toInt()
+                            )
+                        )
+                    },
+                    valueRange = 40f..100f,
+                    colors = androidx.compose.material3.SliderDefaults.colors(
+                        thumbColor = AccentPrimary,
+                        activeTrackColor = AccentPrimary
+                    )
+                )
+    
+                if (state.footage.frameCount > 0) {
+                    val (w, h) =
+                        state.proxySettings.estimatedFrameDimensions(
+                            state.footage.width,
+                            state.footage.height
+                        )
+    
+                    Spacer(Modifier.height(6.dp))
+    
+                    Column {
+                        LabeledValueRow(
+                            if (state.isVideoSource) "Preview Resolution" else "Preview Proxy Resolution",
+                            "$w x $h"
+                        )
+    
+                        LabeledValueRow(
+                            "Proxy Frame Count",
+                            state.footage.frameCount.toString()
+                        )
+                    }
+                }
+            }
+            if (creationPhase == CreationPhase.GENERATING_PROXIES) {
+                val (done, total) = creationProgress
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    if (total > 0) "Generating proxies: $done / $total" else "Preparing proxies...",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextPrimary
+                )
+                LinearProgressIndicator(
+                    progress = { if (total <= 0) 0f else (done.toFloat() / total).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+    
+            if (proxyWarning != null) {
+                Text(
+                    proxyWarning,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 10.dp)
+                )
+            }
+    
         }
     }
 }

@@ -2310,8 +2310,8 @@ class ViewerViewModel(
     private fun prefetchAhead(fromIndex: Int) {
         if (sourceVideoUri != null) return
         val ahead = aheadCount()
-        // While the proxy is being generated (or if generation fails), the
-        // original video decoder is still a valid frame source. Prefetch it too.
+        // Image sequences can decode neighbouring frames independently.
+        // Video playback deliberately stays sequential on its MediaCodec decoder.
         val sequenceFrameCount = if (sourceVideoUri != null) sourceVideoFrameCount else frameUris.size
         for (offset in 1..ahead) {
             val index = fromIndex + offset
