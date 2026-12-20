@@ -177,6 +177,7 @@ fun ViewerScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
+                videoPlayer?.pause()
                 viewModel.pause()
                 viewModel.saveEditorTrackingResults()
             }
