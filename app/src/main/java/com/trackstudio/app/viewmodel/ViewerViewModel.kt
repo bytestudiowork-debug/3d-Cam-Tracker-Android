@@ -331,7 +331,16 @@ class ViewerViewModel(
         }
         if (activeProjectId.isNotBlank() && activeProjectId != projectId) persistEditorTrackingResults()
         activeProjectId = projectId
-        if (videoUri != null && uris.isEmpty()) videoPreviewDecoder = VideoPreviewDecoder(appContext, videoUri, videoRotationDegrees)
+        if (videoUri != null && uris.isEmpty()) {
+            videoPreviewDecoder = VideoPreviewDecoder(
+                context = appContext,
+                uri = videoUri,
+                rotationDegrees = videoRotationDegrees,
+                sourceWidth = sourceWidth,
+                sourceHeight = sourceHeight,
+                maxDimension = maxDecodeDimension
+            )
+        }
         frameUris = uris.toList()
         trackingFrameUris = sourceUris.toList()
         videoTrackingFrameUris = emptyList()
@@ -368,15 +377,9 @@ class ViewerViewModel(
 
         if (frameUris.isNotEmpty() || videoUri != null) showFrame(0)
 
-        // Video projects enter the editor immediately. The proxy cache is built
-        // here in the background; tracking can start from the reduced-resolution
-        // sequential decoder while this optional cache is still being prepared.
-        if (videoUri != null && frameUris.isEmpty() && projectId.isNotBlank()) {
-            startVideoProxyGeneration(
-                videoUri, videoFrameCount, videoRotationDegrees,
-                sourceVideoTrackingScale, videoProxyQuality, projectId
-            )
-        }
+        // Keep video as video in the editor. Playback and seeking use one
+        // persistent MediaCodec decoder; do not eagerly transcode the entire
+        // source into a JPEG sequence just to make the viewer playable.
 
         if (projectId.isNotBlank()) {
             val pendingEditorSave = editorPersistenceJob
@@ -2156,6 +2159,11 @@ class ViewerViewModel(
 
         wantedCenter = index
         requestJob?.cancel()
+        // Timeline scrubbing can issue seeks faster than a GOP can be decoded.
+        // Cancel stale video requests so the newest playhead position wins.
+        if (sourceVideoUri != null) {
+            inFlight.filterKeys { it != index }.values.forEach { it.cancel() }
+        }
 
         val cached = bitmapCache.get(index)
         if (cached != null) {
@@ -2190,6 +2198,9 @@ class ViewerViewModel(
         requestJob?.cancel()
         requestJob = null
         wantedCenter = index - 1
+        if (sourceVideoUri != null) {
+            inFlight.filterKeys { it != index }.values.forEach { it.cancel() }
+        }
 
         try {
             val bitmap =
@@ -2259,7 +2270,7 @@ class ViewerViewModel(
 
                 if (sourceVideoUri != null && frameUris.isEmpty()) {
                     requireNotNull(videoPreviewDecoder).frameAt(
-                        index, _uiState.value.playback.fps, maxDecodeDimension
+                        index, _uiState.value.playback.fps
                     )
                 } else {
                     decodeSampled(
@@ -2297,6 +2308,7 @@ class ViewerViewModel(
     }
 
     private fun prefetchAhead(fromIndex: Int) {
+        if (sourceVideoUri != null) return
         val ahead = aheadCount()
         // While the proxy is being generated (or if generation fails), the
         // original video decoder is still a valid frame source. Prefetch it too.
@@ -2309,6 +2321,7 @@ class ViewerViewModel(
     }
 
     private fun prefetchAround(index: Int) {
+        if (sourceVideoUri != null) return
         val radius = minOf(2, aheadCount())
         for (offset in 1..radius) {
             warm(index + offset)
@@ -2317,6 +2330,7 @@ class ViewerViewModel(
     }
 
     private fun warm(index: Int) {
+        if (sourceVideoUri != null) return
         if (index !in 0 until _uiState.value.playback.frameCount) return
         if (bitmapCache.get(index) == null && inFlight[index] == null) launchDecode(index)
     }

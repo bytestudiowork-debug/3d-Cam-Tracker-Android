@@ -16,6 +16,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.Closeable
 import kotlin.math.max
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 
 /** Provider-safe source setup. Some document providers reject the Uri overload
@@ -126,54 +128,55 @@ object VideoSourceProbe {
 }
 
 /**
- * Random-access, low-resolution editor preview. Tracking uses the separate
- * sequential MediaCodec decoder below and never relies on these preview frames.
+ * Sequential, low-resolution video preview decoder.
+ *
+ * Playback consumes frames from a single MediaCodec session in presentation
+ * order. A timeline seek repositions the extractor to the preceding sync
+ * sample and decodes forward to the requested timestamp, instead of asking
+ * MediaMetadataRetriever to perform an expensive random seek for every frame.
  */
 class VideoPreviewDecoder(
     context: Context,
     uri: Uri,
-    private val rotationDegrees: Int
+    rotationDegrees: Int,
+    sourceWidth: Int,
+    sourceHeight: Int,
+    maxDimension: Int
 ) : Closeable {
-    private val retriever = MediaMetadataRetriever()
+    private val mutex = Mutex()
+    private val outputScale = (
+        maxDimension.toFloat() /
+            max(sourceWidth, sourceHeight).coerceAtLeast(1)
+        ).coerceIn(0.125f, 1f)
+    private var decoder: SequentialVideoFrameDecoder? = null
+    private var nextFrameIndex = 0
     private var closed = false
 
-    init {
-        setRetrieverDataSource(context, uri, retriever)
-    }
-
-    @Synchronized
-    fun frameAt(index: Int, fps: Double, maxDimension: Int): Bitmap {
+    suspend fun frameAt(index: Int, fps: Double): Bitmap = mutex.withLock {
         check(!closed) { "Video preview decoder is closed." }
-        val timeUs = (index.coerceAtLeast(0) * 1_000_000.0 / fps.coerceAtLeast(1.0)).toLong()
-        val sourceWidth = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: maxDimension
-        val sourceHeight = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: maxDimension
-        val rotated = rotationDegrees % 180 != 0
-        val orientedWidth = if (rotated) sourceHeight else sourceWidth
-        val orientedHeight = if (rotated) sourceWidth else sourceHeight
-        val scale = (maxDimension.toFloat() / max(orientedWidth, orientedHeight).coerceAtLeast(1)).coerceAtMost(1f)
-        val targetWidth = (sourceWidth * scale).toInt().coerceAtLeast(1)
-        val targetHeight = (sourceHeight * scale).toInt().coerceAtLeast(1)
-        val decoded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && scale < 0.999f) {
-            runCatching {
-                retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST, targetWidth, targetHeight)
-            }.getOrNull()
-        } else null
-        val sourceFrame = decoded ?: retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
-            ?: error("Unable to decode video preview frame ${index + 1}.")
-        val oriented = rotateIfNeeded(sourceFrame, rotationDegrees)
-        val longest = max(oriented.width, oriented.height)
-        if (longest <= maxDimension) return oriented
-        val finalScale = maxDimension.toFloat() / longest
-        val scaled = Bitmap.createScaledBitmap(oriented, (oriented.width * finalScale).toInt().coerceAtLeast(1), (oriented.height * finalScale).toInt().coerceAtLeast(1), true)
-        if (scaled !== oriented) oriented.recycle()
-        return scaled
+        // Codec setup is lazy so opening a project does not block the UI thread.
+        val activeDecoder = decoder ?: SequentialVideoFrameDecoder(
+            context = context,
+            uri = uri,
+            rotationDegrees = rotationDegrees,
+            outputScale = outputScale
+        ).also { decoder = it }
+        val safeIndex = index.coerceAtLeast(0)
+        if (safeIndex != nextFrameIndex) {
+            val timeUs = (safeIndex * 1_000_000.0 / fps.coerceAtLeast(1.0)).toLong()
+            activeDecoder.seekTo(timeUs)
+        }
+        val bitmap = activeDecoder.nextFrame()
+            ?: error("Unable to decode video preview frame ${safeIndex + 1}.")
+        nextFrameIndex = safeIndex + 1
+        bitmap
     }
 
-    @Synchronized
     override fun close() {
         if (!closed) {
             closed = true
-            retriever.release()
+            decoder?.close()
+            decoder = null
         }
     }
 }
@@ -195,6 +198,7 @@ class SequentialVideoFrameDecoder(
     private var inputEnded = false
     private var outputEnded = false
     private var closed = false
+    private var discardBeforePresentationTimeUs: Long? = null
 
     init {
         setExtractorDataSource(context, uri, extractor)
@@ -212,6 +216,21 @@ class SequentialVideoFrameDecoder(
         decoder = MediaCodec.createDecoderByType(mime)
         decoder.configure(format, null, null, 0)
         decoder.start()
+    }
+
+    /**
+     * Repositions decoding to a requested presentation timestamp. The
+     * extractor seeks to the preceding keyframe and decoded frames before
+     * the requested timestamp are discarded by nextFrame().
+     */
+    fun seekTo(timeUs: Long) {
+        check(!closed) { "Video tracking decoder is closed." }
+        val targetUs = timeUs.coerceAtLeast(0L)
+        decoder.flush()
+        extractor.seekTo(targetUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+        inputEnded = false
+        outputEnded = false
+        discardBeforePresentationTimeUs = targetUs
     }
 
     suspend fun nextFrame(): Bitmap? {
@@ -238,14 +257,19 @@ class SequentialVideoFrameDecoder(
             when {
                 outputIndex >= 0 -> {
                     val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
-                    val bitmap = if (info.size > 0) {
+                    val targetUs = discardBeforePresentationTimeUs
+                    val isAtRequestedTime = targetUs == null || info.presentationTimeUs >= targetUs
+                    val bitmap = if (info.size > 0 && isAtRequestedTime) {
                         val image = decoder.getOutputImage(outputIndex)
                             ?: error("This device's decoder cannot expose YUV frames for tracking.")
                         image.toArgbBitmap(outputScale)
                     } else null
                     decoder.releaseOutputBuffer(outputIndex, false)
                     if (eos) outputEnded = true
-                    if (bitmap != null) return rotateIfNeeded(bitmap, rotationDegrees)
+                    if (bitmap != null) {
+                        discardBeforePresentationTimeUs = null
+                        return rotateIfNeeded(bitmap, rotationDegrees)
+                    }
                 }
                 outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> Unit
                 outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
