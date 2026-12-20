@@ -3,6 +3,9 @@ package com.trackstudio.app.ui.viewer
 import android.graphics.Bitmap
 import android.graphics.PointF
 import android.net.Uri
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -51,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -71,6 +75,8 @@ import com.trackstudio.app.tracking.PlanarSurface
 import com.trackstudio.app.tracking.PlanarTrackingMode
 import com.trackstudio.app.viewmodel.ViewerViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
@@ -107,6 +113,36 @@ fun ViewerScreen(
     onBack: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+    val videoPlayer = remember(videoUri) { videoUri?.let { ExoPlayer.Builder(context).build() } }
+    var isVideoPlayerPlaying by remember(videoUri) { mutableStateOf(false) }
+    LaunchedEffect(videoPlayer, videoUri) {
+        val player = videoPlayer ?: return@LaunchedEffect
+        val uri = videoUri ?: return@LaunchedEffect
+        player.setMediaItem(MediaItem.fromUri(uri))
+        player.repeatMode = Player.REPEAT_MODE_OFF
+        player.playWhenReady = false
+        player.prepare()
+    }
+    DisposableEffect(videoPlayer) {
+        val player = videoPlayer
+        if (player == null) return@DisposableEffect onDispose { }
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                isVideoPlayerPlaying = isPlaying
+                val frame = ((player.currentPosition / 1000.0) * fps).toInt()
+                viewModel.syncExternalVideoPlayback(frame, isPlaying)
+            }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) {
+                    isVideoPlayerPlaying = false
+                    viewModel.syncExternalVideoPlayback((videoFrameCount - 1).coerceAtLeast(0), false)
+                }
+            }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener); player.release() }
+    }
     val brushScope = rememberCoroutineScope()
     val cameraSolveExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -120,6 +156,27 @@ fun ViewerScreen(
     }
     var timelinePoster by remember(projectName, frameUris) {
         mutableStateOf<Bitmap?>(null)
+    }
+
+    LaunchedEffect(videoPlayer, isVideoPlayerPlaying, cleanupBrushMode) {
+        val player = videoPlayer ?: return@LaunchedEffect
+        if (cleanupBrushMode != "OFF" && player.isPlaying) {
+            val frame = ((player.currentPosition / 1000.0) * fps).toInt()
+            player.pause()
+            viewModel.seekTo(frame)
+        }
+    }
+
+    LaunchedEffect(videoPlayer, isVideoPlayerPlaying, cleanupBrushMode, fps, videoFrameCount) {
+        val player = videoPlayer ?: return@LaunchedEffect
+        if (cleanupBrushMode == "OFF" && isVideoPlayerPlaying) {
+            while (isActive && player.isPlaying) {
+                val frame = ((player.currentPosition / 1000.0) * fps).toInt()
+                    .coerceIn(0, (videoFrameCount - 1).coerceAtLeast(0))
+                viewModel.syncExternalVideoPlayback(frame, true)
+                delay(24)
+            }
+        }
     }
 
     LaunchedEffect(frameUris, trackingFrameUris, fps, videoUri, videoFrameCount, sourceWidth, sourceHeight, videoRotationDegrees, projectId, videoProxyScale, videoProxyQuality) {
@@ -646,8 +703,36 @@ fun ViewerScreen(
         observation.pointId to motionPinRotationDegrees
     }
     val motionProgressFrames = (state.motionTrackingProgress * state.playback.frameCount).toInt().coerceIn(0, state.playback.frameCount)
-    val cleanupAvailable = (selectedTrackingMode == "Motion Tracking" && state.motionTrackingProgress >= 0.999f) ||
-        (selectedTrackingMode == "Planar Tracker" && state.planarTrackingProgress >= 0.999f)
+    // Cleanup remains usable on a single frame without a tracking pass. If no
+    // correspondences exist, its stroke is held at the same image coordinates.
+    val cleanupAvailable = true
+    val useHardwareVideoPlayback = videoPlayer != null && cleanupBrushMode == "OFF" && cleanupStrokeRecords.isEmpty()
+    val seekEditorFrame: (Int) -> Unit = { requestedFrame ->
+        val safeFrame = requestedFrame.coerceIn(0, (state.playback.frameCount - 1).coerceAtLeast(0))
+        val player = videoPlayer
+        if (useHardwareVideoPlayback && player != null) {
+            val resume = player.isPlaying
+            player.seekTo((safeFrame * 1000.0 / fps.coerceAtLeast(1.0)).toLong())
+            viewModel.seekTo(safeFrame)
+            viewModel.syncExternalVideoPlayback(safeFrame, resume)
+            if (resume) player.play()
+        } else viewModel.seekTo(safeFrame)
+    }
+    val toggleEditorPlayback: () -> Unit = {
+        val player = videoPlayer
+        if (useHardwareVideoPlayback && player != null) {
+            if (player.isPlaying) {
+                val frame = ((player.currentPosition / 1000.0) * fps).toInt()
+                player.pause()
+                viewModel.seekTo(frame)
+            } else {
+                viewModel.pause()
+                player.seekTo((state.playback.currentFrame * 1000.0 / fps.coerceAtLeast(1.0)).toLong())
+                player.play()
+                viewModel.syncExternalVideoPlayback(state.playback.currentFrame, true)
+            }
+        } else viewModel.playPause()
+    }
     // Playback frames can arrive faster than a brush render. A single serialized
     // renderer skips stale queued frames rather than cancelling useful work or running
     // multiple full-frame bitmap copies concurrently.
@@ -686,7 +771,7 @@ fun ViewerScreen(
                 val output = sourceSnapshot
                 records.forEach { record ->
                     currentCoroutineContext().ensureActive()
-                    val transformed = if (record.frameIndex == targetFrame) record.points else {
+                    val transformed = if (record.frameIndex == targetFrame || record.referencePointIds.isEmpty() || record.referencePoints.isEmpty()) record.points else {
                         val currentPairs = if (record.trackingMode == "Motion Tracking") {
                             val observations = motionByFrame[targetFrame].orEmpty().associateBy { it.pointId }
                             record.referencePointIds.mapIndexedNotNull { index, id ->
@@ -731,8 +816,7 @@ fun ViewerScreen(
                             }
                         }
                         val minimumMatches = if (record.trackingMode == "Motion Tracking") 2 else 3
-                        if (currentPairs.size < minimumMatches) return@forEach
-                        FootageCleanupBrush.transformPoints(
+                        if (currentPairs.size < minimumMatches) record.points else FootageCleanupBrush.transformPoints(
                             currentPairs.map { it.first }, currentPairs.map { it.second },
                             record.points, sourceBitmap.width, sourceBitmap.height
                         )
@@ -816,6 +900,8 @@ fun ViewerScreen(
                     ) {
                         ViewerPanel(
                             bitmap = cleanupFrames[state.playback.currentFrame] ?: state.currentBitmap,
+                            videoPlayer = videoPlayer,
+                            renderVideoSurface = useHardwareVideoPlayback && isVideoPlayerPlaying,
                             trackingPoints = if (selectedTrackingMode == "3D Cam Track" && showTrackPointsOverlay) state.trackingPointsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             anchorSegments = if (selectedTrackingMode == "3D Cam Track" && (showAnchorOverlay || (showAnchorPin && trackingMarkerStyle == "LOGO"))) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             showAnchorAxes = showAnchorOverlay,
@@ -1015,13 +1101,13 @@ planeGridRotationX = planeGridRotationX,
                             isFullscreen = fullscreen,
                             panelHeight = playbackHeight,
                             onToggleFullscreen = { fullscreen = !fullscreen },
-                            onPlayPause = viewModel::playPause,
-                            onFirstFrame = viewModel::firstFrame,
-                            onLastFrame = viewModel::lastFrame,
-                            onPreviousFrame = viewModel::previousFrame,
-                            onNextFrame = viewModel::nextFrame,
-                            onSeek = viewModel::seekTo,
-                            onSpeedChanged = viewModel::setPlaybackSpeed,
+                            onPlayPause = toggleEditorPlayback,
+                            onFirstFrame = { seekEditorFrame(state.playback.trimStartFrame) },
+                            onLastFrame = { seekEditorFrame(if (state.playback.trimEndFrame >= 0) state.playback.trimEndFrame else state.playback.frameCount - 1) },
+                            onPreviousFrame = { seekEditorFrame(state.playback.currentFrame - 1) },
+                            onNextFrame = { seekEditorFrame(state.playback.currentFrame + 1) },
+                            onSeek = seekEditorFrame,
+                            onSpeedChanged = { speed -> viewModel.setPlaybackSpeed(speed); videoPlayer?.setPlaybackSpeed(speed.toFloat()) },
                             onUndo = viewModel::undo,
                             onRedo = viewModel::redo,
                             onTrimStartChanged = viewModel::setTimelineTrimStart,
@@ -1485,6 +1571,8 @@ planeGridRotationX = planeGridRotationX,
 @Composable
 private fun ViewerPanel(
     bitmap: Bitmap?,
+    videoPlayer: ExoPlayer?,
+    renderVideoSurface: Boolean,
     trackingPoints: List<com.trackstudio.app.tracking.CameraFeatureObservation>,
     anchorSegments: List<TrackingAnchorSegment>,
     showAnchorAxes: Boolean,
@@ -1603,6 +1691,8 @@ private fun ViewerPanel(
             showTrackPointMarkers = showMotionPlanarPoints,
             cleanupBrushActive = cleanupBrushActive,
             onCleanupStroke = onCleanupStroke,
+            videoPlayer = videoPlayer,
+            renderVideoSurface = renderVideoSurface,
             planarBoundary = planarBoundary,
             planarReferenceBoundary = planarReferenceBoundary,
             connectPlanarBoundary = connectPlanarBoundary,
