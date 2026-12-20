@@ -707,9 +707,12 @@ fun ViewerScreen(
                 viewModel.seekTo(frame)
             } else {
                 viewModel.pause()
-                player.seekTo((state.playback.currentFrame * 1000.0 / fps.coerceAtLeast(1.0)).toLong())
+                val endFrame = if (state.playback.trimEndFrame >= 0) state.playback.trimEndFrame else state.playback.frameCount - 1
+                val startFrame = state.playback.trimStartFrame.coerceIn(0, endFrame.coerceAtLeast(0))
+                val startAt = if (state.playback.currentFrame >= endFrame) startFrame else state.playback.currentFrame
+                player.seekTo((startAt * 1000.0 / fps.coerceAtLeast(1.0)).toLong())
                 player.play()
-                viewModel.syncExternalVideoPlayback(state.playback.currentFrame, true)
+                viewModel.syncExternalVideoPlayback(startAt, true)
             }
         } else viewModel.playPause()
     }
