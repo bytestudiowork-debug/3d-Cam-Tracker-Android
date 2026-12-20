@@ -259,12 +259,17 @@ class SequentialVideoFrameDecoder(
                     val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                     val targetUs = discardBeforePresentationTimeUs
                     val isAtRequestedTime = targetUs == null || info.presentationTimeUs >= targetUs
-                    val bitmap = if (info.size > 0 && isAtRequestedTime) {
-                        val image = decoder.getOutputImage(outputIndex)
-                            ?: error("This device's decoder cannot expose YUV frames for tracking.")
-                        image.toArgbBitmap(outputScale)
-                    } else null
-                    decoder.releaseOutputBuffer(outputIndex, false)
+                    val bitmap = try {
+                        if (info.size > 0 && isAtRequestedTime) {
+                            val image = decoder.getOutputImage(outputIndex)
+                                ?: error("This device's decoder cannot expose YUV frames for tracking.")
+                            image.toArgbBitmap(outputScale)
+                        } else null
+                    } finally {
+                        // Always return the codec buffer, including when a device
+                        // exposes an unsupported output format or conversion fails.
+                        decoder.releaseOutputBuffer(outputIndex, false)
+                    }
                     if (eos) outputEnded = true
                     if (bitmap != null) {
                         discardBeforePresentationTimeUs = null
