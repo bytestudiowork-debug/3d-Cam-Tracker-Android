@@ -218,6 +218,19 @@ class ViewerViewModel(
     private var sourceVideoWidth: Int = 0
     private var sourceVideoHeight: Int = 0
     private var sourceVideoTrackingScale: Float = 1f
+
+    /**
+     * Planar video tracking uses a bounded working resolution. The same scale
+     * is exposed to the viewer so selection, tracking results, and overlays
+     * all share one source-pixel coordinate system. Image-sequence tracking
+     * and the existing Motion/Camera video paths retain their own scales.
+     */
+    val planarVideoTrackingScale: Float
+        get() = if (sourceVideoUri != null && sourceVideoWidth > 0 && sourceVideoHeight > 0) {
+            VideoProxyPolicy.recommendedTrackingScale(
+                sourceVideoWidth, sourceVideoHeight, minOf(maxDecodeDimension, 960)
+            )
+        } else sourceVideoTrackingScale
     private var activeProjectId: String = ""
     private var videoProxyJob: Job? = null
     private var videoPreviewDecoder: VideoPreviewDecoder? = null
@@ -1634,10 +1647,13 @@ class ViewerViewModel(
                     searchRadiusPx = manualSearchRadiusPx.coerceIn(12f, 240f),
                     useColmapRecovery = mode == PlanarTrackingMode.OPENCV_COLMAP_SIFT
                 )
-                else engine = MultiFeaturePlanarTracker(variant = variant)
+                else engine = MultiFeaturePlanarTracker(
+                    maximumFeatures = if (videoUri != null) 140 else 180,
+                    variant = variant
+                )
                 val firstBitmap = if (videoUri != null) {
                     decoder = withContext(Dispatchers.IO) {
-                        SequentialVideoFrameDecoder(appContext, videoUri, sourceVideoRotation, sourceVideoTrackingScale)
+                        SequentialVideoFrameDecoder(appContext, videoUri, sourceVideoRotation, planarVideoTrackingScale)
                     }
                     var decoded: Bitmap? = null
                     for (index in 0..startFrame) {
