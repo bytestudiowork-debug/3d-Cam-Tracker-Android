@@ -456,8 +456,8 @@ fun ViewerScreen(
     }
     fun addPlanarSelectionPoint(viewerX: Float, viewerY: Float) {
         val bitmap = state.currentBitmap ?: return
-        val trackingWidth = if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1) else bitmap.width
-        val trackingHeight = if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1) else bitmap.height
+        val trackingWidth = if (videoUri != null) (sourceWidth * viewModel.planarVideoTrackingScale).toInt().coerceAtLeast(1) else bitmap.width
+        val trackingHeight = if (videoUri != null) (sourceHeight * viewModel.planarVideoTrackingScale).toInt().coerceAtLeast(1) else bitmap.height
         val point = PlanarPoint(
             viewerX.toDouble() * trackingWidth / bitmap.width,
             viewerY.toDouble() * trackingHeight / bitmap.height
@@ -524,8 +524,8 @@ fun ViewerScreen(
             planarDragHistoryGroup = "planar_boundary_drag_${java.util.UUID.randomUUID()}"
         }
         val bitmap = state.currentBitmap ?: return
-        val trackingWidth = if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1) else bitmap.width
-        val trackingHeight = if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1) else bitmap.height
+        val trackingWidth = if (videoUri != null) (sourceWidth * viewModel.planarVideoTrackingScale).toInt().coerceAtLeast(1) else bitmap.width
+        val trackingHeight = if (videoUri != null) (sourceHeight * viewModel.planarVideoTrackingScale).toInt().coerceAtLeast(1) else bitmap.height
         if (planarSelectionTool == "Manual Points") {
             // Manual seeds are stored separately from rectangle/polygon drafts.
             // Update the list actually rendered in Manual Points mode.
@@ -766,8 +766,8 @@ fun ViewerScreen(
                 } ?: return@withLock
                 var retainedSnapshot = false
                 try {
-            val targetTrackingWidth = if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1) else sourceBitmap.width
-            val targetTrackingHeight = if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1) else sourceBitmap.height
+            val targetTrackingWidth = if (videoUri != null) (sourceWidth * viewModel.planarVideoTrackingScale).toInt().coerceAtLeast(1) else sourceBitmap.width
+            val targetTrackingHeight = if (videoUri != null) (sourceHeight * viewModel.planarVideoTrackingScale).toInt().coerceAtLeast(1) else sourceBitmap.height
             val targetScaleX = sourceBitmap.width.toFloat() / targetTrackingWidth.coerceAtLeast(1)
             val targetScaleY = sourceBitmap.height.toFloat() / targetTrackingHeight.coerceAtLeast(1)
             val processed = withContext(Dispatchers.Default) {
@@ -1030,16 +1030,20 @@ planeGridRotationX = planeGridRotationX,
                             allowPointEditing = selectedTrackingMode == "Motion Tracking" && cleanupBrushMode == "OFF" && !(state.isMotionTracking || state.isAutoTracking || state.isPlanarTracking),
                             // Video observations are measured in the smaller tracking
                             // proxy and projected onto the clearer viewer proxy.
-                            trackingCoordinateWidth = if ((selectedTrackingMode == "Motion Tracking" || selectedTrackingMode == "Planar Tracker") && videoUri != null) {
+                            trackingCoordinateWidth = if (selectedTrackingMode == "Planar Tracker" && videoUri != null) {
+                                (sourceWidth * viewModel.planarVideoTrackingScale).toInt().coerceAtLeast(1)
+                            } else if (selectedTrackingMode == "Motion Tracking" && videoUri != null) {
                                 (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1)
                             } else if (state.reconstructionMode == ReconstructionMode.GLOBAL) {
-                                if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1)
+                                if (videoUri != null) (sourceWidth * viewModel.planarVideoTrackingScale).toInt().coerceAtLeast(1)
                                 else (state.currentBitmap?.width ?: sourceWidth)
                             } else 0,
-                            trackingCoordinateHeight = if ((selectedTrackingMode == "Motion Tracking" || selectedTrackingMode == "Planar Tracker") && videoUri != null) {
+                            trackingCoordinateHeight = if (selectedTrackingMode == "Planar Tracker" && videoUri != null) {
+                                (sourceHeight * viewModel.planarVideoTrackingScale).toInt().coerceAtLeast(1)
+                            } else if (selectedTrackingMode == "Motion Tracking" && videoUri != null) {
                                 (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1)
                             } else if (state.reconstructionMode == ReconstructionMode.GLOBAL) {
-                                if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1)
+                                if (videoUri != null) (sourceHeight * viewModel.planarVideoTrackingScale).toInt().coerceAtLeast(1)
                                 else (state.currentBitmap?.height ?: sourceHeight)
                             } else 0,
                             showTrackPointsOverlay = showTrackPointsOverlay,
@@ -1059,8 +1063,8 @@ planeGridRotationX = planeGridRotationX,
                                         "PAINT" -> {
                                             val paintColor = cleanupBrushColorArgb
                                             val brushRadius = cleanupBrushRadiusPx
-                                            val trackingWidth = if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1) else base.width
-                                            val trackingHeight = if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1) else base.height
+                                            val trackingWidth = if (videoUri != null) (sourceWidth * viewModel.planarVideoTrackingScale).toInt().coerceAtLeast(1) else base.width
+                                            val trackingHeight = if (videoUri != null) (sourceHeight * viewModel.planarVideoTrackingScale).toInt().coerceAtLeast(1) else base.height
                                             val scaleX = base.width.toFloat() / trackingWidth.coerceAtLeast(1)
                                             val scaleY = base.height.toFloat() / trackingHeight.coerceAtLeast(1)
                                             val motionRefs = state.motionObservationsByFrame[frameIndex].orEmpty()
