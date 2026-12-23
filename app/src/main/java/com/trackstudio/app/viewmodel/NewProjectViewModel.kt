@@ -167,17 +167,24 @@ class NewProjectViewModel(
 
     private fun importVideo(videoUri: Uri) {
         importJob?.cancel()
-        takePersistableVideoReadPermission(videoUri)
+        val accessState = takePersistableVideoReadPermission(videoUri)
         selectedFolderUri = null
         selectedVideoUri = videoUri
         selectedVideoSource = VideoImportSource.fromUri(videoUri)
         selectedVideoRotationDegrees = 0
         _uiState.update {
-            it.copy(importPhase = ImportPhase.PROBING, isVideoSource = true, importError = null,
+            it.copy(importPhase = ImportPhase.PROBING, isVideoSource = true, videoInfo = null, importError = null,
                 probingProgress = 0 to 0, probingCurrentName = "Reading video stream metadata...")
         }
         importJob = viewModelScope.launch {
             try {
+                check(accessState == VideoUriAccess.State.AVAILABLE) {
+                    if (accessState == VideoUriAccess.State.DENIED) {
+                        "TrackStudio cannot access this video. Please select it again."
+                    } else {
+                        "This video provider does not allow direct access. Please choose the video from device storage."
+                    }
+                }
                 val info = withContext(Dispatchers.IO) {
                     VideoSourceProbe.probe(appContext, videoUri)
                 }
@@ -188,7 +195,7 @@ class NewProjectViewModel(
                     totalSizeBytes = info.sizeBytes, isResolutionConsistent = true
                 )
                 _uiState.update {
-                    it.copy(importPhase = ImportPhase.PROBED, footage = footage,
+                    it.copy(importPhase = ImportPhase.PROBED, footage = footage, videoInfo = info,
                         frameRate = info.frameRate,
                         // Video remains a video source: no JPEG sequence or preview
                         // proxy is generated during import or project creation.
@@ -264,13 +271,12 @@ class NewProjectViewModel(
         }
     }
 
-    private fun takePersistableVideoReadPermission(videoUri: Uri) {
+    private fun takePersistableVideoReadPermission(videoUri: Uri): VideoUriAccess.State =
         VideoUriAccess.retainReadAccess(
             appContext,
             videoUri,
             Intent.FLAG_GRANT_READ_URI_PERMISSION
         )
-    }
 
     private fun createProject() {
 
