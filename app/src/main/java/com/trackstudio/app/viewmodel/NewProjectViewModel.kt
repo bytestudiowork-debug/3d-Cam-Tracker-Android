@@ -10,6 +10,8 @@ import com.trackstudio.app.data.io.ImportProgress
 import com.trackstudio.app.data.io.ProxyGenerator
 import com.trackstudio.app.data.io.ProxyProgress
 import com.trackstudio.app.data.io.VideoSourceProbe
+import com.trackstudio.app.data.io.VideoImportSource
+import com.trackstudio.app.data.io.VideoUriAccess
 import com.trackstudio.app.data.io.VideoProxyGenerator
 import com.trackstudio.app.data.io.VideoProxyPolicy
 import com.trackstudio.app.data.model.ProjectSettings
@@ -51,6 +53,7 @@ class NewProjectViewModel(
      */
     private var selectedFolderUri: Uri? = null
     private var selectedVideoUri: Uri? = null
+    private var selectedVideoSource: VideoImportSource? = null
     private var selectedVideoRotationDegrees: Int = 0
     private var importJob: Job? = null
 
@@ -152,6 +155,7 @@ class NewProjectViewModel(
     private fun importFramesFolder(folderUri: Uri) {
         importJob?.cancel()
         selectedVideoUri = null
+        selectedVideoSource = null
         selectedVideoRotationDegrees = 0
         takePersistableReadPermission(folderUri)
         _uiState.update {
@@ -166,6 +170,7 @@ class NewProjectViewModel(
         takePersistableReadPermission(videoUri)
         selectedFolderUri = null
         selectedVideoUri = videoUri
+        selectedVideoSource = VideoImportSource.fromUri(videoUri)
         selectedVideoRotationDegrees = 0
         _uiState.update {
             it.copy(importPhase = ImportPhase.PROBING, isVideoSource = true, importError = null,
@@ -249,22 +254,14 @@ class NewProjectViewModel(
     private fun takePersistableReadPermission(
         folderUri: Uri
     ) {
-        try {
-
-            appContext.contentResolver.takePersistableUriPermission(
-                folderUri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-
-        } catch (_: SecurityException) {
-
-            /**
-             * Some providers do not support persistent permissions.
-             *
-             * The import can still work during the current session.
-             * Reopening that project later may require relinking the folder.
-             */
-        }
+        // Persistable access is best-effort; temporary grants are still
+        // usable for the current session. Every later operation reopens
+        // the Uri through ContentResolver rather than retaining a stream.
+        VideoUriAccess.retainReadAccess(
+            appContext,
+            folderUri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION
+        )
     }
 
     private fun createProject() {
