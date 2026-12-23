@@ -173,7 +173,8 @@ class NewProjectViewModel(
         selectedVideoSource = VideoImportSource.fromUri(videoUri)
         selectedVideoRotationDegrees = 0
         _uiState.update {
-            it.copy(importPhase = ImportPhase.PROBING, isVideoSource = true, videoInfo = null, importError = null,
+            it.copy(importPhase = ImportPhase.PROBING, footage = com.trackstudio.app.data.model.FootageInfo.EMPTY,
+                isVideoSource = true, videoInfo = null, importError = null,
                 probingProgress = 0 to 0, probingCurrentName = "Reading video stream metadata...")
         }
         importJob = viewModelScope.launch {
@@ -252,6 +253,17 @@ class NewProjectViewModel(
     private fun cancelImport() {
         importJob?.cancel()
         importJob = null
+        if (selectedVideoUri != null) {
+            selectedVideoUri = null
+            selectedVideoSource = null
+            selectedVideoRotationDegrees = 0
+            _uiState.update {
+                it.copy(importPhase = ImportPhase.IDLE, footage = com.trackstudio.app.data.model.FootageInfo.EMPTY,
+                    isVideoSource = false, videoInfo = null, importError = null,
+                    probingProgress = 0 to 0, probingCurrentName = "", extractionCurrentName = "")
+            }
+            return
+        }
         _uiState.update {
             it.copy(importPhase = if (it.footage.frameCount > 0) ImportPhase.PROBED else ImportPhase.IDLE,
                 importError = null, extractionCurrentName = "", probingCurrentName = "")
