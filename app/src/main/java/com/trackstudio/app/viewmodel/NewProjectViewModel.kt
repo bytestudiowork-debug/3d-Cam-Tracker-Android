@@ -14,6 +14,7 @@ import com.trackstudio.app.data.io.VideoImportSource
 import com.trackstudio.app.data.io.VideoUriAccess
 import com.trackstudio.app.data.io.VideoProxyGenerator
 import com.trackstudio.app.data.io.VideoProxyPolicy
+import com.trackstudio.app.data.io.VideoProjectMediaStore
 import com.trackstudio.app.data.model.ProjectSettings
 import com.trackstudio.app.data.repository.ProjectRepository
 import com.trackstudio.app.util.FileUtils
