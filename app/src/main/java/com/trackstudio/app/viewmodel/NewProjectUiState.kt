@@ -4,6 +4,7 @@ import com.trackstudio.app.data.model.ColorSpace
 import com.trackstudio.app.data.model.FootageInfo
 import com.trackstudio.app.data.model.ProxyResolution
 import com.trackstudio.app.data.model.ProxySettings
+import com.trackstudio.app.data.io.VideoSourceInfo
 
 enum class ImportPhase {
     IDLE,
@@ -34,6 +35,7 @@ data class NewProjectUiState(
 
     val footage: FootageInfo = FootageInfo.EMPTY,
     val isVideoSource: Boolean = false,
+    val videoInfo: VideoSourceInfo? = null,
     val importError: String? = null,
 
     val proxySettings: ProxySettings = ProxySettings(),
