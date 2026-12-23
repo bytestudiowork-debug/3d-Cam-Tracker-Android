@@ -58,42 +58,81 @@ data class VideoSourceInfo(
     val frameRate: Double,
     val durationUs: Long,
     val rotationDegrees: Int,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    val mimeType: String? = null,
+    val bitrate: Int? = null,
+    val colorStandard: Int? = null,
+    val colorTransfer: Int? = null,
+    val colorRange: Int? = null,
+    val colorHdr: Boolean = false,
+    val codecProfile: Int? = null
 )
 
 /**
- * Reads stream metadata and counts compressed video samples. This does not
- * decode frames or write image files, so project import stays lightweight.
+ * Two-stage, best-effort probe. Retriever supplies container display metadata;
+ * extractor supplies track timing, codec and colour information. Missing
+ * optional fields never make an otherwise readable video fail import.
  */
 object VideoSourceProbe {
     fun probe(context: Context, uri: Uri): VideoSourceInfo {
+        var rawWidth = 0
+        var rawHeight = 0
+        var rotation = 0
+        var durationUs = 0L
+
+        val retriever = MediaMetadataRetriever()
+        try {
+            setRetrieverDataSource(context, uri, retriever)
+            rawWidth = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                ?.toIntOrNull() ?: 0
+            rawHeight = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                ?.toIntOrNull() ?: 0
+            rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                ?.toIntOrNull() ?: 0
+            durationUs = (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 0L) * 1000L
+        } finally {
+            runCatching { retriever.release() }
+        }
+
         val extractor = MediaExtractor()
         try {
             setExtractorDataSource(context, uri, extractor)
-            var track = -1
-            var format: MediaFormat? = null
+            var selected: MediaFormat? = null
+            var selectedTrack = -1
             for (i in 0 until extractor.trackCount) {
                 val candidate = extractor.getTrackFormat(i)
                 if (candidate.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true) {
-                    track = i
-                    format = candidate
+                    selected = candidate
+                    selectedTrack = i
                     break
                 }
             }
-            check(track >= 0) { "The selected file does not contain a video stream." }
-            val selected = requireNotNull(format)
-            val rawWidth = selected.getInteger(MediaFormat.KEY_WIDTH)
-            val rawHeight = selected.getInteger(MediaFormat.KEY_HEIGHT)
-            val rotation = runCatching { selected.getInteger(MediaFormat.KEY_ROTATION) }.getOrDefault(0)
-            val durationUs = runCatching { selected.getLong(MediaFormat.KEY_DURATION) }.getOrDefault(0L)
-            val nominalFps = runCatching { selected.getInteger(MediaFormat.KEY_FRAME_RATE).toDouble() }
-                .getOrDefault(24.0).takeIf { it > 0.0 } ?: 24.0
+            check(selectedTrack >= 0) { "The selected file does not contain a video stream." }
+            val format = requireNotNull(selected)
+            val mime = format.getString(MediaFormat.KEY_MIME)
+            val trackWidth = runCatching { format.getInteger(MediaFormat.KEY_WIDTH) }.getOrDefault(0)
+            val trackHeight = runCatching { format.getInteger(MediaFormat.KEY_HEIGHT) }.getOrDefault(0)
+            if (rawWidth <= 0) rawWidth = trackWidth
+            if (rawHeight <= 0) rawHeight = trackHeight
+            if (durationUs <= 0L) durationUs = runCatching {
+                format.getLong(MediaFormat.KEY_DURATION)
+            }.getOrDefault(0L)
 
-            extractor.selectTrack(track)
+            val nominalFps = runCatching { format.getInteger(MediaFormat.KEY_FRAME_RATE).toDouble() }
+                .getOrDefault(0.0).takeIf { it > 0.0 } ?: 24.0
+            val bitrate = runCatching { format.getInteger(MediaFormat.KEY_BIT_RATE) }.getOrNull()
+            val colorStandard = optionalInt(format, MediaFormat.KEY_COLOR_STANDARD)
+            val colorTransfer = optionalInt(format, MediaFormat.KEY_COLOR_TRANSFER)
+            val colorRange = optionalInt(format, MediaFormat.KEY_COLOR_RANGE)
+            val profile = optionalInt(format, MediaFormat.KEY_PROFILE)
+            val hdr = colorTransfer == MediaFormat.COLOR_TRANSFER_ST2084 ||
+                colorTransfer == MediaFormat.COLOR_TRANSFER_HLG
+            extractor.selectTrack(selectedTrack)
             var count = 0
             var firstPts = -1L
             var lastPts = -1L
-            while (extractor.sampleTrackIndex == track) {
+            while (extractor.sampleTrackIndex == selectedTrack) {
                 val pts = extractor.sampleTime
                 if (pts >= 0L) {
                     if (firstPts < 0L) firstPts = pts
@@ -102,7 +141,7 @@ object VideoSourceProbe {
                 }
                 if (!extractor.advance()) break
             }
-            check(count >= 3) { "The video contains fewer than three decodable frames." }
+            check(count >= 1) { "The video stream contains no readable samples." }
             val measuredFps = if (count > 1 && lastPts > firstPts) {
                 (count - 1) * 1_000_000.0 / (lastPts - firstPts)
             } else nominalFps
@@ -111,20 +150,30 @@ object VideoSourceProbe {
                     ?.use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else 0L }
                     ?: 0L
             }.getOrDefault(0L)
-            val rotated = rotation % 180 != 0
+            val rotated = ((rotation % 360) + 360) % 360 % 180 != 0
             return VideoSourceInfo(
-                width = if (rotated) rawHeight else rawWidth,
-                height = if (rotated) rawWidth else rawHeight,
+                width = (if (rotated) rawHeight else rawWidth).coerceAtLeast(1),
+                height = (if (rotated) rawWidth else rawHeight).coerceAtLeast(1),
                 frameCount = count,
                 frameRate = measuredFps.coerceIn(1.0, 240.0),
                 durationUs = durationUs,
                 rotationDegrees = rotation,
-                sizeBytes = size
+                sizeBytes = size,
+                mimeType = mime,
+                bitrate = bitrate,
+                colorStandard = colorStandard,
+                colorTransfer = colorTransfer,
+                colorRange = colorRange,
+                colorHdr = hdr,
+                codecProfile = profile
             )
         } finally {
             extractor.release()
         }
     }
+
+    private fun optionalInt(format: MediaFormat, key: String): Int? =
+        if (format.containsKey(key)) runCatching { format.getInteger(key) }.getOrNull() else null
 }
 
 /**
