@@ -262,9 +262,53 @@ class SequentialVideoFrameDecoder(
         }
         val format = requireNotNull(selectedFormat) { "No video track was found." }
         val mime = requireNotNull(format.getString(MediaFormat.KEY_MIME))
-        decoder = MediaCodec.createDecoderByType(mime)
-        decoder.configure(format, null, null, 0)
-        decoder.start()
+        val width = runCatching { format.getInteger(MediaFormat.KEY_WIDTH) }.getOrDefault(0)
+        val height = runCatching { format.getInteger(MediaFormat.KEY_HEIGHT) }.getOrDefault(0)
+        val fps = runCatching { format.getInteger(MediaFormat.KEY_FRAME_RATE).toDouble() }.getOrNull()
+        val selection = VideoDecoderSelector.select(
+            mime = mime,
+            width = width,
+            height = height,
+            frameRate = fps,
+            policy = VideoDecoderSelector.Policy(
+                allowSoftware = true,
+                allowSoftwareOnlyWhenHardwareSlow = false,
+                // This decoder is consumed synchronously by the editor timeline.
+                // Keep the legacy dequeue path for API 26/27 stability.
+                preferAsync = false
+            )
+        )
+        var configured: MediaCodec? = null
+        var lastFailure: Exception? = null
+        for (candidate in selection.candidates) {
+            var attempt: MediaCodec? = null
+            try {
+                attempt = MediaCodec.createByCodecName(candidate.codecName)
+                attempt.configure(format, null, null, 0)
+                attempt.start()
+                configured = attempt
+                break
+            } catch (failure: Exception) {
+                lastFailure = failure
+                runCatching { attempt?.stop() }
+                runCatching { attempt?.release() }
+            }
+        }
+        if (configured == null) {
+            // Preserve Android's platform codec selection as a final fallback
+            // for vendors whose codec capability table is incomplete.
+            try {
+                configured = MediaCodec.createDecoderByType(mime).also {
+                    it.configure(format, null, null, 0)
+                    it.start()
+                }
+            } catch (fallback: Exception) {
+                runCatching { extractor.release() }
+                lastFailure?.let(fallback::addSuppressed)
+                throw fallback
+            }
+        }
+        decoder = requireNotNull(configured)
     }
 
     /**
