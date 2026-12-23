@@ -2,6 +2,8 @@ package com.trackstudio.app
 
 import android.content.pm.ActivityInfo
 import android.os.Bundle
+import android.content.Intent
+import android.net.Uri
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -48,10 +50,39 @@ import com.trackstudio.app.viewmodel.ViewerViewModel
 
 class MainActivity : ComponentActivity() {
 
+    private val incomingVideoUri = androidx.compose.runtime.mutableStateOf<Uri?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        incomingVideoUri.value = extractVideoUri(intent)
+    }
+
+    private fun extractVideoUri(intent: Intent?): Uri? {
+        if (intent == null) return null
+        val candidate = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> {
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+                }
+            }
+            else -> null
+        } ?: return null
+        return candidate.takeIf {
+            intent.type?.startsWith("video/") == true ||
+                contentResolver.getType(it)?.startsWith("video/") == true
+        }
+    }
+
     override fun onCreate(
         savedInstanceState: Bundle?
     ) {
         super.onCreate(savedInstanceState)
+        incomingVideoUri.value = extractVideoUri(intent)
 
         requestedOrientation =
             ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
@@ -73,7 +104,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             TrackStudioTheme {
-                TrackStudioApp()
+                TrackStudioApp(
+                    sharedVideoUri = incomingVideoUri.value,
+                    onSharedVideoHandled = { incomingVideoUri.value = null }
+                )
             }
         }
     }
@@ -121,7 +155,10 @@ private enum class Screen {
 }
 
 @Composable
-private fun TrackStudioApp() {
+private fun TrackStudioApp(
+    sharedVideoUri: Uri? = null,
+    onSharedVideoHandled: () -> Unit = {}
+) {
 
     val appContext =
         androidx.compose.ui.platform
@@ -202,6 +239,16 @@ private fun TrackStudioApp() {
 
     var loadingFrameName by remember {
         mutableStateOf("")
+    }
+
+    var pendingSharedVideoUri by remember { mutableStateOf<Uri?>(null) }
+
+    LaunchedEffect(sharedVideoUri) {
+        sharedVideoUri?.let { uri ->
+            pendingSharedVideoUri = uri
+            dialogInstanceKey = java.util.UUID.randomUUID().toString()
+            screen = Screen.NEW_PROJECT
+        }
     }
 
     var loadingError by remember {
@@ -319,6 +366,16 @@ private fun TrackStudioApp() {
                                         appContext
                                     )
                         )
+
+                LaunchedEffect(pendingSharedVideoUri) {
+                    pendingSharedVideoUri?.let { uri ->
+                        newProjectViewModel.onEvent(
+                            com.trackstudio.app.viewmodel.NewProjectEvent.VideoSelected(uri)
+                        )
+                        pendingSharedVideoUri = null
+                        onSharedVideoHandled()
+                    }
+                }
 
                 NewProjectScreen(
 
