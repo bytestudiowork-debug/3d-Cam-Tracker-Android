@@ -50,7 +50,7 @@ object VideoDecoderSelector {
             val video = caps.videoCapabilities ?: return@mapNotNull null
             val sizeOk = runCatching { video.areSizeAndRateSupported(width, height, frameRate ?: 30.0) }.getOrDefault(false)
             val rateOk = frameRate == null || runCatching {
-                video.supportedFrameRates.upper.doubleValue() >= frameRate
+                video.supportedFrameRates.upper >= frameRate
             }.getOrDefault(false)
             val hardware = isHardware(info)
             val score = (if (hardware) 1000 else 0) + (if (sizeOk) 200 else -400) +
