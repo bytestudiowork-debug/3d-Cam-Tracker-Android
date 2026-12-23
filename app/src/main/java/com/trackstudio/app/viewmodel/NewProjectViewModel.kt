@@ -167,7 +167,7 @@ class NewProjectViewModel(
 
     private fun importVideo(videoUri: Uri) {
         importJob?.cancel()
-        takePersistableReadPermission(videoUri)
+        takePersistableVideoReadPermission(videoUri)
         selectedFolderUri = null
         selectedVideoUri = videoUri
         selectedVideoSource = VideoImportSource.fromUri(videoUri)
@@ -254,12 +254,20 @@ class NewProjectViewModel(
     private fun takePersistableReadPermission(
         folderUri: Uri
     ) {
-        // Persistable access is best-effort; temporary grants are still
-        // usable for the current session. Every later operation reopens
-        // the Uri through ContentResolver rather than retaining a stream.
+        try {
+            appContext.contentResolver.takePersistableUriPermission(
+                folderUri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: SecurityException) {
+            // Keep the original image-sequence import permission behaviour.
+        }
+    }
+
+    private fun takePersistableVideoReadPermission(videoUri: Uri) {
         VideoUriAccess.retainReadAccess(
             appContext,
-            folderUri,
+            videoUri,
             Intent.FLAG_GRANT_READ_URI_PERMISSION
         )
     }
