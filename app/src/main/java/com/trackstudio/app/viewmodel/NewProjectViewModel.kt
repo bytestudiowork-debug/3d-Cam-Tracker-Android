@@ -55,6 +55,7 @@ class NewProjectViewModel(
     private var selectedVideoUri: Uri? = null
     private var selectedVideoSource: VideoImportSource? = null
     private var selectedVideoRotationDegrees: Int = 0
+    private var selectedVideoMustBeCopied: Boolean = false
     private var importJob: Job? = null
 
     /**
@@ -157,6 +158,7 @@ class NewProjectViewModel(
         selectedVideoUri = null
         selectedVideoSource = null
         selectedVideoRotationDegrees = 0
+        selectedVideoMustBeCopied = false
         takePersistableReadPermission(folderUri)
         _uiState.update {
             it.copy(importPhase = ImportPhase.PROBING, isVideoSource = false, importError = null,
@@ -171,6 +173,8 @@ class NewProjectViewModel(
         selectedFolderUri = null
         selectedVideoUri = videoUri
         selectedVideoSource = VideoImportSource.fromUri(videoUri)
+        selectedVideoMustBeCopied = videoUri.scheme.equals("content", true) &&
+            !VideoUriAccess.hasPersistedReadAccess(appContext, videoUri)
         selectedVideoRotationDegrees = 0
         _uiState.update {
             it.copy(importPhase = ImportPhase.PROBING, footage = com.trackstudio.app.data.model.FootageInfo.EMPTY,
@@ -257,6 +261,7 @@ class NewProjectViewModel(
             selectedVideoUri = null
             selectedVideoSource = null
             selectedVideoRotationDegrees = 0
+            selectedVideoMustBeCopied = false
             _uiState.update {
                 it.copy(importPhase = ImportPhase.IDLE, footage = com.trackstudio.app.data.model.FootageInfo.EMPTY,
                     isVideoSource = false, videoInfo = null, importError = null,
@@ -333,13 +338,37 @@ class NewProjectViewModel(
             )
 
         if (videoUri != null) {
-            repository.saveProjectMetadata(settings)
-            completedProjectSettings = settings
-            _uiState.update {
-                it.copy(
-                    creationPhase = CreationPhase.DONE,
-                    proxyWarning = null
-                )
+            if (!selectedVideoMustBeCopied) {
+                repository.saveProjectMetadata(settings)
+                completedProjectSettings = settings
+                _uiState.update { it.copy(creationPhase = CreationPhase.DONE, proxyWarning = null) }
+                return
+            }
+            _uiState.update { it.copy(creationPhase = CreationPhase.COPYING_VIDEO, proxyWarning = null) }
+            viewModelScope.launch {
+                try {
+                    val source = selectedVideoSource ?: VideoImportSource.fromUri(videoUri)
+                    val displayName = withContext(Dispatchers.IO) {
+                        FileUtils.queryNameAndSize(appContext.contentResolver, videoUri).first
+                    }
+                    val durableUri = VideoProjectMediaStore.copyIntoProject(
+                        context = appContext, projectId = settings.id, source = source, displayName = displayName
+                    )
+                    val durableSettings = settings.copy(sourceVideoUri = durableUri.toString())
+                    withContext(Dispatchers.IO) { repository.saveProjectMetadata(durableSettings) }
+                    completedProjectSettings = durableSettings
+                    _uiState.update { it.copy(creationPhase = CreationPhase.DONE, proxyWarning = null) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    _uiState.update {
+                        it.copy(
+                            creationPhase = CreationPhase.FAILED,
+                            proxyWarning = "Could not store this shared video in the project: " +
+                                (error.message ?: "Unknown storage error")
+                        )
+                    }
+                }
             }
             return
         }

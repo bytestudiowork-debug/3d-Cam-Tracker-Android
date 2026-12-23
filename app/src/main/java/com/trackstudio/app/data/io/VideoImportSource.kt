@@ -80,7 +80,16 @@ object VideoUriAccess {
         }
     }
 
+    fun hasPersistedReadAccess(context: Context, uri: Uri): Boolean {
+        if (uri.scheme.equals("file", ignoreCase = true)) return true
+        return context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+    }
+
     fun verify(context: Context, uri: Uri): State {
+        if (uri.scheme.equals("file", ignoreCase = true)) {
+            val file = uri.path?.let(::File) ?: return State.DENIED
+            return if (file.isFile && file.canRead()) State.AVAILABLE else State.DENIED
+        }
         return try {
             context.contentResolver.openFileDescriptor(uri, "r")?.use { State.AVAILABLE }
                 ?: State.DENIED

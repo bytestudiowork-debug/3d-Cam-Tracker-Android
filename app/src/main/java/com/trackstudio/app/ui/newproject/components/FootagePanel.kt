@@ -13,6 +13,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.trackstudio.app.ui.common.DesktopButton
@@ -33,6 +37,7 @@ fun FootagePanel(
     onEvent: (NewProjectEvent) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showVideoGallery by remember { mutableStateOf(false) }
     val videoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { videoUri ->
@@ -90,12 +95,27 @@ fun FootagePanel(
                 modifier = Modifier.weight(1f)
             )
             DesktopButton(
-                text = "Video Import",
+                text = "Browse Videos",
                 enabled = state.importPhase != ImportPhase.PROBING &&
                     state.importPhase != ImportPhase.EXTRACTING_VIDEO,
-                onClick = { videoPicker.launch(arrayOf("video/*")) },
+                onClick = { showVideoGallery = true },
                 modifier = Modifier.weight(1f)
             )
+        }
+        DesktopButton(text = "Choose Video File…",
+            enabled = state.importPhase != ImportPhase.PROBING && state.importPhase != ImportPhase.EXTRACTING_VIDEO,
+            onClick = { videoPicker.launch(arrayOf("video/*")) })
+        if (showVideoGallery) {
+            VideoGalleryPickerDialog(onDismiss = { showVideoGallery = false }, onVideoSelected = { uri ->
+                showVideoGallery = false
+                onEvent(NewProjectEvent.VideoSelected(uri))
+            })
+        }
+        if (state.creationPhase == com.trackstudio.app.viewmodel.CreationPhase.COPYING_VIDEO) {
+            Text("Saving shared video into this project…", color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
+        }
+        if (state.creationPhase == com.trackstudio.app.viewmodel.CreationPhase.FAILED && state.proxyWarning != null) {
+            Text(state.proxyWarning, color = AccentError, style = MaterialTheme.typography.bodyMedium)
         }
         if (state.importPhase == ImportPhase.PROBING ||
             state.importPhase == ImportPhase.EXTRACTING_VIDEO) {

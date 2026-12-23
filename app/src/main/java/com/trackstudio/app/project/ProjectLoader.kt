@@ -6,6 +6,7 @@ import android.net.Uri
 import com.trackstudio.app.data.io.ImageSequenceImporter
 import com.trackstudio.app.data.io.ImportProgress
 import com.trackstudio.app.data.io.VideoSourceProbe
+import com.trackstudio.app.data.io.VideoUriAccess
 import com.trackstudio.app.data.model.FootageInfo
 import com.trackstudio.app.data.model.ProjectSettings
 import com.trackstudio.app.data.repository.ProjectRepository
@@ -54,7 +55,8 @@ class ProjectLoader(
 
         if (settings.sourceVideoUri.isNotBlank()) {
             val videoUri = Uri.parse(settings.sourceVideoUri)
-            if (!hasPersistedReadPermission(videoUri)) {
+            if (!VideoUriAccess.hasPersistedReadAccess(appContext, videoUri) &&
+                VideoUriAccess.verify(appContext, videoUri) != VideoUriAccess.State.AVAILABLE) {
                 emit(ProjectLoadResult.Failed("Video permission is unavailable. Please relink the source video."))
                 return@flow
             }

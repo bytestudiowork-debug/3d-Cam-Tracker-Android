@@ -16,6 +16,7 @@ enum class ImportPhase {
 
 enum class CreationPhase {
     IDLE,
+    COPYING_VIDEO,
     GENERATING_PROXIES,
     DONE,
     FAILED
@@ -51,7 +52,8 @@ data class NewProjectUiState(
         get() = projectName.isNotBlank() &&
                 importPhase == ImportPhase.PROBED &&
                 footage.frameCount > 0 &&
-                creationPhase != CreationPhase.GENERATING_PROXIES
+                creationPhase != CreationPhase.GENERATING_PROXIES &&
+                creationPhase != CreationPhase.COPYING_VIDEO
 
     val availableProxyResolutions: List<ProxyResolution>
         get() = ProxyResolution.values().toList()
