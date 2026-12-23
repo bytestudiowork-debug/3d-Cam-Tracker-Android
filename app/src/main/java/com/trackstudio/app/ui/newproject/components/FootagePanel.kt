@@ -177,10 +177,12 @@ private fun ProbingProgress(
         )
 
         Text(
-            if (total == 0) {
-                "Scanning frames..."
+            if (state.isVideoSource) {
+                "Reading video stream metadata..."
+            } else if (total == 0) {
+                "Scanning image sequence..."
             } else {
-                "Reading frame ${done + 1} / $total"
+                "Checking frame ${done + 1} / $total"
             },
             style =
                 MaterialTheme.typography.bodyMedium,
@@ -244,6 +246,22 @@ private fun FootageSummary(
             )
         )
 
+        if (state.isVideoSource) {
+            state.videoInfo?.let { info ->
+                LabeledValueRow("Frame Rate", "%.2f fps".format(info.frameRate))
+                LabeledValueRow("Duration", formatVideoDuration(info.durationUs))
+                info.mimeType?.let { LabeledValueRow("Video Codec", it.removePrefix("video/").uppercase()) }
+                if (info.colorHdr) {
+                    Text(
+                        "HDR source detected. Display and tracking use the device video decoder.",
+                        color = AccentWarning,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+            }
+        }
+
         if (!footage.isResolutionConsistent) {
             Text(
                 "Warning: not all frames share the same resolution.",
@@ -268,4 +286,12 @@ private fun FootageSummary(
             )
         }
     }
+}
+private fun formatVideoDuration(durationUs: Long): String {
+    val totalSeconds = (durationUs.coerceAtLeast(0L) / 1_000_000L)
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return if (hours > 0L) "%d:%02d:%02d".format(hours, minutes, seconds)
+    else "%d:%02d".format(minutes, seconds)
 }
