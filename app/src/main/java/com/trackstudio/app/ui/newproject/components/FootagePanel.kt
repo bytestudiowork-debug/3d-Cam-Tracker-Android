@@ -273,7 +273,7 @@ private fun FootageSummary(
             )
         }
 
-        if (footage.requiresProxyByDefault) {
+        if (!state.isVideoSource && footage.requiresProxyByDefault) {
             Text(
                 "High-resolution footage detected — "
                         + "proxies are recommended. "
