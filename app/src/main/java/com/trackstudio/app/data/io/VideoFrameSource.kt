@@ -204,6 +204,8 @@ class VideoPreviewDecoder(
     private var decoder: SequentialVideoFrameDecoder? = null
     private var nextFrameIndex = 0
     private var closed = false
+    private var timelineAttempted = false
+    private var sourceTimeline: VideoFrameTimeline? = null
 
     suspend fun frameAt(index: Int, fps: Double): Bitmap = mutex.withLock {
         check(!closed) { "Video preview decoder is closed." }
@@ -216,7 +218,15 @@ class VideoPreviewDecoder(
         ).also { decoder = it }
         val safeIndex = index.coerceAtLeast(0)
         if (safeIndex != nextFrameIndex) {
-            val timeUs = (safeIndex * 1_000_000.0 / fps.coerceAtLeast(1.0)).toLong()
+            // Prefer the source PTS table for VFR footage. Build it only when
+            // a non-sequential seek is requested, so normal playback does not
+            // pay for a second full extractor scan.
+            if (!timelineAttempted) {
+                timelineAttempted = true
+                sourceTimeline = runCatching { VideoFrameTimeline.read(context, uri) }.getOrNull()
+            }
+            val timeUs = sourceTimeline?.presentationTimeUsForFrame(safeIndex)
+                ?: (safeIndex * 1_000_000.0 / fps.coerceAtLeast(1.0)).toLong()
             activeDecoder.seekTo(timeUs)
         }
         val bitmap = activeDecoder.nextFrame()

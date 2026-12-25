@@ -38,7 +38,20 @@ class VideoFrameTimeline private constructor(
         return (relativeUs + 999L) / 1_000L
     }
 
+    /** Exact source presentation timestamp for decoder seeks (not a nominal-FPS estimate). */
+    fun presentationTimeUsForFrame(frameIndex: Int): Long {
+        if (presentationTimesUs.isEmpty()) return 0L
+        return presentationTimesUs[frameIndex.coerceIn(0, presentationTimesUs.lastIndex)]
+    }
+
     companion object {
+        /** Shared ordering path for extractor results and deterministic unit tests. */
+        internal fun fromPresentationTimesUs(timestampsUs: LongArray): VideoFrameTimeline {
+            val ordered = timestampsUs.sortedArray()
+            check(ordered.isNotEmpty()) { "The video stream contains no timestamped frames." }
+            return VideoFrameTimeline(ordered)
+        }
+
         fun read(context: Context, uri: Uri): VideoFrameTimeline {
             val extractor = MediaExtractor()
             try {
@@ -62,9 +75,7 @@ class VideoFrameTimeline private constructor(
                 // Codec output (and the tracking frame indices) is presentation
                 // ordered. Extractor samples may be decode ordered when B-frames
                 // are present, so sort PTS before building the lookup table.
-                val ordered = timestamps.sorted().toLongArray()
-                check(ordered.isNotEmpty()) { "The video stream contains no timestamped frames." }
-                return VideoFrameTimeline(ordered)
+                return fromPresentationTimesUs(timestamps.toLongArray())
             } finally {
                 extractor.release()
             }
