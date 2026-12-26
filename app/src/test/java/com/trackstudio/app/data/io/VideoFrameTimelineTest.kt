@@ -27,7 +27,7 @@ class VideoFrameTimelineTest {
         assertEquals(1, timeline.frameIndexAtPositionMs(60L))
         assertEquals(2, timeline.frameIndexAtPositionMs(200L))
         assertEquals(3, timeline.frameIndexAtPositionMs(301L))
-        assertEquals(2_300L, timeline.positionMsForFrame(3))
+        assertEquals(300L, timeline.positionMsForFrame(3))
     }
 
     @Test
