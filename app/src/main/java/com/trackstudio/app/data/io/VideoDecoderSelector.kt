@@ -42,9 +42,13 @@ object VideoDecoderSelector {
         frameRate: Double?,
         policy: Policy = Policy()
     ): Selection {
-        val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+        val codecs = runCatching {
+            MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos
+        }.getOrElse {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+        }
         val matching = codecs.mapNotNull { info ->
-            if (info.isEncoder || info.supportedTypes.none { it.equals(mime, true) }) return@mapNotNull null
+            if (info.isEncoder || info.name.contains(".secure", true) || info.supportedTypes.none { it.equals(mime, true) }) return@mapNotNull null
             val type = info.supportedTypes.first { it.equals(mime, true) }
             val caps = runCatching { info.getCapabilitiesForType(type) }.getOrNull() ?: return@mapNotNull null
             val video = caps.videoCapabilities ?: return@mapNotNull null
@@ -75,8 +79,11 @@ object VideoDecoderSelector {
     private fun isHardware(info: MediaCodecInfo): Boolean {
         if (Build.VERSION.SDK_INT >= 29) return info.isHardwareAccelerated
         val name = info.name.lowercase(Locale.US)
-        return !(name.startsWith("omx.google.") || name.startsWith("c2.android.") ||
-            name.contains("ffmpeg") || name.contains("sw"))
+        val software = name.startsWith("arc.") || name.startsWith("omx.google.") ||
+            name.startsWith("omx.ffmpeg.") || name.startsWith("omx.sec.") ||
+            name.startsWith("c2.android.") || name.startsWith("c2.google.") ||
+            name.contains(".sw.") || name.contains("ffmpeg")
+        return if (software) false else name.startsWith("omx.") || name.startsWith("c2.")
     }
 
     private fun isKnownAsyncUnreliable(name: String): Boolean {

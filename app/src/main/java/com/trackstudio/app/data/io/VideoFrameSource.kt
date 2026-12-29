@@ -65,7 +65,12 @@ data class VideoSourceInfo(
     val colorTransfer: Int? = null,
     val colorRange: Int? = null,
     val colorHdr: Boolean = false,
-    val codecProfile: Int? = null
+    val codecProfile: Int? = null,
+    val hasAudio: Boolean = false,
+    val audioSampleRate: Int? = null,
+    val audioChannelCount: Int? = null,
+    val frameIntervalUs: Long? = null,
+    val frameCountEstimated: Boolean = false
 )
 
 /**
@@ -425,44 +430,42 @@ private fun Image.toArgbBitmap(outputScale: Float): Bitmap {
         val yPlane = planes[0]
         val uPlane = planes[1]
         val vPlane = planes[2]
-
-        // Copy each plane once. Absolute ByteBuffer.get(index) inside the pixel
-        // loop is expensive on mobile; byte-array indexing keeps conversion cheap.
         val yBuffer = yPlane.buffer.duplicate()
         val uBuffer = uPlane.buffer.duplicate()
         val vBuffer = vPlane.buffer.duplicate()
         val yStart = yBuffer.position()
         val uStart = uBuffer.position()
         val vStart = vBuffer.position()
-        val yBytes = ByteArray(yBuffer.remaining()).also(yBuffer::get)
-        val uBytes = ByteArray(uBuffer.remaining()).also(uBuffer::get)
-        val vBytes = ByteArray(vBuffer.remaining()).also(vBuffer::get)
-
-        val pixels = IntArray(width * height)
         val chromaWidth = chromaSubsample.first
         val chromaHeight = chromaSubsample.second
-        for (y in 0 until height) {
-            val sy = crop.top + (y.toLong() * sourceHeight / height).toInt()
-            val yRow = yStart + sy * yPlane.rowStride
-            val chromaRowU = uStart + (sy / chromaHeight) * uPlane.rowStride
-            val chromaRowV = vStart + (sy / chromaHeight) * vPlane.rowStride
-            val outputRow = y * width
-            for (x in 0 until width) {
-                val sx = crop.left + (x.toLong() * sourceWidth / width).toInt()
-                val yy = yBytes[yRow + sx * yPlane.pixelStride].toInt() and 255
-                val uvx = sx / chromaWidth
-                val u = (uBytes[chromaRowU + uvx * uPlane.pixelStride].toInt() and 255) - 128
-                val v = (vBytes[chromaRowV + uvx * vPlane.pixelStride].toInt() and 255) - 128
-                val luminance = max(0, yy - 16)
-                val r = ((298 * luminance + 409 * v + 128) shr 8).coerceIn(0, 255)
-                val g = ((298 * luminance - 100 * u - 208 * v + 128) shr 8).coerceIn(0, 255)
-                val b = ((298 * luminance + 516 * u + 128) shr 8).coerceIn(0, 255)
-                pixels[outputRow + x] = (0xff shl 24) or (r shl 16) or (g shl 8) or b
+        val rowPixels = IntArray(width)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        try {
+            // Sample at output resolution. This avoids copying the entire source
+            // YUV planes and allocating a second full-frame ARGB IntArray.
+            for (y in 0 until height) {
+                val sy = crop.top + (y.toLong() * sourceHeight / height).toInt()
+                val yRow = yStart + sy * yPlane.rowStride
+                val chromaRowU = uStart + (sy / chromaHeight) * uPlane.rowStride
+                val chromaRowV = vStart + (sy / chromaHeight) * vPlane.rowStride
+                for (x in 0 until width) {
+                    val sx = crop.left + (x.toLong() * sourceWidth / width).toInt()
+                    val yy = yBuffer.get(yRow + sx * yPlane.pixelStride).toInt() and 255
+                    val uvx = sx / chromaWidth
+                    val u = (uBuffer.get(chromaRowU + uvx * uPlane.pixelStride).toInt() and 255) - 128
+                    val v = (vBuffer.get(chromaRowV + uvx * vPlane.pixelStride).toInt() and 255) - 128
+                    val luminance = max(0, yy - 16)
+                    val red = ((298 * luminance + 409 * v + 128) shr 8).coerceIn(0, 255)
+                    val green = ((298 * luminance - 100 * u - 208 * v + 128) shr 8).coerceIn(0, 255)
+                    val blue = ((298 * luminance + 516 * u + 128) shr 8).coerceIn(0, 255)
+                    rowPixels[x] = (0xff shl 24) or (red shl 16) or (green shl 8) or blue
+                }
+                bitmap.setPixels(rowPixels, 0, width, 0, y, width, 1)
             }
-        }
-
-        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
-            it.setPixels(pixels, 0, width, 0, 0, width, height)
+            return bitmap
+        } catch (failure: Exception) {
+            bitmap.recycle()
+            throw failure
         }
     } finally {
         close()

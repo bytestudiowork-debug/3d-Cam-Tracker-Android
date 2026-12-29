@@ -9,7 +9,7 @@ import com.trackstudio.app.data.io.ImageSequenceImporter
 import com.trackstudio.app.data.io.ImportProgress
 import com.trackstudio.app.data.io.ProxyGenerator
 import com.trackstudio.app.data.io.ProxyProgress
-import com.trackstudio.app.data.io.VideoSourceProbe
+import com.trackstudio.app.data.io.VideoImportProbe
 import com.trackstudio.app.data.io.VideoImportSource
 import com.trackstudio.app.data.io.VideoUriAccess
 import com.trackstudio.app.data.io.VideoProxyGenerator
@@ -192,7 +192,7 @@ class NewProjectViewModel(
                     }
                 }
                 val info = withContext(Dispatchers.IO) {
-                    VideoSourceProbe.probe(appContext, videoUri)
+                    VideoImportProbe.probe(appContext, videoUri)
                 }
                 selectedVideoRotationDegrees = info.rotationDegrees
                 val footage = com.trackstudio.app.data.model.FootageInfo(

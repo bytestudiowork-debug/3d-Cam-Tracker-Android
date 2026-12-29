@@ -46,10 +46,12 @@ object VideoWorkingResolutionPolicy {
         }
         val maxBytes = (availableBudget / pipelineShare).coerceIn(2L * 1024L * 1024L, 48L * 1024L * 1024L)
         val bytesPerPixel = 4L
+        val framesInFlight = if (lowRam) 2 else 4
+        // maxBytes is the whole pipeline allowance, not a per-frame allowance.
         return Budgets(
             maxFrameBytes = maxBytes,
-            maxPixels = maxBytes / bytesPerPixel,
-            maxFramesInFlight = if (lowRam) 2 else 4
+            maxPixels = maxBytes / bytesPerPixel / framesInFlight,
+            maxFramesInFlight = framesInFlight
         )
     }
 
