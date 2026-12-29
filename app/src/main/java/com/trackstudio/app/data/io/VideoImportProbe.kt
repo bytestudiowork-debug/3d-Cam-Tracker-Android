@@ -12,6 +12,7 @@ import kotlin.math.ceil
 /** Bounded, API-26+ video probe kept independent from image-sequence import. */
 object VideoImportProbe {
     private const val HEAD_LIMIT = 601
+    private const val TAIL_LIMIT = 601
     private const val TAIL_BACKOFF_FRAMES = 120L
 
     fun probe(context: Context, uri: Uri): VideoSourceInfo {
@@ -78,21 +79,35 @@ object VideoImportProbe {
             firstPts = head.first()
             intervalUs = medianPositiveDelta(head) ?: fallbackInterval
 
-            val tailTarget = (durationUs - TAIL_BACKOFF_FRAMES * intervalUs).coerceAtLeast(0L)
-            extractor.seekTo(tailTarget, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
-            if (extractor.sampleTime < 0L) extractor.seekTo(0L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            // The duration metadata is normally available. Only seek near the tail
+            // when it is valid; otherwise keep the bounded head estimate instead
+            // of accidentally scanning an entire long file from timestamp zero.
             var tailLast = -1L
-            while (extractor.sampleTrackIndex == videoIndex) {
-                val pts = extractor.sampleTime
-                if (pts > tailLast) tailLast = pts
-                if (!extractor.advance()) break
+            var tailReachedEnd = false
+            if (durationUs > 0L) {
+                val tailTarget = (durationUs - TAIL_BACKOFF_FRAMES * intervalUs).coerceAtLeast(0L)
+                extractor.seekTo(tailTarget, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                if (extractor.sampleTime < 0L) {
+                    extractor.seekTo(0L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                }
+                var tailSamples = 0
+                while (tailSamples < TAIL_LIMIT && extractor.sampleTrackIndex == videoIndex) {
+                    val pts = extractor.sampleTime
+                    if (pts > tailLast) tailLast = pts
+                    tailSamples++
+                    if (!extractor.advance()) {
+                        tailReachedEnd = true
+                        break
+                    }
+                }
             }
-            lastPts = if (tailLast >= firstPts) tailLast else head.last()
+            // A capped tail walk is not proof that the last sample was reached.
+            // Keep container duration unless the extractor actually reached EOS.
+            lastPts = if (tailReachedEnd && tailLast >= firstPts) tailLast else head.last()
             val measuredDuration = (lastPts - firstPts + intervalUs).coerceAtLeast(intervalUs)
-            durationUs = measuredDuration.takeIf { it > 0L } ?: durationUs
+            if (tailReachedEnd || durationUs <= 0L) durationUs = measuredDuration
             // Bounded estimate: exact VFR PTS are loaded by VideoFrameTimeline on demand.
-            val frameCount = ceil(durationUs.toDouble() / intervalUs.toDouble())
-                .toLong().coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+            val frameCount = estimatedFrameCount(durationUs, intervalUs)
 
             val sizeBytes = runCatching {
                 context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
@@ -133,6 +148,13 @@ object VideoImportProbe {
         if (values.size < 3) return null
         val deltas = values.zipWithNext { a, b -> b - a }.filter { it > 0L }.sorted()
         return deltas.getOrNull(deltas.size / 2)
+    }
+
+    internal fun estimatedFrameCount(durationUs: Long, intervalUs: Long): Int {
+        val safeDuration = durationUs.coerceAtLeast(1L)
+        val safeInterval = intervalUs.coerceAtLeast(1L)
+        return ceil(safeDuration.toDouble() / safeInterval.toDouble())
+            .toLong().coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
     }
 
     private fun safeInt(format: MediaFormat, key: String): Int? =

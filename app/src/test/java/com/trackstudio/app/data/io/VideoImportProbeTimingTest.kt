@@ -20,4 +20,9 @@ class VideoImportProbeTimingTest {
             listOf(0L, 40_000L, 40_000L, 80_000L, 200_000L)
         ))
     }
+
+    @Test fun frameCountEstimateUsesSafePositiveBounds() {
+        assertEquals(30, VideoImportProbe.estimatedFrameCount(999_990L, 33_333L))
+        assertEquals(1, VideoImportProbe.estimatedFrameCount(0L, 0L))
+    }
 }
