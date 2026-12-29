@@ -29,6 +29,8 @@ import com.trackstudio.app.tracking.PlanarTrackingEngine
 import com.trackstudio.app.tracking.PlanarTrackingMode
 import com.trackstudio.app.data.io.VideoPreviewDecoder
 import com.trackstudio.app.data.io.SequentialVideoFrameDecoder
+import com.trackstudio.app.data.io.VideoMp4ProxyGenerator
+import com.trackstudio.app.data.io.VideoImportProbe
 import com.trackstudio.app.data.io.VideoProxyGenerator
 import com.trackstudio.app.data.io.VideoProxyPolicy
 import com.trackstudio.app.data.io.ProxyProgress
@@ -109,6 +111,7 @@ data class ViewerOverlaySettings(
 data class ViewerUiState(
     val playback: PlaybackState = PlaybackState(),
     val currentBitmap: Bitmap? = null,
+    val videoPlaybackProxyUri: Uri? = null,
     val isLoadingFrame: Boolean = false,
     val errorMessage: String? = null,
     val thumbnails: Map<Int, Bitmap> = emptyMap(),
@@ -395,6 +398,13 @@ class ViewerViewModel(
 
         if (frameUris.isNotEmpty() || videoUri != null) showFrame(0)
 
+        // Generate an optional 720p MP4 playback proxy for high-resolution SDR
+        // sources. ExoPlayer uses this surface-backed file for smooth playback;
+        // frame-accurate scrubbing and tracking continue to decode the original.
+        if (videoUri != null && projectId.isNotBlank() && maxOf(sourceWidth, sourceHeight) > 1280) {
+            startVideoPlaybackProxyGeneration(videoUri, projectId)
+        }
+
         // Keep video as video in the editor. Playback and seeking use one
         // persistent MediaCodec decoder; do not eagerly transcode the entire
         // source into a JPEG sequence just to make the viewer playable.
@@ -445,6 +455,79 @@ class ViewerViewModel(
                         defaultAnchorZ = saved.defaultAnchorZ,
                         anchorAxisLength = saved.anchorAxisLength
                     )
+                }
+            }
+        }
+    }
+
+    private fun startVideoPlaybackProxyGeneration(uri: Uri, projectId: String) {
+        val outputFile = File(
+            FileUtils.projectCacheDir(appContext, projectId),
+            "video_playback_proxy_720p.mp4"
+        )
+        videoProxyJob = viewModelScope.launch {
+            try {
+                val sourceInfo = withContext(Dispatchers.IO) {
+                    VideoImportProbe.probe(appContext, uri)
+                }
+                if (sourceInfo.colorHdr) {
+                    _uiState.update {
+                        it.copy(
+                            proxyGenerationProgress = null,
+                            proxyGenerationError = "HDR playback proxy skipped: deterministic HDR-to-SDR conversion is not enabled yet. The original video will be played."
+                        )
+                    }
+                    return@launch
+                }
+
+                val existingIsValid = withContext(Dispatchers.IO) {
+                    VideoMp4ProxyGenerator.isValidProxy(outputFile, sourceInfo.hasAudio)
+                }
+                if (existingIsValid) {
+                    if (activeProjectId == projectId && sourceVideoUri == uri) {
+                        _uiState.update {
+                            it.copy(
+                                videoPlaybackProxyUri = Uri.fromFile(outputFile),
+                                proxyGenerationProgress = null,
+                                proxyGenerationError = null
+                            )
+                        }
+                    }
+                    return@launch
+                }
+                outputFile.delete()
+                _uiState.update {
+                    it.copy(proxyGenerationProgress = 0 to 100, proxyGenerationError = null)
+                }
+                val proxy = VideoMp4ProxyGenerator(appContext).generate(
+                    sourceUri = uri,
+                    outputFile = outputFile,
+                    targetHeight = 720,
+                    hasAudio = sourceInfo.hasAudio
+                ) { percent ->
+                    if (activeProjectId == projectId && sourceVideoUri == uri) {
+                        _uiState.update { it.copy(proxyGenerationProgress = percent to 100) }
+                    }
+                }
+                if (activeProjectId == projectId && sourceVideoUri == uri) {
+                    _uiState.update {
+                        it.copy(
+                            videoPlaybackProxyUri = Uri.fromFile(proxy),
+                            proxyGenerationProgress = null,
+                            proxyGenerationError = null
+                        )
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (activeProjectId == projectId && sourceVideoUri == uri) {
+                    _uiState.update {
+                        it.copy(
+                            proxyGenerationProgress = null,
+                            proxyGenerationError = "MP4 playback proxy unavailable; original video remains active. ${failure.message ?: "Unknown transcoding error"}"
+                        )
+                    }
                 }
             }
         }

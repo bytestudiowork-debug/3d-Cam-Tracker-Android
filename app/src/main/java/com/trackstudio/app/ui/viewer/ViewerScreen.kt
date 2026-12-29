@@ -118,7 +118,7 @@ fun ViewerScreen(
     val videoPlayer = remember(videoUri) { videoUri?.let { ExoPlayer.Builder(context).build() } }
     var isVideoPlayerPlaying by remember(videoUri) { mutableStateOf(false) }
     var videoTimeline by remember(videoUri) { mutableStateOf<VideoFrameTimeline?>(null) }
-    LaunchedEffect(videoPlayer, videoUri) {
+    LaunchedEffect(videoPlayer, videoUri, state.videoPlaybackProxyUri) {
         val player = videoPlayer ?: return@LaunchedEffect
         val uri = videoUri ?: return@LaunchedEffect
         // Build an exact presentation-timestamp -> decoded-frame-index map once.
@@ -126,10 +126,15 @@ fun ViewerScreen(
         videoTimeline = withContext(Dispatchers.IO) {
             runCatching { VideoFrameTimeline.read(context, uri) }.getOrNull()
         }
-        player.setMediaItem(MediaItem.fromUri(uri))
+        val hadMedia = player.mediaItemCount > 0
+        val resumePosition = if (hadMedia) player.currentPosition else 0L
+        val wasPlaying = player.isPlaying
+        val playbackUri = state.videoPlaybackProxyUri ?: uri
+        player.setMediaItem(MediaItem.fromUri(playbackUri), resumePosition)
         player.repeatMode = Player.REPEAT_MODE_OFF
         player.playWhenReady = false
         player.prepare()
+        if (wasPlaying) player.play()
     }
     fun frameAtVideoPosition(positionMs: Long): Int {
         val mapped = videoTimeline?.frameIndexAtPositionMs(positionMs)
