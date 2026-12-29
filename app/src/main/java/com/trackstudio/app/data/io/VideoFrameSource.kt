@@ -9,6 +9,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.os.Build
+import android.os.SystemClock
 import android.media.Image
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -305,6 +306,9 @@ class SequentialVideoFrameDecoder(
                 attempt = MediaCodec.createByCodecName(candidate.codecName)
                 attempt.configure(format, null, null, 0)
                 attempt.start()
+                check(validateFirstFrame(attempt, extractor)) {
+                    "Decoder ${candidate.codecName} started but could not produce a usable YUV frame."
+                }
                 configured = attempt
                 break
             } catch (failure: Exception) {
@@ -316,18 +320,85 @@ class SequentialVideoFrameDecoder(
         if (configured == null) {
             // Preserve Android's platform codec selection as a final fallback
             // for vendors whose codec capability table is incomplete.
+            var fallbackCodec: MediaCodec? = null
             try {
-                configured = MediaCodec.createDecoderByType(mime).also {
-                    it.configure(format, null, null, 0)
-                    it.start()
+                val created = MediaCodec.createDecoderByType(mime)
+                fallbackCodec = created
+                created.configure(format, null, null, 0)
+                created.start()
+                check(validateFirstFrame(created, extractor)) {
+                    "The platform decoder started but could not produce a usable YUV frame."
                 }
+                configured = created
             } catch (fallback: Exception) {
+                runCatching { fallbackCodec?.stop() }
+                runCatching { fallbackCodec?.release() }
                 runCatching { extractor.release() }
                 lastFailure?.let(fallback::addSuppressed)
                 throw fallback
             }
         }
         decoder = requireNotNull(configured)
+    }
+
+    /**
+     * A codec is not considered usable merely because configure/start succeeded.
+     * Decode one real frame, verify that it exposes a YUV Image supported by the
+     * tracking path, then rewind both sides before normal use. This catches
+     * vendor codecs that start successfully but fail on their first samples.
+     */
+    private fun validateFirstFrame(codec: MediaCodec, source: MediaExtractor): Boolean {
+        val bufferInfo = MediaCodec.BufferInfo()
+        var inputEnded = false
+        var usableFrame = false
+        val deadline = SystemClock.elapsedRealtime() + 3_000L
+
+        try {
+            while (!usableFrame && SystemClock.elapsedRealtime() < deadline) {
+                if (!inputEnded) {
+                    val inputIndex = codec.dequeueInputBuffer(10_000L)
+                    if (inputIndex >= 0) {
+                        val input = codec.getInputBuffer(inputIndex)
+                            ?: error("Decoder returned an empty input buffer during validation.")
+                        input.clear()
+                        val sampleSize = source.readSampleData(input, 0)
+                        if (sampleSize < 0) {
+                            codec.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputEnded = true
+                        } else {
+                            codec.queueInputBuffer(
+                                inputIndex, 0, sampleSize, source.sampleTime.coerceAtLeast(0L), 0
+                            )
+                            source.advance()
+                        }
+                    }
+                }
+
+                val outputIndex = codec.dequeueOutputBuffer(bufferInfo, 10_000L)
+                if (outputIndex >= 0) {
+                    val eos = bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                    val image = if (bufferInfo.size > 0) {
+                        runCatching { codec.getOutputImage(outputIndex) }.getOrNull()
+                    } else null
+                    val imageFormat = try {
+                        image?.format
+                    } finally {
+                        runCatching { image?.close() }
+                    }
+                    usableFrame = imageFormat == ImageFormat.YUV_420_888 ||
+                        imageFormat == ImageFormat.YUV_422_888 ||
+                        imageFormat == ImageFormat.YUV_444_888
+                    codec.releaseOutputBuffer(outputIndex, false)
+                    if (eos && !usableFrame) break
+                }
+            }
+        } finally {
+            // The validation decode must not consume the first frame presented
+            // by the editor. Reset the codec and extractor for the real pass.
+            runCatching { codec.flush() }
+            runCatching { source.seekTo(0L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC) }
+        }
+        return usableFrame
     }
 
     /**
