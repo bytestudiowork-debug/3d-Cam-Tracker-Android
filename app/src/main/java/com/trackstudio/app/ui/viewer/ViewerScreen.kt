@@ -118,14 +118,18 @@ fun ViewerScreen(
     val videoPlayer = remember(videoUri) { videoUri?.let { ExoPlayer.Builder(context).build() } }
     var isVideoPlayerPlaying by remember(videoUri) { mutableStateOf(false) }
     var videoTimeline by remember(videoUri) { mutableStateOf<VideoFrameTimeline?>(null) }
-    LaunchedEffect(videoPlayer, videoUri, state.videoPlaybackProxyUri) {
-        val player = videoPlayer ?: return@LaunchedEffect
+    // Exact VFR timestamp indexing is deliberately independent of player setup.
+    // The video surface can prepare and start immediately while this IO scan runs.
+    LaunchedEffect(videoUri) {
+        videoTimeline = null
         val uri = videoUri ?: return@LaunchedEffect
-        // Build an exact presentation-timestamp -> decoded-frame-index map once.
-        // This is video-only; image-sequence frame numbering is unchanged.
         videoTimeline = withContext(Dispatchers.IO) {
             runCatching { VideoFrameTimeline.read(context, uri) }.getOrNull()
         }
+    }
+    LaunchedEffect(videoPlayer, videoUri, state.videoPlaybackProxyUri) {
+        val player = videoPlayer ?: return@LaunchedEffect
+        val uri = videoUri ?: return@LaunchedEffect
         val hadMedia = player.mediaItemCount > 0
         val resumePosition = if (hadMedia) player.currentPosition else 0L
         val wasPlaying = player.isPlaying

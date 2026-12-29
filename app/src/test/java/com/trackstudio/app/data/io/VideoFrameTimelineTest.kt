@@ -31,6 +31,16 @@ class VideoFrameTimelineTest {
     }
 
     @Test
+    fun clampsTimelinePositionToFirstAndLastFrames() {
+        val timeline = VideoFrameTimeline.fromPresentationTimesUs(
+            longArrayOf(5_000_000L, 5_033_333L, 5_066_666L)
+        )
+
+        assertEquals(0, timeline.frameIndexAtPositionMs(-100L))
+        assertEquals(2, timeline.frameIndexAtPositionMs(10_000L))
+    }
+
+    @Test
     fun clampsFrameRequestsToTimelineBounds() {
         val timeline = VideoFrameTimeline.fromPresentationTimesUs(longArrayOf(100L, 200L))
 

@@ -13,6 +13,11 @@ import android.os.SystemClock
 import android.media.Image
 import android.net.Uri
 import android.provider.OpenableColumns
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.Closeable
@@ -211,7 +216,8 @@ class VideoPreviewDecoder(
     private var nextFrameIndex = 0
     private var closed = false
     private var timelineAttempted = false
-    private var sourceTimeline: VideoFrameTimeline? = null
+    @Volatile private var sourceTimeline: VideoFrameTimeline? = null
+    private val timelineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     suspend fun frameAt(index: Int, fps: Double): Bitmap = mutex.withLock {
         check(!closed) { "Video preview decoder is closed." }
@@ -224,12 +230,14 @@ class VideoPreviewDecoder(
         ).also { decoder = it }
         val safeIndex = index.coerceAtLeast(0)
         if (safeIndex != nextFrameIndex) {
-            // Prefer the source PTS table for VFR footage. Build it only when
-            // a non-sequential seek is requested, so normal playback does not
-            // pay for a second full extractor scan.
+            // Start exact VFR indexing in the background. Never make a scrub
+            // wait for a full-file scan: use the nominal-rate estimate until
+            // the exact timestamp table becomes available.
             if (!timelineAttempted) {
                 timelineAttempted = true
-                sourceTimeline = runCatching { VideoFrameTimeline.read(context, uri) }.getOrNull()
+                timelineScope.launch {
+                    sourceTimeline = runCatching { VideoFrameTimeline.read(context, uri) }.getOrNull()
+                }
             }
             val timeUs = sourceTimeline?.presentationTimeUsForFrame(safeIndex)
                 ?: (safeIndex * 1_000_000.0 / fps.coerceAtLeast(1.0)).toLong()
@@ -244,6 +252,7 @@ class VideoPreviewDecoder(
     override fun close() {
         if (!closed) {
             closed = true
+            timelineScope.cancel()
             decoder?.close()
             decoder = null
         }

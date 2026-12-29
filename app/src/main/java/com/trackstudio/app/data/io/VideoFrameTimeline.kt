@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * Maps Media3's media-position clock to the presentation-ordered frame indices
@@ -52,7 +54,8 @@ class VideoFrameTimeline private constructor(
             return VideoFrameTimeline(ordered)
         }
 
-        fun read(context: Context, uri: Uri): VideoFrameTimeline {
+        suspend fun read(context: Context, uri: Uri): VideoFrameTimeline {
+            val coroutineContext = currentCoroutineContext()
             val extractor = MediaExtractor()
             try {
                 setExtractorDataSource(context, uri, extractor)
@@ -66,12 +69,18 @@ class VideoFrameTimeline private constructor(
                 }
                 check(videoTrack >= 0) { "The selected file does not contain a video stream." }
                 extractor.selectTrack(videoTrack)
-                val timestamps = ArrayList<Long>()
+
+                // Primitive storage avoids boxing one Long object per sample on
+                // long clips. Cancellation is checked throughout the full scan.
+                val timestamps = LongTimestampBuffer()
+                var samplesRead = 0
                 while (extractor.sampleTrackIndex == videoTrack) {
+                    if ((samplesRead++ and 0xFF) == 0) coroutineContext.ensureActive()
                     val pts = extractor.sampleTime
                     if (pts >= 0L) timestamps.add(pts)
                     if (!extractor.advance()) break
                 }
+                coroutineContext.ensureActive()
                 // Codec output (and the tracking frame indices) is presentation
                 // ordered. Extractor samples may be decode ordered when B-frames
                 // are present, so sort PTS before building the lookup table.
@@ -81,4 +90,18 @@ class VideoFrameTimeline private constructor(
             }
         }
     }
+}
+
+
+/** Compact growable timestamp storage; avoids ArrayList<Long> boxing overhead. */
+private class LongTimestampBuffer(initialCapacity: Int = 4096) {
+    private var values = LongArray(initialCapacity.coerceAtLeast(16))
+    private var count = 0
+
+    fun add(value: Long) {
+        if (count == values.size) values = values.copyOf(values.size * 2)
+        values[count++] = value
+    }
+
+    fun toLongArray(): LongArray = values.copyOf(count)
 }
