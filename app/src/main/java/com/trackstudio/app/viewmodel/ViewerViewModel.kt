@@ -202,7 +202,7 @@ class ViewerViewModel(
         private const val MAX_AHEAD = 8
     }
 
-    private var reconstructionEngine: ReconstructionEngine = TracketStyleCameraTrackingEngine()
+    private var reconstructionEngine: ReconstructionEngine = customEngine
 
     private val _uiState = MutableStateFlow(ViewerUiState())
     val uiState: StateFlow<ViewerUiState> = _uiState.asStateFlow()
@@ -385,7 +385,7 @@ class ViewerViewModel(
         )
 
         val initialMode = ReconstructionMode.CUSTOM
-        reconstructionEngine = TracketStyleCameraTrackingEngine()
+        reconstructionEngine = customEngine
         _uiState.value = ViewerUiState(
             playback = PlaybackState(
                 currentFrame = 0,
@@ -1964,7 +1964,7 @@ class ViewerViewModel(
         val useOriginals = true
         val videoUri = sourceVideoUri
         if (videoUri == null && useOriginals && trackingFrameUris.size != frameUris.size) {
-            _uiState.update { it.copy(trackingError = "Original source frames are unavailable for Global reconstruction. Reopen or relink the project footage.") }
+            _uiState.update { it.copy(trackingError = "Original source frames are unavailable for camera reconstruction. Reopen or relink the project footage.") }
             return
         }
         val sourceFrameCount = if (videoUri != null) sourceVideoFrameCount
