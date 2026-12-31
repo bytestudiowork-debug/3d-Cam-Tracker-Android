@@ -515,11 +515,16 @@ class TracketStyleCameraTrackingEngine(
                 objectMat, imageMat, k, distortion, rvec, tvec,
                 false, 120, 4.0f, 0.995, inliers, Calib3d.SOLVEPNP_EPNP
             )
-            if (!ok || inliers.rows() < 8) return null
+            val inlierCount = inliers.total().toInt()
+            if (!ok || inlierCount < 8) return null
             val selectedObjects = mutableListOf<Point3>()
             val selectedImages = mutableListOf<Point>()
-            for (i in 0 until inliers.rows()) {
-                val index = inliers.get(i, 0)?.firstOrNull()?.toInt() ?: continue
+            for (i in 0 until inlierCount) {
+                val coordinates = OpenCvMaskLayout.coordinates(
+                    inliers.rows(), inliers.cols(), i, inlierCount
+                ) ?: continue
+                val index = inliers.get(coordinates.first, coordinates.second)
+                    ?.firstOrNull()?.toInt() ?: continue
                 if (index in objects.indices) {
                     selectedObjects += objects[index]
                     selectedImages += images[index]
