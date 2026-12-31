@@ -130,7 +130,7 @@ class TracketStyleCameraTrackingEngine(
             val allTracks = tracks.mapNotNull { (id, observations) ->
                 if (observations.size >= 2) CameraFeatureTrack(id, observations.toList()) else null
             }
-            val seed = findSeed(allTracks, frameCount, k)
+            val seed = findSeed(allTracks, frameCount, k, previous!!.cols(), previous!!.rows())
                 ?: error("Could not initialize a reliable 3D camera map. Use textured footage with sideways camera movement.")
 
             val poses = arrayOfNulls<CameraPose>(frameCount)
@@ -299,7 +299,13 @@ class TracketStyleCameraTrackingEngine(
         return Triple(refinedLandmarks, refinedPoses, result)
     }
 
-    private fun findSeed(tracks: List<CameraFeatureTrack>, frameCount: Int, k: Mat): Seed? {
+    private fun findSeed(
+        tracks: List<CameraFeatureTrack>,
+        frameCount: Int,
+        k: Mat,
+        imageWidth: Int,
+        imageHeight: Int
+    ): Seed? {
         val byFrame = tracks.associate { track -> track.id to track.observations.associateBy { it.frameIndex } }
         val candidates = (2 until min(frameCount, 61)).mapNotNull { frame ->
             val common = tracks.mapNotNull { track ->
@@ -314,7 +320,12 @@ class TracketStyleCameraTrackingEngine(
             frame to (common to common.size * min(median, 45.0) / 45.0)
         }.sortedByDescending { it.second.second }
 
-        for ((frame, data) in candidates) {
+        var bestSeed: Seed? = null
+        var bestSeedScore = Double.NEGATIVE_INFINITY
+        // Geometry evaluation is the expensive part; retain a deterministic,
+        // bounded set of promising temporal baselines instead of evaluating
+        // every frame against the first frame.
+        for ((frame, data) in candidates.take(16)) {
             val common = data.first
             val p0 = MatOfPoint2f()
             val p1 = MatOfPoint2f()
@@ -382,12 +393,56 @@ class TracketStyleCameraTrackingEngine(
                     ),
                     k, 4.0, 1.5, 0.65
                 )
-                if (initial.landmarks.size >= 30) {
-                    val acceptedIds = initial.inlierTracks.mapTo(hashSetOf()) { it.id }
-                    // PnP needs the same seed landmarks observed in every later
-                    // frame, not just the two observations used for triangulation.
-                    val completeTracks = tracks.filter { it.id in acceptedIds }
-                    return Seed(frame, pose, completeTracks, initial)
+                if (initial.landmarks.size >= 30 && imageWidth > 0 && imageHeight > 0) {
+                    val seedTracks = initial.inlierTracks
+                    val parallax = initial.landmarks
+                        .map { it.triangulationAngleDegrees }
+                        .filter { it.isFinite() }
+                        .sorted()
+                    val medianParallax = percentile(parallax, 0.50)
+                    val upperQuartileParallax = percentile(parallax, 0.75)
+                    val coverage = occupiedGridCells(
+                        seedTracks.mapNotNull { track ->
+                            track.observations.firstOrNull { it.frameIndex == 0 }
+                        },
+                        imageWidth,
+                        imageHeight
+                    )
+                    val cheiralityRatio = seedTracks.size.toDouble() /
+                        inlierTracks.size.coerceAtLeast(1)
+                    val translationNorm = kotlin.math.sqrt(translation.sumOf { it * it })
+                    val forwardMotionRatio = if (translationNorm > 1e-12) {
+                        kotlin.math.abs(translation[2]) / translationNorm
+                    } else 1.0
+                    val candidate = InitialPairCandidate(
+                        firstFrame = 0,
+                        secondFrame = frame,
+                        matchedCount = common.size,
+                        inlierCount = inlierCount,
+                        coveredGridCells = coverage,
+                        medianParallaxDegrees = medianParallax,
+                        upperQuartileParallaxDegrees = upperQuartileParallax,
+                        cheiralityRatio = cheiralityRatio,
+                        homographyInlierRatio = homographyInliers.toDouble() /
+                            fundamentalInliers.coerceAtLeast(inlierCount).coerceAtLeast(1),
+                        forwardMotionRatio = forwardMotionRatio.coerceIn(0.0, 1.0),
+                        essentialToFundamentalInlierRatio = inlierCount.toDouble() /
+                            fundamentalInliers.coerceAtLeast(1)
+                    )
+                    // recoverPose's cheirality-filtered count is compared against F
+                    // support with a conservative 0.55 floor. All other gates use
+                    // the shared, independently tested seed policy.
+                    val evaluation = InitialPairSelector.evaluate(
+                        candidate,
+                        InitialPairPolicy(minimumEssentialToFundamentalInlierRatio = 0.55)
+                    )
+                    if (evaluation.accepted && evaluation.score > bestSeedScore) {
+                        val acceptedIds = seedTracks.mapTo(hashSetOf()) { it.id }
+                        // PnP needs seed landmarks that remain visible in later frames.
+                        val completeTracks = tracks.filter { it.id in acceptedIds }
+                        bestSeed = Seed(frame, pose, completeTracks, initial)
+                        bestSeedScore = evaluation.score
+                    }
                 }
             } catch (_: Exception) {
                 // Degenerate candidate: try the next baseline.
@@ -400,7 +455,28 @@ class TracketStyleCameraTrackingEngine(
                 essential?.release()
             }
         }
-        return null
+        return bestSeed
+    }
+
+    private fun percentile(sorted: List<Double>, fraction: Double): Double {
+        if (sorted.isEmpty()) return 0.0
+        val index = (fraction * (sorted.size - 1)).toInt().coerceIn(0, sorted.lastIndex)
+        return sorted[index]
+    }
+
+    private fun occupiedGridCells(
+        observations: List<CameraFeatureObservation>,
+        width: Int,
+        height: Int
+    ): Int {
+        if (width <= 0 || height <= 0) return 0
+        val cells = BooleanArray(16)
+        observations.forEach { observation ->
+            val x = (observation.x * 4.0 / width).toInt().coerceIn(0, 3)
+            val y = (observation.y * 4.0 / height).toInt().coerceIn(0, 3)
+            cells[y * 4 + x] = true
+        }
+        return cells.count { it }
     }
 
     private fun countMask(mask: Mat, expected: Int): Int {
