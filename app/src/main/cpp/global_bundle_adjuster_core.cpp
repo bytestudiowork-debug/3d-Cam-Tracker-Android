@@ -75,6 +75,25 @@ struct PrincipalPointPrior {
     double sigma_y;
 };
 
+struct FocalLengthPrior {
+    FocalLengthPrior(double initial_x, double initial_y,
+                     double sigma_x, double sigma_y)
+            : initial_x(initial_x), initial_y(initial_y),
+              sigma_x(sigma_x), sigma_y(sigma_y) {}
+
+    template <typename T>
+    bool operator()(const T* focal_lengths, T* residuals) const {
+        residuals[0] = (focal_lengths[0] - T(initial_x)) / T(sigma_x);
+        residuals[1] = (focal_lengths[1] - T(initial_y)) / T(sigma_y);
+        return true;
+    }
+
+    double initial_x;
+    double initial_y;
+    double sigma_x;
+    double sigma_y;
+};
+
 bool AllFinite(const std::vector<double>& values) {
     return std::all_of(values.begin(), values.end(),
                        [](double value) { return std::isfinite(value); });
@@ -314,11 +333,19 @@ bool RunGlobalBundleAdjustment(const std::vector<double>& initial_camera_centers
     if (optimize_focal_length) {
         for (int focal = 0; focal < 2; ++focal) {
             const double initial_focal = focal_lengths[focal];
+            // Keep self-calibration bounded around the image-size prior. A broad
+            // 0.25x..4x interval lets weak geometry absorb pose/map errors as focal drift.
             problem.SetParameterLowerBound(focal_lengths.data(), focal,
-                                           std::max(1e-3, initial_focal * 0.25));
+                                           std::max(1e-3, initial_focal * 0.5));
             problem.SetParameterUpperBound(focal_lengths.data(), focal,
-                                           initial_focal * 4.0);
+                                           initial_focal * 2.0);
         }
+        problem.AddResidualBlock(
+                new ceres::AutoDiffCostFunction<FocalLengthPrior, 2, 2>(
+                        new FocalLengthPrior(intrinsics[0], intrinsics[3],
+                                             std::max(1.0, intrinsics[0] * 0.35),
+                                             std::max(1.0, intrinsics[3] * 0.35))),
+                nullptr, focal_lengths.data());
     } else {
         problem.SetParameterBlockConstant(focal_lengths.data());
     }

@@ -77,6 +77,12 @@ class TracketStyleCameraTrackingEngine(
 
         val k = cameraMatrix.clone()
         val distortion = MatOfDouble()
+        val featureBudget = CameraSolverResourcePolicy.featureBudget(
+            requestedFeatures = maxFeatures,
+            frameCount = frameCount,
+            maxHeapBytes = Runtime.getRuntime().maxMemory()
+        )
+        val maxRetainedTracks = CameraSolverResourcePolicy.maxRetainedTracks(featureBudget)
         val tracks = linkedMapOf<Int, MutableList<CameraFeatureObservation>>()
         val activeCounts = IntArray(frameCount)
         var active = emptyList<Feature>()
@@ -91,7 +97,7 @@ class TracketStyleCameraTrackingEngine(
                 val gray = try { gray(source) } finally { source.release() }
                 try {
                     if (frame == 0) {
-                        active = detect(gray, emptyList(), maxFeatures).map { point ->
+                        active = detect(gray, emptyList(), featureBudget).map { point ->
                             val id = nextId++
                             tracks[id] = mutableListOf(CameraFeatureObservation(0, point.x, point.y, id))
                             Feature(id, point)
@@ -105,14 +111,32 @@ class TracketStyleCameraTrackingEngine(
                                 CameraFeatureObservation(frame, feature.point.x, feature.point.y, feature.id)
                             )
                         }
-                        if (active.size < maxFeatures * 0.55) {
-                            val additions = detect(gray, active, maxFeatures - active.size)
+                        if (active.size < featureBudget * 0.55) {
+                            val additions = detect(gray, active, featureBudget - active.size)
                             active = active + additions.map { point ->
                                 val id = nextId++
                                 tracks[id] = mutableListOf(CameraFeatureObservation(frame, point.x, point.y, id))
                                 Feature(id, point)
                             }
                         }
+                    }
+                    // Drop dead one-frame detections and cap historical track storage.
+                    // Active IDs are never evicted; among inactive tracks, longer tracks survive.
+                    val activeIds = active.mapTo(hashSetOf()) { it.id }
+                    val inactiveSingletonIds = tracks.asSequence()
+                        .filter { (id, observations) -> id !in activeIds && observations.size < 2 }
+                        .map { it.key }
+                        .toList()
+                    inactiveSingletonIds.forEach(tracks::remove)
+                    if (tracks.size > maxRetainedTracks) {
+                        val excess = tracks.size - maxRetainedTracks
+                        val evictedIds = tracks.entries.asSequence()
+                            .filter { it.key !in activeIds }
+                            .sortedBy { it.value.size }
+                            .take(excess)
+                            .map { it.key }
+                            .toList()
+                        evictedIds.forEach(tracks::remove)
                     }
                     activeCounts[frame] = active.size
                     onProgress(
@@ -256,6 +280,20 @@ class TracketStyleCameraTrackingEngine(
             )
         }
         val coroutineContext = currentCoroutineContext()
+        val initialIntrinsics = CameraIntrinsics(
+            fx = cameraMatrix.get(0, 0)?.firstOrNull() ?: return null,
+            skew = cameraMatrix.get(0, 1)?.firstOrNull() ?: return null,
+            cx = cameraMatrix.get(0, 2)?.firstOrNull() ?: return null,
+            fy = cameraMatrix.get(1, 1)?.firstOrNull() ?: return null,
+            cy = cameraMatrix.get(1, 2)?.firstOrNull() ?: return null
+        )
+        val optimizeFocalLength = FocalLengthRefinementPolicy.isObservable(
+            poses = poses,
+            landmarks = landmarks,
+            tracks = tracks,
+            imageWidth = grayWidth,
+            imageHeight = grayHeight
+        )
         val result = try {
             JointCameraBundleAdjuster().solve(
                 frameCentersById = centers,
@@ -266,7 +304,7 @@ class TracketStyleCameraTrackingEngine(
                 imageWidth = grayWidth,
                 imageHeight = grayHeight,
                 maxIterations = 35,
-                optimizeFocalLength = false,
+                optimizeFocalLength = optimizeFocalLength,
                 reprojectionLoss = JointCameraBundleAdjuster.ReprojectionLoss.HUBER,
                 onIteration = { _, _ -> coroutineContext.ensureActive() }
             )
@@ -277,7 +315,10 @@ class TracketStyleCameraTrackingEngine(
         } ?: return null
 
         if (result.finalCost > result.initialCost * 1.001 ||
-            result.positiveDepthRatio < 0.95) return null
+            result.positiveDepthRatio < 0.95 ||
+            (optimizeFocalLength &&
+                !FocalLengthRefinementPolicy.isPlausible(initialIntrinsics, result.intrinsics))
+        ) return null
 
         val refinedPoses = linkedMapOf<Int, CameraPose>()
         for (pose in poses) {
