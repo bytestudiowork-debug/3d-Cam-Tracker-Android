@@ -45,6 +45,7 @@ class TracketStyleCameraTrackingEngine(
 
     private data class Feature(val id: Int, val point: Point)
     private data class Seed(
+        val referenceFrame: Int,
         val frame: Int,
         val pose: CameraPose,
         val tracks: List<CameraFeatureTrack>,
@@ -160,13 +161,15 @@ class TracketStyleCameraTrackingEngine(
                 ?: error("Could not initialize a reliable 3D camera map. Use textured footage with sideways camera movement.")
 
             val poses = arrayOfNulls<CameraPose>(frameCount)
-            poses[0] = CameraPose(0, identity(), doubleArrayOf(0.0, 0.0, 0.0), CameraPoseStatus.REFERENCE)
+            poses[seed.referenceFrame] = CameraPose(
+                seed.referenceFrame, identity(), doubleArrayOf(0.0, 0.0, 0.0), CameraPoseStatus.REFERENCE
+            )
             poses[seed.frame] = seed.pose
             val mapByTrack = seed.triangulation.landmarks.associateBy { it.trackId }
 
-            for (frame in 1 until frameCount) {
+            for (frame in 0 until frameCount) {
                 currentCoroutineContext().ensureActive()
-                if (frame != seed.frame) {
+                if (frame != seed.referenceFrame && frame != seed.frame) {
                     poses[frame] = registerPnp(frame, seed.tracks, mapByTrack, k, distortion)
                 }
                 onProgress(
@@ -255,7 +258,7 @@ class TracketStyleCameraTrackingEngine(
                         track -> track.observations.any { it.frameIndex == frame }
                     } else 0,
                     when {
-                        frame == 0 -> "Reference frame"
+                        frame == seed.referenceFrame -> "Reference frame · initial pair"
                         frame == seed.frame -> "Initial pair · essential matrix"
                         frame in registeredIds -> "PnP registered"
                         else -> "Unregistered"
@@ -278,7 +281,7 @@ class TracketStyleCameraTrackingEngine(
                 featureTracks = finalTracks,
                 landmarks = finalLandmarks,
                 triangulationStats = triangulated.stats.withFinalLandmarks(finalLandmarks),
-                initialPairFrames = 0 to seed.frame,
+                initialPairFrames = seed.referenceFrame to seed.frame,
                 registeredCameraCount = registered.size,
                 observationCameraIntrinsics = CameraIntrinsics(
                     k.get(0, 0)?.firstOrNull() ?: Double.NaN,
@@ -397,27 +400,41 @@ class TracketStyleCameraTrackingEngine(
         imageWidth: Int,
         imageHeight: Int
     ): Seed? {
-        val byFrame = tracks.associate { track -> track.id to track.observations.associateBy { it.frameIndex } }
-        val candidates = (2 until min(frameCount, 61)).mapNotNull { frame ->
+        if (tracks.isEmpty() || frameCount < 3) return null
+        val byFrame = tracks.associate { track ->
+            track.id to track.observations.associateBy { it.frameIndex }
+        }
+        // Do not assume frame zero is sharp or useful. Try spatially separated
+        // reference frames and longer baselines throughout the clip, keeping
+        // the candidate count bounded for mobile devices.
+        val anchors = InitialPairSelector.uniformFrameSamples(frameCount, minOf(8, frameCount))
+        val offsets = listOf(3, 6, 10, 16, 24, 36, 52, 72, 96)
+        val candidatePairs = linkedSetOf<Pair<Int, Int>>()
+        for (anchor in anchors) {
+            for (offset in offsets) {
+                val target = anchor + offset
+                if (target < frameCount) candidatePairs += anchor to target
+                if (candidatePairs.size >= 64) break
+            }
+            if (candidatePairs.size >= 64) break
+        }
+        val candidates = candidatePairs.mapNotNull { (referenceFrame, frame) ->
             val common = tracks.mapNotNull { track ->
-                val a = byFrame[track.id]?.get(0) ?: return@mapNotNull null
+                val a = byFrame[track.id]?.get(referenceFrame) ?: return@mapNotNull null
                 val b = byFrame[track.id]?.get(frame) ?: return@mapNotNull null
                 Triple(track, a, b)
             }
-            if (common.size < 60) return@mapNotNull null
+            if (common.size < 45) return@mapNotNull null
             val flow = common.map { (_, a, b) -> hypot(b.x - a.x, b.y - a.y) }.sorted()
             val median = flow[flow.size / 2]
-            if (median < 1.5 || median > 180.0) return@mapNotNull null
-            frame to (common to common.size * min(median, 45.0) / 45.0)
-        }.sortedByDescending { it.second.second }
+            if (median < 1.0 || median > 220.0) return@mapNotNull null
+            Triple(referenceFrame, frame, common) to (common.size * min(median, 55.0) / 55.0)
+        }.sortedByDescending { it.second }
 
         var bestSeed: Seed? = null
         var bestSeedScore = Double.NEGATIVE_INFINITY
-        // Geometry evaluation is the expensive part; retain a deterministic,
-        // bounded set of promising temporal baselines instead of evaluating
-        // every frame against the first frame.
-        for ((frame, data) in candidates.take(16)) {
-            val common = data.first
+        for ((pair, _) in candidates.take(32)) {
+            val (referenceFrame, frame, common) = pair
             val p0 = MatOfPoint2f()
             val p1 = MatOfPoint2f()
             val mask = Mat()
@@ -427,12 +444,8 @@ class TracketStyleCameraTrackingEngine(
             try {
                 p0.fromList(common.map { Point(it.second.x, it.second.y) })
                 p1.fromList(common.map { Point(it.third.x, it.third.y) })
-                essential = Calib3d.findEssentialMat(p0, p1, k, Calib3d.RANSAC, 0.999, 1.25, 1000)
+                essential = Calib3d.findEssentialMat(p0, p1, k, Calib3d.RANSAC, 0.999, 1.5, 1500)
                 if (essential.empty()) continue
-
-                // Reject pairs whose image motion is explained substantially better
-                // by a single homography (dominant plane / pure rotation), and verify
-                // that calibrated E support is consistent with the uncalibrated F model.
                 val homographyMask = Mat()
                 val fundamentalMask = Mat()
                 var homography: Mat? = null
@@ -440,10 +453,8 @@ class TracketStyleCameraTrackingEngine(
                 val homographyInliers: Int
                 val fundamentalInliers: Int
                 try {
-                    homography = Calib3d.findHomography(p0, p1, Calib3d.RANSAC, 3.0, homographyMask)
-                    fundamental = Calib3d.findFundamentalMat(
-                        p0, p1, Calib3d.FM_RANSAC, 1.5, 0.99, fundamentalMask
-                    )
+                    homography = Calib3d.findHomography(p0, p1, Calib3d.RANSAC, 3.5, homographyMask)
+                    fundamental = Calib3d.findFundamentalMat(p0, p1, Calib3d.FM_RANSAC, 1.75, 0.99, fundamentalMask)
                     homographyInliers = countMask(homographyMask, common.size)
                     fundamentalInliers = countMask(fundamentalMask, common.size)
                 } finally {
@@ -452,15 +463,10 @@ class TracketStyleCameraTrackingEngine(
                     homography?.release()
                     fundamental?.release()
                 }
-                if (homographyInliers >= 40 &&
-                    homographyInliers.toDouble() / common.size >= 0.82
-                ) continue
-
+                if (homographyInliers >= 45 && homographyInliers.toDouble() / common.size >= 0.93) continue
                 val inlierCount = Calib3d.recoverPose(essential, p0, p1, k, r, t, mask)
-                if (inlierCount < 60) continue
-                if (fundamentalInliers >= 60 &&
-                    inlierCount.toDouble() / fundamentalInliers < 0.55
-                ) continue
+                if (inlierCount < 45) continue
+                if (fundamentalInliers >= 45 && inlierCount.toDouble() / fundamentalInliers < 0.45) continue
                 val rotation = DoubleArray(9)
                 val translation = DoubleArray(3)
                 r.get(0, 0, rotation)
@@ -471,7 +477,7 @@ class TracketStyleCameraTrackingEngine(
                     if (value?.firstOrNull()?.toInt() == 0) null else {
                         val (track, a, b) = common[i]
                         CameraFeatureTrack(track.id, listOf(
-                            CameraFeatureObservation(0, a.x, a.y, a.featureIndex),
+                            CameraFeatureObservation(referenceFrame, a.x, a.y, a.featureIndex),
                             CameraFeatureObservation(frame, b.x, b.y, b.featureIndex)
                         ))
                     }
@@ -479,37 +485,30 @@ class TracketStyleCameraTrackingEngine(
                 val initial = SfMTriangulator.triangulate(
                     inlierTracks,
                     listOf(
-                        CameraPose(0, identity(), doubleArrayOf(0.0, 0.0, 0.0), CameraPoseStatus.REFERENCE),
+                        CameraPose(referenceFrame, identity(), doubleArrayOf(0.0, 0.0, 0.0), CameraPoseStatus.REFERENCE),
                         pose
                     ),
                     k, 4.0, 1.5, 0.65
                 )
                 if (initial.landmarks.size >= 30 && imageWidth > 0 && imageHeight > 0) {
                     val seedTracks = initial.inlierTracks
-                    val parallax = initial.landmarks
-                        .map { it.triangulationAngleDegrees }
-                        .filter { it.isFinite() }
-                        .sorted()
+                    val parallax = initial.landmarks.map { it.triangulationAngleDegrees }
+                        .filter { it.isFinite() }.sorted()
                     val medianParallax = percentile(parallax, 0.50)
                     val upperQuartileParallax = percentile(parallax, 0.75)
                     val coverage = occupiedGridCells(
                         seedTracks.mapNotNull { track ->
-                            track.observations.firstOrNull { it.frameIndex == 0 }
-                        },
-                        imageWidth,
-                        imageHeight
+                            track.observations.firstOrNull { it.frameIndex == referenceFrame }
+                        }, imageWidth, imageHeight
                     )
-                    val cheiralityRatio = seedTracks.size.toDouble() /
-                        inlierTracks.size.coerceAtLeast(1)
+                    val cheiralityRatio = seedTracks.size.toDouble() / inlierTracks.size.coerceAtLeast(1)
                     val translationNorm = kotlin.math.sqrt(translation.sumOf { it * it })
                     val forwardMotionRatio = if (translationNorm > 1e-12) {
                         kotlin.math.abs(translation[2]) / translationNorm
                     } else 1.0
                     val candidate = InitialPairCandidate(
-                        firstFrame = 0,
-                        secondFrame = frame,
-                        matchedCount = common.size,
-                        inlierCount = inlierCount,
+                        firstFrame = referenceFrame, secondFrame = frame,
+                        matchedCount = common.size, inlierCount = inlierCount,
                         coveredGridCells = coverage,
                         medianParallaxDegrees = medianParallax,
                         upperQuartileParallaxDegrees = upperQuartileParallax,
@@ -517,26 +516,27 @@ class TracketStyleCameraTrackingEngine(
                         homographyInlierRatio = homographyInliers.toDouble() /
                             fundamentalInliers.coerceAtLeast(inlierCount).coerceAtLeast(1),
                         forwardMotionRatio = forwardMotionRatio.coerceIn(0.0, 1.0),
-                        essentialToFundamentalInlierRatio = inlierCount.toDouble() /
-                            fundamentalInliers.coerceAtLeast(1)
+                        essentialToFundamentalInlierRatio = inlierCount.toDouble() / fundamentalInliers.coerceAtLeast(1)
                     )
-                    // recoverPose's cheirality-filtered count is compared against F
-                    // support with a conservative 0.55 floor. All other gates use
-                    // the shared, independently tested seed policy.
-                    val evaluation = InitialPairSelector.evaluate(
-                        candidate,
-                        InitialPairPolicy(minimumEssentialToFundamentalInlierRatio = 0.55)
-                    )
+                    val evaluation = InitialPairSelector.evaluate(candidate, InitialPairPolicy(
+                        minimumInliers = 45,
+                        minimumInlierRatio = 0.20,
+                        minimumCoveredGridCells = 4,
+                        minimumMedianParallaxDegrees = 0.35,
+                        minimumUpperQuartileParallaxDegrees = 1.0,
+                        minimumCheiralityRatio = 0.50,
+                        maximumForwardMotionRatio = 0.985,
+                        minimumEssentialToFundamentalInlierRatio = 0.45,
+                        planarDominanceRatio = 0.93
+                    ))
                     if (evaluation.accepted && evaluation.score > bestSeedScore) {
                         val acceptedIds = seedTracks.mapTo(hashSetOf()) { it.id }
-                        // PnP needs seed landmarks that remain visible in later frames.
-                        val completeTracks = tracks.filter { it.id in acceptedIds }
-                        bestSeed = Seed(frame, pose, completeTracks, initial)
+                        bestSeed = Seed(referenceFrame, frame, pose, tracks.filter { it.id in acceptedIds }, initial)
                         bestSeedScore = evaluation.score
                     }
                 }
             } catch (_: Exception) {
-                // Degenerate candidate: try the next baseline.
+                // Degenerate candidate: continue with the next independent baseline.
             } finally {
                 p0.release()
                 p1.release()
