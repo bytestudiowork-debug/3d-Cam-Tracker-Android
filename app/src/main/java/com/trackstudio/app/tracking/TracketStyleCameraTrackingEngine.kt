@@ -192,7 +192,7 @@ class TracketStyleCameraTrackingEngine(
                             0.42f + 0.36f * frame / frameCount, frame + 1, frameCount
                         )
                     )
-                    poses[frame] = registerPnp(pnpObservationsByFrame[frame], k, distortion)
+                    poses[frame] = registerPnp(frame, pnpObservationsByFrame[frame], k, distortion)
                 }
                 onProgress(
                     CameraTrackingProgress(
@@ -601,6 +601,7 @@ class TracketStyleCameraTrackingEngine(
     }
 
     private fun registerPnp(
+        frame: Int,
         correspondences: List<PnpCorrespondence>,
         k: Mat,
         distortion: MatOfDouble
