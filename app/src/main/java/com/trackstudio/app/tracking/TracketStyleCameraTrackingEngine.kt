@@ -327,8 +327,38 @@ class TracketStyleCameraTrackingEngine(
                 p1.fromList(common.map { Point(it.third.x, it.third.y) })
                 essential = Calib3d.findEssentialMat(p0, p1, k, Calib3d.RANSAC, 0.999, 1.25, 1000)
                 if (essential.empty()) continue
+
+                // Reject pairs whose image motion is explained substantially better
+                // by a single homography (dominant plane / pure rotation), and verify
+                // that calibrated E support is consistent with the uncalibrated F model.
+                val homographyMask = Mat()
+                val fundamentalMask = Mat()
+                var homography: Mat? = null
+                var fundamental: Mat? = null
+                val homographyInliers: Int
+                val fundamentalInliers: Int
+                try {
+                    homography = Calib3d.findHomography(p0, p1, Calib3d.RANSAC, 3.0, homographyMask)
+                    fundamental = Calib3d.findFundamentalMat(
+                        p0, p1, Calib3d.FM_RANSAC, 1.5, 0.99, fundamentalMask
+                    )
+                    homographyInliers = countMask(homographyMask, common.size)
+                    fundamentalInliers = countMask(fundamentalMask, common.size)
+                } finally {
+                    homographyMask.release()
+                    fundamentalMask.release()
+                    homography?.release()
+                    fundamental?.release()
+                }
+                if (homographyInliers >= 40 &&
+                    homographyInliers.toDouble() / common.size >= 0.82
+                ) continue
+
                 val inlierCount = Calib3d.recoverPose(essential, p0, p1, k, r, t, mask)
                 if (inlierCount < 60) continue
+                if (fundamentalInliers >= 60 &&
+                    inlierCount.toDouble() / fundamentalInliers < 0.55
+                ) continue
                 val rotation = DoubleArray(9)
                 val translation = DoubleArray(3)
                 r.get(0, 0, rotation)
@@ -371,6 +401,14 @@ class TracketStyleCameraTrackingEngine(
             }
         }
         return null
+    }
+
+    private fun countMask(mask: Mat, expected: Int): Int {
+        if (mask.empty() || mask.channels() != 1 || mask.total().toInt() != expected) return 0
+        return (0 until expected).count { index ->
+            val value = if (mask.rows() == 1) mask.get(0, index) else mask.get(index, 0)
+            value?.firstOrNull()?.let { it != 0.0 } == true
+        }
     }
 
     private fun registerPnp(
