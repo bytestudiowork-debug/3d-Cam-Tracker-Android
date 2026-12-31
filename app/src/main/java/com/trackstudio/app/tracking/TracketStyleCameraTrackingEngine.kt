@@ -198,8 +198,11 @@ class TracketStyleCameraTrackingEngine(
                 initialPairFrames = 0 to seed.frame,
                 registeredCameraCount = registered.size,
                 observationCameraIntrinsics = CameraIntrinsics(
-                    k.get(0, 0)[0], k.get(0, 1)[0], k.get(0, 2)[0],
-                    k.get(1, 1)[0], k.get(1, 2)[0]
+                    k.get(0, 0)?.firstOrNull() ?: Double.NaN,
+                    k.get(0, 1)?.firstOrNull() ?: 0.0,
+                    k.get(0, 2)?.firstOrNull() ?: Double.NaN,
+                    k.get(1, 1)?.firstOrNull() ?: Double.NaN,
+                    k.get(1, 2)?.firstOrNull() ?: Double.NaN
                 ),
                 overlayFeatureTracks = allTracks
             )
@@ -263,7 +266,13 @@ class TracketStyleCameraTrackingEngine(
                     ),
                     k, 4.0, 1.5, 0.65
                 )
-                if (initial.landmarks.size >= 30) return Seed(frame, pose, initial.inlierTracks, initial)
+                if (initial.landmarks.size >= 30) {
+                    val acceptedIds = initial.inlierTracks.mapTo(hashSetOf()) { it.id }
+                    // PnP needs the same seed landmarks observed in every later
+                    // frame, not just the two observations used for triangulation.
+                    val completeTracks = tracks.filter { it.id in acceptedIds }
+                    return Seed(frame, pose, completeTracks, initial)
+                }
             } catch (_: Exception) {
                 // Degenerate candidate: try the next baseline.
             } finally {
