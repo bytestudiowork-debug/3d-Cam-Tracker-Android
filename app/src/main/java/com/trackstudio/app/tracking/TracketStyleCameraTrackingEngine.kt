@@ -15,6 +15,7 @@ import org.opencv.core.MatOfPoint2f
 import org.opencv.core.MatOfPoint3f
 import org.opencv.core.Point
 import org.opencv.core.Point3
+import org.opencv.core.Rect
 import org.opencv.core.Size
 import org.opencv.core.TermCriteria
 import org.opencv.imgproc.Imgproc
@@ -157,9 +158,19 @@ class TracketStyleCameraTrackingEngine(
             val triangulated = SfMTriangulator.triangulate(
                 allTracks, registered, k, 4.0, 1.5, 0.65
             )
-            val refined = MobileBundleAdjuster.optimizeLandmarks(
+            val landmarkOnlyRefined = MobileBundleAdjuster.optimizeLandmarks(
                 triangulated.inlierTracks, triangulated.landmarks, registered, k
             )
+            val joint = runJointBundleAdjustment(
+                triangulated.inlierTracks, landmarkOnlyRefined, registered, k,
+                grayWidth = previous?.cols() ?: 0,
+                grayHeight = previous?.rows() ?: 0
+            )
+            val refined = joint?.first ?: landmarkOnlyRefined
+            if (joint != null) {
+                val solvedPoses = joint.second
+                solvedPoses.forEach { (frame, pose) -> poses[frame] = pose }
+            }
             val inlierObservations = triangulated.inlierTracks.sumOf { it.observations.size }
             val observationCount = allTracks.sumOf { it.observations.size }
             val matches = (observationCount - allTracks.size).coerceAtLeast(0)
@@ -204,6 +215,16 @@ class TracketStyleCameraTrackingEngine(
                     k.get(1, 1)?.firstOrNull() ?: Double.NaN,
                     k.get(1, 2)?.firstOrNull() ?: Double.NaN
                 ),
+                jointBundleAdjustmentApplied = joint != null,
+                jointBundleAdjustmentInitialCost = joint?.third?.initialCost ?: Double.NaN,
+                jointBundleAdjustmentFinalCost = joint?.third?.finalCost ?: Double.NaN,
+                jointBundleAdjustmentIterations = joint?.third?.iterations ?: 0,
+                jointBundleAdjustmentStatus = joint?.let { "Joint camera/landmark refinement accepted" }
+                    ?: "Skipped: insufficient local support or native solve rejected the refinement",
+                jointBundleAdjustmentPositiveDepthRatio = joint?.third?.positiveDepthRatio ?: Double.NaN,
+                jointBundleAdjustmentPrincipalPointRefinementEnabled =
+                    joint?.third?.principalPointRefinementEnabled ?: false,
+                refinedCameraIntrinsics = joint?.third?.intrinsics,
                 overlayFeatureTracks = allTracks
             )
         } finally {
@@ -211,6 +232,71 @@ class TracketStyleCameraTrackingEngine(
             k.release()
             distortion.release()
         }
+    }
+
+    /**
+     * Jointly refines camera centers, rotations and 3D points. CameraPose stores
+     * world-to-camera translation, while the native BA parameterization stores
+     * camera centers in world coordinates; conversion is explicit in both directions.
+     */
+    private fun runJointBundleAdjustment(
+        tracks: List<CameraFeatureTrack>,
+        landmarks: List<CameraLandmark>,
+        poses: List<CameraPose>,
+        cameraMatrix: Mat,
+        grayWidth: Int,
+        grayHeight: Int
+    ): Triple<List<CameraLandmark>, Map<Int, CameraPose>, JointCameraBundleAdjuster.Result>? {
+        if (grayWidth <= 0 || grayHeight <= 0 || poses.size < 3 || landmarks.size < 30) return null
+        val centers = poses.associate { it.frameIndex to CameraPoseGeometry.cameraCenterWorld(it) }
+        val rotations = poses.associate { it.frameIndex to it.rotation.copyOf() }
+        val points = landmarks.associate { landmark ->
+            landmark.trackId to doubleArrayOf(
+                landmark.position.x, landmark.position.y, landmark.position.z
+            )
+        }
+        val result = try {
+            JointCameraBundleAdjuster().solve(
+                frameCentersById = centers,
+                rotationsByFrame = rotations,
+                pointsByTrackId = points,
+                tracks = tracks,
+                cameraMatrix = cameraMatrix,
+                imageWidth = grayWidth,
+                imageHeight = grayHeight,
+                maxIterations = 35,
+                optimizeFocalLength = false,
+                reprojectionLoss = JointCameraBundleAdjuster.ReprojectionLoss.HUBER
+            )
+        } catch (_: UnsatisfiedLinkError) {
+            null
+        } catch (_: RuntimeException) {
+            null
+        } ?: return null
+
+        if (result.finalCost > result.initialCost * 1.001 ||
+            result.positiveDepthRatio < 0.95) return null
+
+        val refinedPoses = linkedMapOf<Int, CameraPose>()
+        for (pose in poses) {
+            val center = result.frameCentersById[pose.frameIndex] ?: continue
+            val rotation = result.rotationsByFrame[pose.frameIndex] ?: continue
+            // t = -R*C for Xcamera = R*Xworld + t.
+            val translation = doubleArrayOf(
+                -(rotation[0] * center[0] + rotation[1] * center[1] + rotation[2] * center[2]),
+                -(rotation[3] * center[0] + rotation[4] * center[1] + rotation[5] * center[2]),
+                -(rotation[6] * center[0] + rotation[7] * center[1] + rotation[8] * center[2])
+            )
+            refinedPoses[pose.frameIndex] = pose.copy(
+                rotation = rotation,
+                translation = translation
+            )
+        }
+        val refinedLandmarks = landmarks.map { landmark ->
+            val point = result.pointsByTrackId[landmark.trackId] ?: return@map landmark
+            landmark.copy(position = Point3(point[0], point[1], point[2]))
+        }
+        return Triple(refinedLandmarks, refinedPoses, result)
     }
 
     private fun findSeed(tracks: List<CameraFeatureTrack>, frameCount: Int, k: Mat): Seed? {
@@ -390,10 +476,40 @@ class TracketStyleCameraTrackingEngine(
                 Video.calcOpticalFlowPyrLK(current, previous, validPoints, backward, backStatus, backError, window, pyramidLevels, criteria)
                 val back = backward.toArray()
                 val backStates = backStatus.toArray()
-                return candidates.mapIndexedNotNull { j, original ->
+                val forwardBackwardValid = candidates.mapIndexedNotNull { j, original ->
                     if (j !in back.indices || j !in backStates.indices || backStates[j].toInt() == 0) return@mapIndexedNotNull null
                     val distance = hypot(back[j].x - features[original].point.x, back[j].y - features[original].point.y)
-                    if (distance > 1.5) null else Feature(features[original].id, points[original])
+                    if (distance > 1.5) null else original
+                }
+                if (forwardBackwardValid.size < 8) return emptyList()
+                // Fundamental-matrix consensus removes coherent LK drift and independently
+                // moving outliers before observations are added to the long-lived tracks.
+                val previousPoints = MatOfPoint2f()
+                val currentPoints = MatOfPoint2f()
+                val fundamentalMask = Mat()
+                var fundamental: Mat? = null
+                try {
+                    previousPoints.fromList(forwardBackwardValid.map { features[it].point })
+                    currentPoints.fromList(forwardBackwardValid.map { points[it] })
+                    fundamental = Calib3d.findFundamentalMat(
+                        previousPoints, currentPoints, Calib3d.FM_RANSAC, 1.5, 0.99, fundamentalMask
+                    )
+                    if (fundamental.empty() || fundamentalMask.total().toInt() != forwardBackwardValid.size) {
+                        return forwardBackwardValid.map { index -> Feature(features[index].id, points[index]) }
+                    }
+                    return forwardBackwardValid.mapIndexedNotNull { index, original ->
+                        val keep = if (fundamentalMask.rows() == 1) fundamentalMask.get(0, index)
+                            else fundamentalMask.get(index, 0)
+                        if (keep?.firstOrNull()?.toInt() == 0) null
+                        else Feature(features[original].id, points[original])
+                    }
+                } catch (_: Exception) {
+                    return forwardBackwardValid.map { index -> Feature(features[index].id, points[index]) }
+                } finally {
+                    previousPoints.release()
+                    currentPoints.release()
+                    fundamentalMask.release()
+                    fundamental?.release()
                 }
             } finally {
                 validPoints.release()
@@ -412,14 +528,57 @@ class TracketStyleCameraTrackingEngine(
     private fun detect(gray: Mat, existing: List<Feature>, count: Int): List<Point> {
         if (count <= 0) return emptyList()
         val mask = Mat(gray.rows(), gray.cols(), CvType.CV_8UC1, org.opencv.core.Scalar(255.0))
-        val corners = MatOfPoint()
+        val selected = ArrayList<Point>(count)
         try {
             existing.forEach { Imgproc.circle(mask, it.point, 8, org.opencv.core.Scalar(0.0), -1) }
-            Imgproc.goodFeaturesToTrack(gray, corners, count, 0.01, 8.0, mask, 7, false, 0.04)
-            return corners.toList()
+            // Detect independently in a 4x4 grid so textured regions cannot consume
+            // the entire feature budget and leave other image areas unconstrained.
+            val cells = 4
+            val perCell = kotlin.math.ceil(count.toDouble() / (cells * cells)).toInt().coerceAtLeast(1)
+            for (row in 0 until cells) {
+                for (column in 0 until cells) {
+                    if (selected.size >= count) break
+                    val left = column * gray.cols() / cells
+                    val top = row * gray.rows() / cells
+                    val right = (column + 1) * gray.cols() / cells
+                    val bottom = (row + 1) * gray.rows() / cells
+                    if (right - left < 12 || bottom - top < 12) continue
+                    val rect = Rect(left, top, right - left, bottom - top)
+                    val grayCell = gray.submat(rect)
+                    val maskCell = mask.submat(rect)
+                    val corners = MatOfPoint()
+                    try {
+                        Imgproc.goodFeaturesToTrack(
+                            grayCell, corners, min(perCell, count - selected.size),
+                            0.01, 7.0, maskCell, 7, false, 0.04
+                        )
+                        corners.toList().forEach { point ->
+                            if (selected.size < count) selected += Point(point.x + left, point.y + top)
+                        }
+                    } finally {
+                        grayCell.release()
+                        maskCell.release()
+                        corners.release()
+                    }
+                }
+            }
+            // Fill any remaining quota with a global pass, still respecting the
+            // exclusion mask and the already selected points.
+            if (selected.size < count) {
+                selected.forEach { Imgproc.circle(mask, it, 7, org.opencv.core.Scalar(0.0), -1) }
+                val corners = MatOfPoint()
+                try {
+                    Imgproc.goodFeaturesToTrack(
+                        gray, corners, count - selected.size, 0.01, 7.0, mask, 7, false, 0.04
+                    )
+                    selected += corners.toList()
+                } finally {
+                    corners.release()
+                }
+            }
+            return selected
         } finally {
             mask.release()
-            corners.release()
         }
     }
 
