@@ -333,19 +333,11 @@ bool RunGlobalBundleAdjustment(const std::vector<double>& initial_camera_centers
     if (optimize_focal_length) {
         for (int focal = 0; focal < 2; ++focal) {
             const double initial_focal = focal_lengths[focal];
-            // Keep self-calibration bounded around the image-size prior. A broad
-            // 0.25x..4x interval lets weak geometry absorb pose/map errors as focal drift.
             problem.SetParameterLowerBound(focal_lengths.data(), focal,
-                                           std::max(1e-3, initial_focal * 0.5));
+                                           std::max(1e-3, initial_focal * 0.25));
             problem.SetParameterUpperBound(focal_lengths.data(), focal,
-                                           initial_focal * 2.0);
+                                           initial_focal * 4.0);
         }
-        problem.AddResidualBlock(
-                new ceres::AutoDiffCostFunction<FocalLengthPrior, 2, 2>(
-                        new FocalLengthPrior(intrinsics[0], intrinsics[3],
-                                             std::max(1.0, intrinsics[0] * 0.35),
-                                             std::max(1.0, intrinsics[3] * 0.35))),
-                nullptr, focal_lengths.data());
     } else {
         problem.SetParameterBlockConstant(focal_lengths.data());
     }
