@@ -1,6 +1,7 @@
 package com.trackstudio.app.tracking
 
 import com.trackstudio.app.tracking.colmap.ColmapLocalBundleTrackSelector
+import com.trackstudio.app.tracking.glomap.GlomapSolverProgressListener
 import org.opencv.core.Mat
 
 /** Joint robust reprojection refinement for a connected incremental camera map. */
@@ -37,7 +38,8 @@ internal class JointCameraBundleAdjuster {
         numThreads: Int = Runtime.getRuntime().availableProcessors().coerceIn(1, 4),
         optimizeFocalLength: Boolean = true,
         optimizePointTrackIds: Set<Int>? = null,
-        reprojectionLoss: ReprojectionLoss = ReprojectionLoss.HUBER
+        reprojectionLoss: ReprojectionLoss = ReprojectionLoss.HUBER,
+        onIteration: (Int, Int) -> Unit = { _, _ -> }
     ): Result? {
         require(maxIterations > 0 && numThreads > 0)
         if (cameraMatrix.empty() || cameraMatrix.rows() != 3 || cameraMatrix.cols() != 3) return null
@@ -128,7 +130,7 @@ internal class JointCameraBundleAdjuster {
             centers, rotations, points, frameIndices, trackIndices, imagePoints,
             intrinsics, refinePrincipalPoint, imageWidth, imageHeight,
             maxIterations, numThreads, optimizeFocalLength, reprojectionLoss.ordinal,
-            null, pointOptimizationMask
+            GlomapSolverProgressListener(onIteration), pointOptimizationMask
         ) ?: return null
         val expectedSize = 10L + centers.size + rotations.size + points.size
         if (packed.size.toLong() != expectedSize || packed[0] != 1.0 ||

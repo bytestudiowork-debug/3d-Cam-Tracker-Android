@@ -46,6 +46,7 @@ class JointCameraBundleAdjusterInstrumentationTest {
         val cameraMatrix = Mat(3, 3, CvType.CV_64F)
         try {
             cameraMatrix.put(0, 0, *intrinsics)
+            var iterationCallbacks = 0
             val result = JointCameraBundleAdjuster().solve(
                 frameCentersById = centers,
                 rotationsByFrame = rotations,
@@ -57,7 +58,8 @@ class JointCameraBundleAdjusterInstrumentationTest {
                 maxIterations = 8,
                 numThreads = 1,
                 optimizeFocalLength = false,
-                reprojectionLoss = JointCameraBundleAdjuster.ReprojectionLoss.SOFT_L1
+                reprojectionLoss = JointCameraBundleAdjuster.ReprojectionLoss.SOFT_L1,
+                onIteration = { _, _ -> iterationCallbacks++ }
             )
 
             assertNotNull("Two-frame local bundle adjustment should reach native Ceres", result)
@@ -65,6 +67,7 @@ class JointCameraBundleAdjusterInstrumentationTest {
             assertEquals(30, result.pointsByTrackId.size)
             assertTrue(result.finalCost <= result.initialCost + 1e-9)
             assertEquals(1.0, result.positiveDepthRatio, 1e-8)
+            assertTrue("Native Ceres iteration callbacks should reach Kotlin", iterationCallbacks > 0)
         } finally {
             cameraMatrix.release()
         }

@@ -239,7 +239,7 @@ class TracketStyleCameraTrackingEngine(
      * world-to-camera translation, while the native BA parameterization stores
      * camera centers in world coordinates; conversion is explicit in both directions.
      */
-    private fun runJointBundleAdjustment(
+    private suspend fun runJointBundleAdjustment(
         tracks: List<CameraFeatureTrack>,
         landmarks: List<CameraLandmark>,
         poses: List<CameraPose>,
@@ -255,6 +255,7 @@ class TracketStyleCameraTrackingEngine(
                 landmark.position.x, landmark.position.y, landmark.position.z
             )
         }
+        val coroutineContext = currentCoroutineContext()
         val result = try {
             JointCameraBundleAdjuster().solve(
                 frameCentersById = centers,
@@ -266,7 +267,8 @@ class TracketStyleCameraTrackingEngine(
                 imageHeight = grayHeight,
                 maxIterations = 35,
                 optimizeFocalLength = false,
-                reprojectionLoss = JointCameraBundleAdjuster.ReprojectionLoss.HUBER
+                reprojectionLoss = JointCameraBundleAdjuster.ReprojectionLoss.HUBER,
+                onIteration = { _, _ -> coroutineContext.ensureActive() }
             )
         } catch (_: UnsatisfiedLinkError) {
             null
