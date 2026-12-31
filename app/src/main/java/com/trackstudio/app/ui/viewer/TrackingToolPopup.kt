@@ -292,22 +292,12 @@ internal fun TrackingToolPopup(
                     }
                 } else if (title == "3D Cam Tracker") {
                     Text("3D TRACKING ENGINE", color = AccentPrimary, fontSize = 11.sp)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(ReconstructionMode.GLOBAL to "Global", ReconstructionMode.CUSTOM to "Custom").forEach { (mode, label) ->
-                            val selected = reconstructionMode == mode
-                            Box(
-                                Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
-                                    .background(if (selected) AccentPrimary.copy(alpha = 0.22f) else PanelSurfaceRaised)
-                                    .border(1.dp, if (selected) AccentPrimary else PanelBorder, RoundedCornerShape(9.dp))
-                                    .clickable { onReconstructionModeChanged(mode) }
-                                    .padding(vertical = 12.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(if (selected) "✓ $label" else label,
-                                    color = if (selected) AccentPrimary else TextPrimary, fontSize = 12.sp)
-                            }
-                        }
-                    }
+                    Text(
+                        "TRACKET-STYLE INCREMENTAL SOLVER",
+                        color = AccentPrimary,
+                        fontSize = 12.sp,
+                        modifier = Modifier.fillMaxWidth().background(PanelSurfaceRaised, RoundedCornerShape(9.dp)).padding(12.dp)
+                    )
                     Text("3D CAMERA TRACKER DISPLAY", color = AccentPrimary, fontSize = 11.sp)
                     PopupSwitch("Show camera feature tracks", showTracks, onTracksChanged)
                     PopupSwitch("Show world anchor", showAnchor, onAnchorChanged)

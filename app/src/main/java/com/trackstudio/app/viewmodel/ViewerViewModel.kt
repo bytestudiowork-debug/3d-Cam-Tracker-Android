@@ -120,7 +120,7 @@ data class ViewerUiState(
     val trackingProgress: CameraTrackingProgress? = null,
     val trackingError: String? = null,
     val trackingSummary: CameraTrackingSummary? = null,
-    val reconstructionMode: ReconstructionMode = ReconstructionMode.GLOBAL,
+    val reconstructionMode: ReconstructionMode = ReconstructionMode.CUSTOM,
     val trackingPointsByFrame: Map<Int, List<com.trackstudio.app.tracking.CameraFeatureObservation>> = emptyMap(),
     val cameraSolveAvailable: Boolean = false,
     val cameraPoses: List<CameraPose> = emptyList(),
@@ -191,7 +191,7 @@ private data class EditorSnapshot(
 
 class ViewerViewModel(
     private val appContext: Context,
-    private val customEngine: ReconstructionEngine = CameraTrackingEngine()
+    private val customEngine: ReconstructionEngine = TracketStyleCameraTrackingEngine()
 ) : ViewModel() {
 
     companion object {
@@ -202,7 +202,7 @@ class ViewerViewModel(
         private const val MAX_AHEAD = 8
     }
 
-    private var reconstructionEngine: ReconstructionEngine = customEngine
+    private var reconstructionEngine: ReconstructionEngine = TracketStyleCameraTrackingEngine()
 
     private val _uiState = MutableStateFlow(ViewerUiState())
     val uiState: StateFlow<ViewerUiState> = _uiState.asStateFlow()
@@ -228,6 +228,9 @@ class ViewerViewModel(
      * all share one source-pixel coordinate system. Image-sequence tracking
      * and the existing Motion/Camera video paths retain their own scales.
      */
+    val cameraVideoTrackingScale: Float
+        get() = sourceVideoTrackingScale
+
     val planarVideoTrackingScale: Float
         get() = if (sourceVideoUri != null && sourceVideoWidth > 0 && sourceVideoHeight > 0) {
             VideoProxyPolicy.recommendedTrackingScale(
@@ -381,8 +384,8 @@ class ViewerViewModel(
             rangeEndFrame = (if (videoUri != null) videoFrameCount else frameUris.size) - 1
         )
 
-        val initialMode = if (videoUri != null) ReconstructionMode.GLOBAL else _uiState.value.reconstructionMode
-        reconstructionEngine = if (initialMode == ReconstructionMode.GLOBAL) GlobalReconstructionEngine() else customEngine
+        val initialMode = ReconstructionMode.CUSTOM
+        reconstructionEngine = TracketStyleCameraTrackingEngine()
         _uiState.value = ViewerUiState(
             playback = PlaybackState(
                 currentFrame = 0,
@@ -885,13 +888,12 @@ class ViewerViewModel(
         val state = _uiState.value
         if (state.isAutoTracking || state.isMotionTracking || state.isPlanarTracking) return
         anchorProjectionContext = null
-        reconstructionEngine = when (mode) {
-            ReconstructionMode.CUSTOM -> customEngine
-            ReconstructionMode.GLOBAL -> GlobalReconstructionEngine()
-        }
+        // Keep legacy engine implementations in source, but route the app through the
+        // lightweight Tracket-style camera solver.
+        reconstructionEngine = TracketStyleCameraTrackingEngine()
         _uiState.update {
             it.copy(
-                reconstructionMode = mode,
+                reconstructionMode = ReconstructionMode.CUSTOM,
                 trackingSummary = null,
                 trackingError = null,
                 cameraSolveAvailable = false,
@@ -1959,12 +1961,8 @@ class ViewerViewModel(
         }
         trackingResumeSignal = CompletableDeferred(Unit)
         anchorProjectionContext = null
-        val useOriginals = _uiState.value.reconstructionMode == ReconstructionMode.GLOBAL
+        val useOriginals = true
         val videoUri = sourceVideoUri
-        if (videoUri != null && !useOriginals) {
-            _uiState.update { it.copy(trackingError = "Direct video tracking currently uses the Global engine. Import an image sequence to use Custom Tracker.") }
-            return
-        }
         if (videoUri == null && useOriginals && trackingFrameUris.size != frameUris.size) {
             _uiState.update { it.copy(trackingError = "Original source frames are unavailable for Global reconstruction. Reopen or relink the project footage.") }
             return
@@ -2020,7 +2018,7 @@ class ViewerViewModel(
                 } else {
                     uris = (if (useOriginals) trackingFrameUris else frameUris).toList()
                 }
-                decodeLimit = if (videoUri == null && useOriginals) Int.MAX_VALUE else maxDecodeDimension
+                decodeLimit = maxDecodeDimension
                 check(OpenCvRuntime.ensureLoaded()) { "OpenCV could not be initialized on this device." }
                 val dimensions = if (videoUri != null && uris.isEmpty()) {
                     sequentialDecoder = withContext(Dispatchers.IO) {

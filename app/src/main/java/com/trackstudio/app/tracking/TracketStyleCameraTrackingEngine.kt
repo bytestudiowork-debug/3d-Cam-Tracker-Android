@@ -1,0 +1,432 @@
+package com.trackstudio.app.tracking
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import org.opencv.calib3d.Calib3d
+import org.opencv.core.CvType
+import org.opencv.core.Mat
+import org.opencv.core.MatOfByte
+import org.opencv.core.MatOfDouble
+import org.opencv.core.MatOfFloat
+import org.opencv.core.MatOfPoint
+import org.opencv.core.MatOfPoint2f
+import org.opencv.core.MatOfPoint3f
+import org.opencv.core.Point
+import org.opencv.core.Point3
+import org.opencv.core.Size
+import org.opencv.core.TermCriteria
+import org.opencv.imgproc.Imgproc
+import org.opencv.video.Video
+import kotlin.math.hypot
+import kotlin.math.min
+
+/**
+ * Lightweight incremental 3D camera solver with a Tracket Motion-style front end:
+ * pyramidal LK tracks, essential-matrix initialization, PnP registration,
+ * multi-view triangulation and bounded mobile landmark refinement.
+ *
+ * The map is in arbitrary scale and poses use Xcamera = R * Xworld + t.
+ */
+class TracketStyleCameraTrackingEngine(
+    private val maxFeatures: Int = 1200,
+    private val flowWindow: Int = 21,
+    private val pyramidLevels: Int = 3
+) : ReconstructionEngine {
+    init {
+        require(maxFeatures in 300..2400)
+        require(flowWindow in 15..41 && flowWindow % 2 == 1)
+        require(pyramidLevels in 1..5)
+    }
+
+    private data class Feature(val id: Int, val point: Point)
+    private data class Seed(
+        val frame: Int,
+        val pose: CameraPose,
+        val tracks: List<CameraFeatureTrack>,
+        val triangulation: TriangulationResult
+    )
+
+    override suspend fun solve(
+        frameCount: Int,
+        cameraMatrix: Mat,
+        frameProvider: suspend (Int) -> Mat?,
+        onProgress: suspend (CameraTrackingProgress) -> Unit
+    ): CameraTrackingResult = solveInternal(frameCount, cameraMatrix, frameProvider, onProgress)
+
+    override suspend fun solveWithKnownCameraIntrinsics(
+        frameCount: Int,
+        cameraMatrix: Mat,
+        frameProvider: suspend (Int) -> Mat?,
+        onProgress: suspend (CameraTrackingProgress) -> Unit
+    ): CameraTrackingResult = solveInternal(frameCount, cameraMatrix, frameProvider, onProgress)
+
+    private suspend fun solveInternal(
+        frameCount: Int,
+        cameraMatrix: Mat,
+        frameProvider: suspend (Int) -> Mat?,
+        onProgress: suspend (CameraTrackingProgress) -> Unit
+    ): CameraTrackingResult = withContext(Dispatchers.Default) {
+        require(frameCount >= 3) { "Camera tracking needs at least three frames." }
+        require(!cameraMatrix.empty() && cameraMatrix.rows() == 3 && cameraMatrix.cols() == 3) {
+            "A valid 3x3 camera intrinsic matrix is required."
+        }
+        check(OpenCvRuntime.ensureLoaded()) { "OpenCV could not be initialized on this device." }
+
+        val k = cameraMatrix.clone()
+        val distortion = MatOfDouble()
+        val tracks = linkedMapOf<Int, MutableList<CameraFeatureObservation>>()
+        val activeCounts = IntArray(frameCount)
+        var active = emptyList<Feature>()
+        var previous: Mat? = null
+        var nextId = 0
+
+        try {
+            for (frame in 0 until frameCount) {
+                currentCoroutineContext().ensureActive()
+                val source = frameProvider(frame)
+                    ?: error("Unable to decode frame ${frame + 1}.")
+                val gray = try { gray(source) } finally { source.release() }
+                try {
+                    if (frame == 0) {
+                        active = detect(gray, emptyList(), maxFeatures).map { point ->
+                            val id = nextId++
+                            tracks[id] = mutableListOf(CameraFeatureObservation(0, point.x, point.y, id))
+                            Feature(id, point)
+                        }
+                        require(active.size >= 80) {
+                            "Not enough visual features were found in the first frame."
+                        }
+                    } else {
+                        active = follow(previous!!, gray, active).onEach { feature ->
+                            tracks[feature.id]?.add(
+                                CameraFeatureObservation(frame, feature.point.x, feature.point.y, feature.id)
+                            )
+                        }
+                        if (active.size < maxFeatures * 0.55) {
+                            val additions = detect(gray, active, maxFeatures - active.size)
+                            active = active + additions.map { point ->
+                                val id = nextId++
+                                tracks[id] = mutableListOf(CameraFeatureObservation(frame, point.x, point.y, id))
+                                Feature(id, point)
+                            }
+                        }
+                    }
+                    activeCounts[frame] = active.size
+                    onProgress(
+                        CameraTrackingProgress(
+                            frame + 1, frameCount, "Tracking features · pyramidal Lucas–Kanade",
+                            0.42f * (frame + 1) / frameCount, frame + 1, frameCount
+                        )
+                    )
+                } finally {
+                    previous?.release()
+                    previous = gray
+                }
+            }
+
+            val allTracks = tracks.mapNotNull { (id, observations) ->
+                if (observations.size >= 2) CameraFeatureTrack(id, observations.toList()) else null
+            }
+            val seed = findSeed(allTracks, frameCount, k)
+                ?: error("Could not initialize a reliable 3D camera map. Use textured footage with sideways camera movement.")
+
+            val poses = arrayOfNulls<CameraPose>(frameCount)
+            poses[0] = CameraPose(0, identity(), doubleArrayOf(0.0, 0.0, 0.0), CameraPoseStatus.REFERENCE)
+            poses[seed.frame] = seed.pose
+            val mapByTrack = seed.triangulation.landmarks.associateBy { it.trackId }
+
+            for (frame in 1 until frameCount) {
+                currentCoroutineContext().ensureActive()
+                if (frame != seed.frame) {
+                    poses[frame] = registerPnp(frame, seed.tracks, mapByTrack, k, distortion)
+                }
+                onProgress(
+                    CameraTrackingProgress(
+                        frame + 1, frameCount, "Registering cameras · PnP RANSAC",
+                        0.42f + 0.36f * (frame + 1) / frameCount, frame + 1, frameCount
+                    )
+                )
+            }
+
+            val registered = poses.filterNotNull()
+            require(registered.size >= 2) {
+                "The initial map was created, but too few camera frames could be registered."
+            }
+            val triangulated = SfMTriangulator.triangulate(
+                allTracks, registered, k, 4.0, 1.5, 0.65
+            )
+            val refined = MobileBundleAdjuster.optimizeLandmarks(
+                triangulated.inlierTracks, triangulated.landmarks, registered, k
+            )
+            val inlierObservations = triangulated.inlierTracks.sumOf { it.observations.size }
+            val observationCount = allTracks.sumOf { it.observations.size }
+            val matches = (observationCount - allTracks.size).coerceAtLeast(0)
+            val registeredIds = registered.mapTo(hashSetOf()) { it.frameIndex }
+            val diagnostics = (0 until frameCount).map { frame ->
+                val visible = allTracks.count { track -> track.observations.any { it.frameIndex == frame } }
+                FrameTrackingDiagnostic(
+                    frame, activeCounts[frame], visible,
+                    if (frame in registeredIds) triangulated.inlierTracks.count {
+                        track -> track.observations.any { it.frameIndex == frame }
+                    } else 0,
+                    when {
+                        frame == 0 -> "Reference frame"
+                        frame == seed.frame -> "Initial pair · essential matrix"
+                        frame in registeredIds -> "PnP registered"
+                        else -> "Unregistered"
+                    }
+                )
+            }
+            onProgress(CameraTrackingProgress(frameCount, frameCount, "Camera solve complete", 1f, frameCount, frameCount))
+
+            CameraTrackingResult(
+                poses = (0 until frameCount).map { index ->
+                    poses[index] ?: CameraPose(index, identity(), doubleArrayOf(0.0, 0.0, 0.0), CameraPoseStatus.UNREGISTERED)
+                },
+                diagnostics = diagnostics,
+                processedFrames = frameCount,
+                solvedFramePairs = (registered.size - 1).coerceAtLeast(0),
+                totalMatches = matches,
+                totalInliers = inlierObservations,
+                inlierRatio = if (observationCount == 0) 0.0 else inlierObservations.toDouble() / observationCount,
+                isCameraMotionEstimated = registered.size >= 2,
+                featureTracks = triangulated.inlierTracks,
+                landmarks = refined,
+                triangulationStats = triangulated.stats.withFinalLandmarks(refined),
+                initialPairFrames = 0 to seed.frame,
+                registeredCameraCount = registered.size,
+                observationCameraIntrinsics = CameraIntrinsics(
+                    k.get(0, 0)[0], k.get(0, 1)[0], k.get(0, 2)[0],
+                    k.get(1, 1)[0], k.get(1, 2)[0]
+                ),
+                overlayFeatureTracks = allTracks
+            )
+        } finally {
+            previous?.release()
+            k.release()
+            distortion.release()
+        }
+    }
+
+    private fun findSeed(tracks: List<CameraFeatureTrack>, frameCount: Int, k: Mat): Seed? {
+        val byFrame = tracks.associate { track -> track.id to track.observations.associateBy { it.frameIndex } }
+        val candidates = (2 until min(frameCount, 61)).mapNotNull { frame ->
+            val common = tracks.mapNotNull { track ->
+                val a = byFrame[track.id]?.get(0) ?: return@mapNotNull null
+                val b = byFrame[track.id]?.get(frame) ?: return@mapNotNull null
+                Triple(track, a, b)
+            }
+            if (common.size < 60) return@mapNotNull null
+            val flow = common.map { (_, a, b) -> hypot(b.x - a.x, b.y - a.y) }.sorted()
+            val median = flow[flow.size / 2]
+            if (median < 1.5 || median > 180.0) return@mapNotNull null
+            frame to (common to common.size * min(median, 45.0) / 45.0)
+        }.sortedByDescending { it.second.second }
+
+        for ((frame, data) in candidates) {
+            val common = data.first
+            val p0 = MatOfPoint2f()
+            val p1 = MatOfPoint2f()
+            val mask = Mat()
+            val r = Mat()
+            val t = Mat()
+            var essential: Mat? = null
+            try {
+                p0.fromList(common.map { Point(it.second.x, it.second.y) })
+                p1.fromList(common.map { Point(it.third.x, it.third.y) })
+                essential = Calib3d.findEssentialMat(p0, p1, k, Calib3d.RANSAC, 0.999, 1.25, mask)
+                if (essential.empty()) continue
+                val inlierCount = Calib3d.recoverPose(essential, p0, p1, k, r, t, mask)
+                if (inlierCount < 60) continue
+                val rotation = DoubleArray(9)
+                val translation = DoubleArray(3)
+                r.get(0, 0, rotation)
+                t.get(0, 0, translation)
+                val pose = CameraPose(frame, rotation, translation, CameraPoseStatus.RELATIVE_ESTIMATE)
+                val inlierTracks = common.indices.mapNotNull { i ->
+                    val value = if (mask.rows() == 1) mask.get(0, i) else mask.get(i, 0)
+                    if (value?.firstOrNull()?.toInt() == 0) null else {
+                        val (track, a, b) = common[i]
+                        CameraFeatureTrack(track.id, listOf(
+                            CameraFeatureObservation(0, a.x, a.y, a.featureIndex),
+                            CameraFeatureObservation(frame, b.x, b.y, b.featureIndex)
+                        ))
+                    }
+                }
+                val initial = SfMTriangulator.triangulate(
+                    inlierTracks,
+                    listOf(
+                        CameraPose(0, identity(), doubleArrayOf(0.0, 0.0, 0.0), CameraPoseStatus.REFERENCE),
+                        pose
+                    ),
+                    k, 4.0, 1.5, 0.65
+                )
+                if (initial.landmarks.size >= 30) return Seed(frame, pose, initial.inlierTracks, initial)
+            } catch (_: Exception) {
+                // Degenerate candidate: try the next baseline.
+            } finally {
+                p0.release()
+                p1.release()
+                mask.release()
+                r.release()
+                t.release()
+                essential?.release()
+            }
+        }
+        return null
+    }
+
+    private fun registerPnp(
+        frame: Int,
+        tracks: List<CameraFeatureTrack>,
+        landmarks: Map<Int, CameraLandmark>,
+        k: Mat,
+        distortion: MatOfDouble
+    ): CameraPose? {
+        val objects = mutableListOf<Point3>()
+        val images = mutableListOf<Point>()
+        for (track in tracks) {
+            val point = landmarks[track.id]?.position ?: continue
+            val observation = track.observations.firstOrNull { it.frameIndex == frame } ?: continue
+            objects += point
+            images += Point(observation.x, observation.y)
+        }
+        if (objects.size < 8) return null
+        val objectMat = MatOfPoint3f()
+        val imageMat = MatOfPoint2f()
+        val rvec = Mat()
+        val tvec = Mat()
+        val inliers = Mat()
+        try {
+            objectMat.fromList(objects)
+            imageMat.fromList(images)
+            val ok = Calib3d.solvePnPRansac(
+                objectMat, imageMat, k, distortion, rvec, tvec,
+                false, 120, 4.0f, 0.995, inliers, Calib3d.SOLVEPNP_EPNP
+            )
+            if (!ok || inliers.rows() < 8) return null
+            val selectedObjects = mutableListOf<Point3>()
+            val selectedImages = mutableListOf<Point>()
+            for (i in 0 until inliers.rows()) {
+                val index = inliers.get(i, 0)?.firstOrNull()?.toInt() ?: continue
+                if (index in objects.indices) {
+                    selectedObjects += objects[index]
+                    selectedImages += images[index]
+                }
+            }
+            if (selectedObjects.size >= 8) {
+                val obj = MatOfPoint3f()
+                val img = MatOfPoint2f()
+                try {
+                    obj.fromList(selectedObjects)
+                    img.fromList(selectedImages)
+                    Calib3d.solvePnPRefineLM(obj, img, k, distortion, rvec, tvec)
+                } finally {
+                    obj.release()
+                    img.release()
+                }
+            }
+            val rotationMat = Mat()
+            try {
+                Calib3d.Rodrigues(rvec, rotationMat)
+                val rotation = DoubleArray(9)
+                val translation = DoubleArray(3)
+                rotationMat.get(0, 0, rotation)
+                tvec.get(0, 0, translation)
+                if (rotation.any { !it.isFinite() } || translation.any { !it.isFinite() }) return null
+                return CameraPose(frame, rotation, translation, CameraPoseStatus.PNP_REGISTERED)
+            } finally {
+                rotationMat.release()
+            }
+        } catch (_: Exception) {
+            return null
+        } finally {
+            objectMat.release()
+            imageMat.release()
+            rvec.release()
+            tvec.release()
+            inliers.release()
+        }
+    }
+
+    private fun follow(previous: Mat, current: Mat, features: List<Feature>): List<Feature> {
+        if (features.isEmpty()) return emptyList()
+        val input = MatOfPoint2f()
+        val forward = MatOfPoint2f()
+        val status = MatOfByte()
+        val error = MatOfFloat()
+        val backward = MatOfPoint2f()
+        val backStatus = MatOfByte()
+        val backError = MatOfFloat()
+        try {
+            input.fromList(features.map { it.point })
+            val criteria = TermCriteria(TermCriteria.COUNT or TermCriteria.EPS, 30, 0.01)
+            val window = Size(flowWindow.toDouble(), flowWindow.toDouble())
+            Video.calcOpticalFlowPyrLK(previous, current, input, forward, status, error, window, pyramidLevels, criteria)
+            val points = forward.toArray()
+            val states = status.toArray()
+            val errors = error.toArray()
+            val candidates = points.indices.filter { i ->
+                i < states.size && states[i].toInt() != 0 && i < errors.size &&
+                    errors[i].isFinite() && errors[i] < 35f &&
+                    points[i].x >= 2 && points[i].y >= 2 &&
+                    points[i].x < current.cols() - 2 && points[i].y < current.rows() - 2
+            }
+            if (candidates.isEmpty()) return emptyList()
+            val validPoints = MatOfPoint2f()
+            try {
+                validPoints.fromList(candidates.map { points[it] })
+                Video.calcOpticalFlowPyrLK(current, previous, validPoints, backward, backStatus, backError, window, pyramidLevels, criteria)
+                val back = backward.toArray()
+                val backStates = backStatus.toArray()
+                return candidates.mapIndexedNotNull { j, original ->
+                    if (j !in back.indices || j !in backStates.indices || backStates[j].toInt() == 0) return@mapIndexedNotNull null
+                    val distance = hypot(back[j].x - features[original].point.x, back[j].y - features[original].point.y)
+                    if (distance > 1.5) null else Feature(features[original].id, points[original])
+                }
+            } finally {
+                validPoints.release()
+            }
+        } finally {
+            input.release()
+            forward.release()
+            status.release()
+            error.release()
+            backward.release()
+            backStatus.release()
+            backError.release()
+        }
+    }
+
+    private fun detect(gray: Mat, existing: List<Feature>, count: Int): List<Point> {
+        if (count <= 0) return emptyList()
+        val mask = Mat(gray.rows(), gray.cols(), CvType.CV_8UC1, org.opencv.core.Scalar(255.0))
+        val corners = MatOfPoint()
+        try {
+            existing.forEach { Imgproc.circle(mask, it.point, 8, org.opencv.core.Scalar(0.0), -1) }
+            Imgproc.goodFeaturesToTrack(gray, corners, count, 0.01, 8.0, mask, 7, false, 0.04)
+            return corners.toList()
+        } finally {
+            mask.release()
+            corners.release()
+        }
+    }
+
+    private fun gray(source: Mat): Mat {
+        val result = Mat()
+        when (source.channels()) {
+            1 -> source.copyTo(result)
+            3 -> Imgproc.cvtColor(source, result, Imgproc.COLOR_RGB2GRAY)
+            4 -> Imgproc.cvtColor(source, result, Imgproc.COLOR_RGBA2GRAY)
+            else -> {
+                result.release()
+                error("Unsupported tracking frame channel count: ${source.channels()}")
+            }
+        }
+        return result
+    }
+
+    private fun identity() = doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+}

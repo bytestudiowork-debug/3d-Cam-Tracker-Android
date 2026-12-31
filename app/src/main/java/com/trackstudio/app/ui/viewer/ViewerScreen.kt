@@ -1043,16 +1043,16 @@ planeGridRotationX = planeGridRotationX,
                                 (sourceWidth * viewModel.planarVideoTrackingScale).toInt().coerceAtLeast(1)
                             } else if (selectedTrackingMode == "Motion Tracking" && videoUri != null) {
                                 (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1)
-                            } else if (state.reconstructionMode == ReconstructionMode.GLOBAL) {
-                                if (videoUri != null) (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1)
+                            } else if (selectedTrackingMode == "3D Cam Tracker") {
+                                if (videoUri != null) (sourceWidth * viewModel.cameraVideoTrackingScale).toInt().coerceAtLeast(1)
                                 else (state.currentBitmap?.width ?: sourceWidth)
                             } else 0,
                             trackingCoordinateHeight = if (selectedTrackingMode == "Planar Tracker" && videoUri != null) {
                                 (sourceHeight * viewModel.planarVideoTrackingScale).toInt().coerceAtLeast(1)
                             } else if (selectedTrackingMode == "Motion Tracking" && videoUri != null) {
                                 (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1)
-                            } else if (state.reconstructionMode == ReconstructionMode.GLOBAL) {
-                                if (videoUri != null) (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1)
+                            } else if (selectedTrackingMode == "3D Cam Tracker") {
+                                if (videoUri != null) (sourceHeight * viewModel.cameraVideoTrackingScale).toInt().coerceAtLeast(1)
                                 else (state.currentBitmap?.height ?: sourceHeight)
                             } else 0,
                             showTrackPointsOverlay = showTrackPointsOverlay,
