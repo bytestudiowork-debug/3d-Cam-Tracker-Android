@@ -117,6 +117,35 @@ class GlomapTrackFilterTest {
         assertEquals(2, result.tracks[1].observations.size)
     }
 
+    @Test
+    fun postBundleAdjustmentFilterRemovesAnObservationThatBreaksTheSolvedStaticScene() {
+        val track = track(
+            12,
+            observation(0, 0.0, 0.0),
+            observation(1, -10.0, 0.0),
+            observation(2, -20.0, 0.0),
+            observation(3, 100.0, 0.0)
+        )
+        val centers = mapOf(
+            0 to center(0.0),
+            1 to center(1.0),
+            2 to center(2.0),
+            3 to center(3.0)
+        )
+
+        val filtered = GlomapTrackFilter.filterAfterBundleAdjustment(
+            tracks = listOf(track),
+            cameraCentersByFrame = centers,
+            rotationsByFrame = mapOf(
+                0 to identity, 1 to identity, 2 to identity, 3 to identity
+            ),
+            pointsByTrackId = mapOf(12 to doubleArrayOf(0.0, 0.0, 10.0)),
+            intrinsics = intrinsics
+        )
+
+        assertEquals(listOf(0, 1, 2), filtered.single().observations.map { it.frameIndex })
+    }
+
     private fun track(id: Int, vararg observations: CameraFeatureObservation) =
         CameraFeatureTrack(id, observations.toList())
 

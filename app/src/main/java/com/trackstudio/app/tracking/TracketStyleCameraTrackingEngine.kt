@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import com.trackstudio.app.tracking.glomap.GlomapTrackFilter
 import org.opencv.calib3d.Calib3d
 import org.opencv.core.CvType
 import org.opencv.core.Mat
@@ -20,6 +21,7 @@ import org.opencv.core.Size
 import org.opencv.core.TermCriteria
 import org.opencv.imgproc.Imgproc
 import org.opencv.video.Video
+import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.min
 
@@ -195,7 +197,53 @@ class TracketStyleCameraTrackingEngine(
                 val solvedPoses = joint.second
                 solvedPoses.forEach { (frame, pose) -> poses[frame] = pose }
             }
-            val inlierObservations = triangulated.inlierTracks.sumOf { it.observations.size }
+            // Run a final geometry-consistency pass against the refined camera poses and
+            // landmarks. This removes observations that no longer agree with the solved
+            // static-scene model (including many independently moving-object tracks).
+            // Keep a conservative support floor so a difficult clip falls back to the
+            // pre-filter reconstruction instead of losing its map.
+            val finalPoses = poses.filterNotNull()
+            val finalCenters = finalPoses.associate {
+                it.frameIndex to CameraPoseGeometry.cameraCenterWorld(it)
+            }
+            val finalRotations = finalPoses.associate { it.frameIndex to it.rotation.copyOf() }
+            val finalPoints = refined.associate { landmark ->
+                landmark.trackId to doubleArrayOf(
+                    landmark.position.x, landmark.position.y, landmark.position.z
+                )
+            }
+            val finalIntrinsics = joint?.third?.intrinsics ?: CameraIntrinsics(
+                k.get(0, 0)?.firstOrNull() ?: Double.NaN,
+                k.get(0, 1)?.firstOrNull() ?: 0.0,
+                k.get(0, 2)?.firstOrNull() ?: Double.NaN,
+                k.get(1, 1)?.firstOrNull() ?: Double.NaN,
+                k.get(1, 2)?.firstOrNull() ?: Double.NaN
+            )
+            val preFilterTracks = triangulated.inlierTracks
+            val candidateFinalTracks = if (
+                finalPoses.size >= 3 && finalIntrinsics.fx.isFinite() &&
+                finalIntrinsics.fx > 0.0 && finalIntrinsics.fy.isFinite() &&
+                finalIntrinsics.fy > 0.0
+            ) {
+                runCatching {
+                    GlomapTrackFilter.filterAfterBundleAdjustment(
+                        preFilterTracks, finalCenters, finalRotations, finalPoints, finalIntrinsics
+                    ).filter { it.observations.size >= 2 }
+                }.getOrDefault(preFilterTracks)
+            } else {
+                preFilterTracks
+            }
+            val originalObservationSupport = preFilterTracks.sumOf { it.observations.size }
+            val candidateObservationSupport = candidateFinalTracks.sumOf { it.observations.size }
+            val minimumTrackSupport = maxOf(20, ceil(preFilterTracks.size * 0.25).toInt())
+            val minimumObservationSupport = maxOf(40, ceil(originalObservationSupport * 0.35).toInt())
+            val finalTracks = if (
+                candidateFinalTracks.size >= minimumTrackSupport &&
+                candidateObservationSupport >= minimumObservationSupport
+            ) candidateFinalTracks else preFilterTracks
+            val finalTrackIds = finalTracks.mapTo(hashSetOf()) { it.id }
+            val finalLandmarks = refined.filter { it.trackId in finalTrackIds }
+            val inlierObservations = finalTracks.sumOf { it.observations.size }
             val observationCount = allTracks.sumOf { it.observations.size }
             val matches = (observationCount - allTracks.size).coerceAtLeast(0)
             val registeredIds = registered.mapTo(hashSetOf()) { it.frameIndex }
@@ -203,7 +251,7 @@ class TracketStyleCameraTrackingEngine(
                 val visible = allTracks.count { track -> track.observations.any { it.frameIndex == frame } }
                 FrameTrackingDiagnostic(
                     frame, activeCounts[frame], visible,
-                    if (frame in registeredIds) triangulated.inlierTracks.count {
+                    if (frame in registeredIds) finalTracks.count {
                         track -> track.observations.any { it.frameIndex == frame }
                     } else 0,
                     when {
@@ -227,9 +275,9 @@ class TracketStyleCameraTrackingEngine(
                 totalInliers = inlierObservations,
                 inlierRatio = if (observationCount == 0) 0.0 else inlierObservations.toDouble() / observationCount,
                 isCameraMotionEstimated = registered.size >= 2,
-                featureTracks = triangulated.inlierTracks,
-                landmarks = refined,
-                triangulationStats = triangulated.stats.withFinalLandmarks(refined),
+                featureTracks = finalTracks,
+                landmarks = finalLandmarks,
+                triangulationStats = triangulated.stats.withFinalLandmarks(finalLandmarks),
                 initialPairFrames = 0 to seed.frame,
                 registeredCameraCount = registered.size,
                 observationCameraIntrinsics = CameraIntrinsics(
