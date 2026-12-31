@@ -44,6 +44,7 @@ class TracketStyleCameraTrackingEngine(
     }
 
     private data class Feature(val id: Int, val point: Point)
+    private data class PnpCorrespondence(val point: Point3, val observation: Point)
     private data class Seed(
         val referenceFrame: Int,
         val frame: Int,
@@ -166,11 +167,32 @@ class TracketStyleCameraTrackingEngine(
             )
             poses[seed.frame] = seed.pose
             val mapByTrack = seed.triangulation.landmarks.associateBy { it.trackId }
+            // Build the frame-to-landmark correspondence index once. The previous nested
+            // frame -> track -> observation scan repeatedly walked every track history for
+            // every frame, making registration approach O(frames * tracks * trackLength).
+            val pnpObservationsByFrame = Array(frameCount) { mutableListOf<PnpCorrespondence>() }
+            for (track in seed.tracks) {
+                val point = mapByTrack[track.id]?.position ?: continue
+                for (observation in track.observations) {
+                    if (observation.frameIndex in 0 until frameCount) {
+                        pnpObservationsByFrame[observation.frameIndex] += PnpCorrespondence(
+                            point, Point(observation.x, observation.y)
+                        )
+                    }
+                }
+            }
 
             for (frame in 0 until frameCount) {
                 currentCoroutineContext().ensureActive()
                 if (frame != seed.referenceFrame && frame != seed.frame) {
-                    poses[frame] = registerPnp(frame, seed.tracks, mapByTrack, k, distortion)
+                    onProgress(
+                        CameraTrackingProgress(
+                            frame + 1, frameCount,
+                            "Registering camera ${frame + 1}/$frameCount · PnP RANSAC",
+                            0.42f + 0.36f * frame / frameCount, frame + 1, frameCount
+                        )
+                    )
+                    poses[frame] = registerPnp(pnpObservationsByFrame[frame], k, distortion)
                 }
                 onProgress(
                     CameraTrackingProgress(
@@ -579,21 +601,23 @@ class TracketStyleCameraTrackingEngine(
     }
 
     private fun registerPnp(
-        frame: Int,
-        tracks: List<CameraFeatureTrack>,
-        landmarks: Map<Int, CameraLandmark>,
+        correspondences: List<PnpCorrespondence>,
         k: Mat,
         distortion: MatOfDouble
     ): CameraPose? {
-        val objects = mutableListOf<Point3>()
-        val images = mutableListOf<Point>()
-        for (track in tracks) {
-            val point = landmarks[track.id]?.position ?: continue
-            val observation = track.observations.firstOrNull { it.frameIndex == frame } ?: continue
-            objects += point
-            images += Point(observation.x, observation.y)
+        if (correspondences.size < 8) return null
+        // Bound RANSAC work on long clips. The detector is spatially distributed, and
+        // deterministic even sampling preserves coverage while avoiding huge native inputs.
+        val maximumCorrespondences = 600
+        val selected = if (correspondences.size <= maximumCorrespondences) {
+            correspondences
+        } else {
+            List(maximumCorrespondences) { index ->
+                correspondences[index * (correspondences.size - 1) / (maximumCorrespondences - 1)]
+            }
         }
-        if (objects.size < 8) return null
+        val objects = selected.map { it.point }
+        val images = selected.map { it.observation }
         val objectMat = MatOfPoint3f()
         val imageMat = MatOfPoint2f()
         val rvec = Mat()
@@ -604,7 +628,7 @@ class TracketStyleCameraTrackingEngine(
             imageMat.fromList(images)
             val ok = Calib3d.solvePnPRansac(
                 objectMat, imageMat, k, distortion, rvec, tvec,
-                false, 120, 4.0f, 0.995, inliers, Calib3d.SOLVEPNP_EPNP
+                false, 80, 4.0f, 0.995, inliers, Calib3d.SOLVEPNP_EPNP
             )
             val inlierCount = inliers.total().toInt()
             if (!ok || inlierCount < 8) return null
