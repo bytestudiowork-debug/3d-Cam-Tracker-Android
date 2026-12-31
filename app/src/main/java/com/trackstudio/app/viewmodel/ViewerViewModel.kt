@@ -14,6 +14,7 @@ import com.trackstudio.app.playback.PlaybackState
 import com.trackstudio.app.tracking.CameraLandmark
 import com.trackstudio.app.tracking.CameraPose
 import com.trackstudio.app.tracking.CameraTrackingEngine
+import com.trackstudio.app.tracking.TracketStyleCameraTrackingEngine
 import com.trackstudio.app.tracking.GlobalReconstructionEngine
 import com.trackstudio.app.tracking.ReconstructionMode
 import com.trackstudio.app.tracking.ReconstructionEngine

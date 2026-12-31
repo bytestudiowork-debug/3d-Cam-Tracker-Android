@@ -239,7 +239,7 @@ class TracketStyleCameraTrackingEngine(
             try {
                 p0.fromList(common.map { Point(it.second.x, it.second.y) })
                 p1.fromList(common.map { Point(it.third.x, it.third.y) })
-                essential = Calib3d.findEssentialMat(p0, p1, k, Calib3d.RANSAC, 0.999, 1.25, mask)
+                essential = Calib3d.findEssentialMat(p0, p1, k, Calib3d.RANSAC, 0.999, 1.25, 1000)
                 if (essential.empty()) continue
                 val inlierCount = Calib3d.recoverPose(essential, p0, p1, k, r, t, mask)
                 if (inlierCount < 60) continue
