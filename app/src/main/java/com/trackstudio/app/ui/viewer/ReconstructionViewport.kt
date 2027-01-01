@@ -223,7 +223,7 @@ internal fun ReconstructionViewportDialog(
 
                 if (scene.cameras.isEmpty() && scene.points.isEmpty()) {
                     Text(
-                        "No 3D solve is available yet. Select Global and run Auto Track first.",
+                        "No 3D reconstruction is available yet. Run 3D Cam Track, then reopen this viewport to explore its solved cameras and landmarks.",
                         color = TextSecondary,
                         fontSize = 13.sp,
                         modifier = Modifier.align(Alignment.Center).padding(24.dp)
