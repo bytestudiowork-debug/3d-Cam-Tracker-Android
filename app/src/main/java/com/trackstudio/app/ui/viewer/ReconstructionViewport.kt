@@ -22,7 +22,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -279,7 +278,7 @@ private fun buildScene(poses: List<CameraPose>, landmarks: List<CameraLandmark>)
         .map { it.value }
         .filter { it.observationCount >= 2 && it.meanReprojectionErrorPx.isFinite() && it.meanReprojectionErrorPx <= 6.0 }
         .map { CloudPoint(Vec3(it.position.x, it.position.y, it.position.z), it.colorArgb) }
-        .filter { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() }
+        .filter { it.position.x.isFinite() && it.position.y.isFinite() && it.position.z.isFinite() }
         .take(MAX_BOUNDS_POINTS)
         .toList()
     val bounds = points.map { it.position } + cameras.map { it.center }

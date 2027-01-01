@@ -974,9 +974,9 @@ class TracketStyleCameraTrackingEngine(
                 blue = pixels[offset + 2].toInt() and 0xff
             }
             val sums = sumsByTrack.getOrPut(feature.id) { LongArray(4) }
-            sums[0] += red
-            sums[1] += green
-            sums[2] += blue
+            sums[0] += red.toLong()
+            sums[1] += green.toLong()
+            sums[2] += blue.toLong()
             sums[3]++
         }
     }
