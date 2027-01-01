@@ -27,7 +27,7 @@ The APK is signed with the CI debug key so it can be installed for testing. It i
 2. Play, pause, and scrub to the beginning, middle, and end.
 3. Reopen the project and confirm the source clip is still linked.
 4. Run camera tracking in CUSTOM mode. In the current app, CUSTOM is routed to `TracketStyleCameraTrackingEngine`; the separate `CameraTrackingEngine` class is not the default UI route.
-5. Watch the per-frame `Registering camera n/N · PnP RANSAC` progress updates. Confirm the frame counter advances rather than remaining fixed at the registration stage.
+5. Watch the per-frame `Registering camera n/N · PnP RANSAC` progress updates. After PnP, the solver reports separate `Triangulating 3D landmarks`, `Refining ... 3D landmarks`, `Joint camera and landmark refinement`, and `Finalizing reconstruction` stages. If a run appears stalled, record the exact stage label and percentage; 78% is the end of the PnP progress range, not proof that PnP itself is still running.
 6. Repeat the same clip at least twice, then try a second clip with different camera motion. Record total solve time and whether any run stalls or reports a clear error.
 7. Inspect the camera path and reconstructed points for obvious jumps or collapse.
 8. Export the solve report if the app exposes that action, and preserve it with the source clip for review.
