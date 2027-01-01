@@ -42,11 +42,8 @@ jobs:
             "cmake;3.22.1"
           )
 
-          # Retry interrupted downloads; clear incomplete SDK cache between attempts.
           for attempt in 1 2 3; do
             echo "Android SDK installation attempt ${attempt}/3"
-            # sdkmanager can finish successfully before the yes process exits.
-            # Ignore yes' expected SIGPIPE and use sdkmanager's exit status.
             set +o pipefail
             if yes | sdkmanager --install "${packages[@]}"; then
               set -o pipefail
@@ -55,7 +52,7 @@ jobs:
               install_status=$?
               set -o pipefail
             fi
-            if [ "${attempt}" -lt 3 ]; then
+            if [[ "${attempt}" -lt 3 ]]; then
               rm -rf "${ANDROID_SDK_ROOT}/.temp" "${HOME}/.android/cache"
               sleep $((attempt * 10))
             fi
@@ -87,7 +84,7 @@ jobs:
         run: build/native-tests/camera_sift_reference_tests --dump
 
       - name: Run tracking engine unit tests
-        run: ./gradlew testReleaseUnitTest --stacktrace --no-daemon
+        run: bash .github/scripts/gradle-retry.sh ./gradlew testReleaseUnitTest --stacktrace --no-daemon
 
       - name: Enable KVM for the Android emulator
         run: |
@@ -107,14 +104,12 @@ jobs:
           script: |
             set -euo pipefail
             adb logcat -c
-            ./gradlew -PemulatorTestAbi=x86_64 -PincludeVideoTest=false connectedDebugAndroidTest --stacktrace --no-daemon
+            bash .github/scripts/gradle-retry.sh ./gradlew -PemulatorTestAbi=x86_64 -PincludeVideoTest=false connectedDebugAndroidTest --stacktrace --no-daemon
             adb logcat -d -s VideoReconstruction:I
 
       - name: Build release APK
-        run: ./gradlew assembleRelease --stacktrace --no-daemon
+        run: bash .github/scripts/gradle-retry.sh ./gradlew assembleRelease --stacktrace --no-daemon
 
-      # PR builds still compile and run tests, but only branch/manual runs publish APK artifacts.
-      # Keep the release APK attached to the branch build for easy retrieval.
       - name: Upload release APK
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
