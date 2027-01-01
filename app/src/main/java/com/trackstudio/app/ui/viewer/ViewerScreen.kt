@@ -976,7 +976,7 @@ fun ViewerScreen(
                 ) {
                     Column(
                         modifier = Modifier
-                            .weight(0.58f)
+                            .weight(if (fullscreen) 1f else 0.58f)
                             .fillMaxWidth()
                     ) {
                         Box(Modifier.weight(1f).fillMaxWidth()) {
