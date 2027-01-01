@@ -2,7 +2,7 @@
 
 ## Test package
 
-Use the `trackstudio-release-apk` artifact attached to the successful **Build optimized release APK** run on the `android-tracking-engine` branch.
+Use the release APK artifact from the successful **Build optimized release APK** run on the `TrackStudio-new-01` branch. The latest verified PnP-registration performance build is commit `f4729f689c8942218c686bb73454149f0e024756` (workflow build 727): https://github.com/bytestudiowork-debug/3d-Cam-Tracker-Android/actions/runs/53011348123. Its artifact is named `trackstudio-release-apk-727-f4729f689c8942218c686bb73454149f0e024756` and is retained until 2027-01-14.
 
 The APK is signed with the CI debug key so it can be installed for testing. It is not a production signing configuration.
 
@@ -26,10 +26,11 @@ The APK is signed with the CI debug key so it can be installed for testing. It i
 1. Confirm the imported clip opens and displays a frame.
 2. Play, pause, and scrub to the beginning, middle, and end.
 3. Reopen the project and confirm the source clip is still linked.
-4. Run tracking on the short clip using the existing CUSTOM mode first.
-5. Confirm progress advances and the solve finishes or reports a clear error; note any stage where progress stops.
-6. Inspect the camera path and reconstructed points for obvious jumps or collapse.
-7. Export the solve report if the app exposes that action, and preserve it with the source clip for review.
+4. Run camera tracking in CUSTOM mode. In the current app, CUSTOM is routed to `TracketStyleCameraTrackingEngine`; the separate `CameraTrackingEngine` class is not the default UI route.
+5. Watch the per-frame `Registering camera n/N · PnP RANSAC` progress updates. Confirm the frame counter advances rather than remaining fixed at the registration stage.
+6. Repeat the same clip at least twice, then try a second clip with different camera motion. Record total solve time and whether any run stalls or reports a clear error.
+7. Inspect the camera path and reconstructed points for obvious jumps or collapse.
+8. Export the solve report if the app exposes that action, and preserve it with the source clip for review.
 
 Do not judge reconstruction quality from a single clip. A useful test set includes a slow pan, a forward/backward camera move, and a clip with a modest orbit around a textured stationary scene.
 
@@ -42,7 +43,7 @@ For each run, record:
 - Video resolution, frame rate, duration, and file size
 - Selected reconstruction mode
 - Whether playback and scrubbing worked
-- Whether tracking completed, elapsed time, and the last visible progress phase if it stalled
+- Whether tracking completed, elapsed time, the last visible progress phase if it stalled, and the last PnP frame counter (if shown)
 - Whether the camera path and point cloud looked stable
 - Any crash, error message, or exported report
 
