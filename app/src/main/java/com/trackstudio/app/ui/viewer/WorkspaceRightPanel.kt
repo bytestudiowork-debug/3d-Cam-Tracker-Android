@@ -79,6 +79,7 @@ import kotlin.math.roundToInt
 @Composable
 fun WorkspaceRightPanel(
     projectName: String,
+    activeSection: String = "Track",
     fps: Double,
     frameCount: Int,
     isAutoTracking: Boolean,
@@ -144,7 +145,7 @@ fun WorkspaceRightPanel(
     onExitManualTracking: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var selectedTab by remember { mutableStateOf("Tracking") }
+    var selectedTab by remember(activeSection) { mutableStateOf(when (activeSection) { "Tools" -> "Tools"; "Select" -> "Project"; else -> "Tracking" }) }
     var brushSettingsOpen by remember { mutableStateOf(false) }
 
     if (manualTrackingActive) {
@@ -258,38 +259,6 @@ fun WorkspaceRightPanel(
                 }
             }
         } else {
-        PanelCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(62.dp)
-                    .padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                InspectorTab(
-                    title = "Tracking",
-                    icon = Icons.Outlined.GpsFixed,
-                    selected = selectedTab == "Tracking",
-                    onClick = { selectedTab = "Tracking" },
-                    modifier = Modifier.weight(1f)
-                )
-                InspectorTab(
-                    title = "Tools",
-                    icon = Icons.Outlined.Build,
-                    selected = selectedTab == "Tools",
-                    onClick = { selectedTab = "Tools" },
-                    modifier = Modifier.weight(1f)
-                )
-                InspectorTab(
-                    title = "Project",
-                    icon = Icons.Outlined.FolderOpen,
-                    selected = selectedTab == "Project",
-                    onClick = { selectedTab = "Project" },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
         when (selectedTab) {
             "Tracking" -> TrackingToolsCard(
                 isAutoTracking, isTrackingBusy, isTrackingPaused, trackingProgress, trackingError, trackingSummary,

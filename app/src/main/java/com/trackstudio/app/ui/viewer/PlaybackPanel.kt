@@ -58,7 +58,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import com.trackstudio.app.playback.PlaybackState
@@ -99,6 +102,7 @@ fun PlaybackPanel(
     modifier: Modifier = Modifier
 ) {
     val compactLayout = compact || LocalConfiguration.current.screenWidthDp < 430
+    val context = LocalContext.current
     val playback = state.playback
     val hasFrames = playback.frameCount > 0
 
@@ -144,7 +148,8 @@ fun PlaybackPanel(
                 trimEndFrame = if (playback.trimEndFrame >= 0) playback.trimEndFrame else playback.frameCount - 1,
                 onTrimStartChanged = onTrimStartChanged,
                 onTrimEndChanged = onTrimEndChanged,
-                onResetTrim = onResetTrim
+                onResetTrim = onResetTrim,
+                onAddMedia = { Toast.makeText(context, "Gallery import will be available in a future update.", Toast.LENGTH_SHORT).show() }
             )
         }
     }
@@ -333,7 +338,8 @@ private fun TimelineStrip(
     trimEndFrame: Int,
     onTrimStartChanged: (Int) -> Unit,
     onTrimEndChanged: (Int) -> Unit,
-    onResetTrim: () -> Unit
+    onResetTrim: () -> Unit,
+    onAddMedia: () -> Unit
 ) {
     if (frameCount <= 0) return
 
@@ -371,6 +377,8 @@ private fun TimelineStrip(
                     modifier = Modifier.clickable { onResetTrim(); trimMode = false }
                         .padding(start = 4.dp, end = 2.dp, top = 2.dp, bottom = 2.dp))
             }
+            Text("＋", color = AccentPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable(onClick = onAddMedia).padding(start = 7.dp, end = 2.dp))
         }
 
         Box(

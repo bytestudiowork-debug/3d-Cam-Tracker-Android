@@ -221,6 +221,8 @@ fun ViewerScreen(
     var zoom by remember { mutableFloatStateOf(1f) }
     var fullscreen by remember { mutableStateOf(false) }
     var panelOpen by remember { mutableStateOf(true) }
+    var selectedBottomTab by remember { mutableStateOf("Track") }
+    var headerMenuOpen by remember { mutableStateOf(false) }
     var showTrackPointsOverlay by remember { mutableStateOf(false) }
     var showMotionPlanarPoints by remember { mutableStateOf(true) }
     var cleanupBrushMode by remember { mutableStateOf("OFF") }
@@ -899,10 +901,10 @@ fun ViewerScreen(
         val windowWidth = maxWidth
         val windowHeight = maxHeight
         val compactHeight = windowHeight < 460.dp
-        val inlinePanel = true // Portrait workspace uses a vertically docked tools panel.
+        val inlinePanel = true // Screenshot-matched portrait editor uses a docked inspector.
         // Keep the inspector useful without taking space away from the footage.
         val panelWidth = (windowWidth * 0.23f).coerceIn(196.dp, 320.dp)
-        val playbackHeight = (windowHeight * 0.14f).coerceIn(76.dp, 128.dp)
+        val playbackHeight = (windowHeight * 0.22f).coerceIn(100.dp, 190.dp)
         val drawerWidth = minOf(320.dp, windowWidth * 0.88f)
         val gap = if (compactHeight) 8.dp else 12.dp
 
@@ -918,46 +920,45 @@ fun ViewerScreen(
         Column(Modifier.fillMaxSize()) {
             if (!fullscreen) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(PanelBackground)
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    modifier = Modifier.fillMaxWidth().background(PanelBackground)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "‹",
-                        color = TextPrimary,
-                        fontSize = 27.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onBack)
-                            .padding(horizontal = 7.dp, vertical = 2.dp)
-                    )
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(
-                            text = projectName.ifBlank { "Untitled Project" },
-                            color = TextPrimary,
-                            fontSize = 13.sp,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = selectedTrackingMode,
-                            color = TextSecondary,
-                            fontSize = 10.sp,
-                            maxLines = 1
-                        )
+                    Text("⬡", color = AccentPrimary, fontSize = 29.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Track", color = TextPrimary, fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        Text("Studio", color = AccentPrimary, fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    }
+                    Box {
+                        Row(
+                            Modifier.clip(RoundedCornerShape(24.dp)).background(Color(0xFF151C2C))
+                                .border(BorderStroke(1.dp, PanelBorder), RoundedCornerShape(24.dp))
+                                .clickable { headerMenuOpen = true }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(projectName.ifBlank { "Untitled Project" }, color = TextPrimary, fontSize = 12.sp, maxLines = 1)
+                            Text("⌄", color = TextSecondary, modifier = Modifier.padding(start = 6.dp))
+                        }
+                        androidx.compose.material3.DropdownMenu(expanded = headerMenuOpen, onDismissRequest = { headerMenuOpen = false }) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Save project") },
+                                onClick = { headerMenuOpen = false; viewModel.saveEditorTrackingResults() }
+                            )
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Close editor") },
+                                onClick = { headerMenuOpen = false; onBack() }
+                            )
+                        }
                     }
                     Text(
-                        text = if (panelOpen) "CLOSE TOOLS" else "TOOLS",
-                        color = AccentPrimary,
-                        fontSize = 11.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(AccentPrimary.copy(alpha = 0.12f))
-                            .clickable { panelOpen = !panelOpen }
-                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                        "▣", color = AccentPrimary, fontSize = 23.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF151C2C))
+                            .clickable { viewModel.saveEditorTrackingResults() }.padding(horizontal = 10.dp, vertical = 7.dp)
                     )
+                    Text("⋮", color = TextPrimary, fontSize = 24.sp,
+                        modifier = Modifier.clickable { headerMenuOpen = true }.padding(horizontal = 3.dp))
                 }
             }
             Box(
@@ -976,7 +977,7 @@ fun ViewerScreen(
                 ) {
                     Column(
                         modifier = Modifier
-                            .weight(if (fullscreen) 1f else 0.58f)
+                            .weight(if (fullscreen) 1f else 0.66f)
                             .fillMaxWidth()
                     ) {
                         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -1225,6 +1226,7 @@ planeGridRotationX = planeGridRotationX,
                     if (inlinePanel && panelOpen && !fullscreen) {
                         WorkspaceRightPanel(
                             projectName = projectName,
+                            activeSection = selectedBottomTab,
                             fps = state.playback.fps,
                             frameCount = state.playback.frameCount,
                             isAutoTracking = state.isAutoTracking || state.isMotionTracking || (state.isPlanarTracking && !planarKeyframeRecoveryActive),
@@ -1369,7 +1371,7 @@ planeGridRotationX = planeGridRotationX,
                         isReconstructionOpen = showReconstructionViewport,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(0.42f)
+                                .weight(0.34f)
                         )
                     }
                 }
@@ -1519,6 +1521,21 @@ planeGridRotationX = planeGridRotationX,
                             .padding(8.dp)
                     )
                 }
+            }
+            if (!fullscreen) {
+                EditorBottomBar(
+                    selected = selectedBottomTab,
+                    onSelected = { tab ->
+                        selectedBottomTab = tab
+                        when (tab) {
+                            "Select" -> { pointInteractionMode = "SELECT"; activeToolPopup = null }
+                            "Object" -> activeToolPopup = "Test Object"
+                            "Track" -> activeToolPopup = null
+                            "3D" -> { showReconstructionViewport = true; activeToolPopup = null }
+                            "Tools" -> activeToolPopup = null
+                        }
+                    }
+                )
             }
 
         }
@@ -1914,4 +1931,37 @@ private fun AxisLabel(
         color = color,
         fontSize = if (compact) 11.sp else 12.sp
     )
+}
+
+
+@Composable
+private fun EditorBottomBar(selected: String, onSelected: (String) -> Unit) {
+    val items = listOf(
+        Triple("Select", "➤", "Select"),
+        Triple("Object", "⬡", "Object"),
+        Triple("Track", "◎", "Track"),
+        Triple("3D", "◇", "3D"),
+        Triple("Tools", "🔧", "Tools")
+    )
+    Row(
+        Modifier.fillMaxWidth().background(Color(0xFF090D17))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        items.forEach { (key, glyph, label) ->
+            val active = selected == key
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
+                    .background(if (active) Color(0xFF172B45) else Color.Transparent)
+                    .clickable { onSelected(key) }.padding(vertical = 7.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(glyph, color = if (active) AccentPrimary else Color(0xFF9AA6C5), fontSize = 22.sp)
+                Text(label, color = if (active) AccentPrimary else TextPrimary, fontSize = 10.sp,
+                    fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal)
+            }
+        }
+    }
 }
