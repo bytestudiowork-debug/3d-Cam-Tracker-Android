@@ -53,7 +53,7 @@ class CameraProjectionMathTest {
 
         val pixel = CameraProjectionMath.projectWorldPoint(1.0, 2.0, 5.0, pose, intrinsics)
 
-        assertArrayEquals(doubleArrayOf(340.0, 280.0), pixel, 1e-9)
+        assertArrayEquals(doubleArrayOf(340.0, 280.0), pixel!!, 1e-9)
     }
 
     @Test
