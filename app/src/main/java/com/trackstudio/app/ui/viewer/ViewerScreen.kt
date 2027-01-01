@@ -1052,7 +1052,7 @@ planeGridRotationX = planeGridRotationX,
                                 (sourceWidth * viewModel.planarVideoTrackingScale).toInt().coerceAtLeast(1)
                             } else if (selectedTrackingMode == "Motion Tracking" && videoUri != null) {
                                 (sourceWidth * videoProxyScale).toInt().coerceAtLeast(1)
-                            } else if (selectedTrackingMode == "3D Cam Tracker") {
+                            } else if (selectedTrackingMode == "3D Cam Track") {
                                 if (videoUri != null) (sourceWidth * viewModel.cameraVideoTrackingScale).toInt().coerceAtLeast(1)
                                 else (state.currentBitmap?.width ?: sourceWidth)
                             } else 0,
@@ -1060,7 +1060,7 @@ planeGridRotationX = planeGridRotationX,
                                 (sourceHeight * viewModel.planarVideoTrackingScale).toInt().coerceAtLeast(1)
                             } else if (selectedTrackingMode == "Motion Tracking" && videoUri != null) {
                                 (sourceHeight * videoProxyScale).toInt().coerceAtLeast(1)
-                            } else if (selectedTrackingMode == "3D Cam Tracker") {
+                            } else if (selectedTrackingMode == "3D Cam Track") {
                                 if (videoUri != null) (sourceHeight * viewModel.cameraVideoTrackingScale).toInt().coerceAtLeast(1)
                                 else (state.currentBitmap?.height ?: sourceHeight)
                             } else 0,
