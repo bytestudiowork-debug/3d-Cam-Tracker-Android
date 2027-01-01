@@ -797,6 +797,12 @@ private fun QuickActionsCard(
                 Icons.Outlined.ViewInAr,
                 onOpen3DTest
             )
+            ToolEntry(
+                "3D Reconstruction",
+                "Explore solved 3D landmarks, the camera path and camera positions in an interactive 3D viewport.",
+                Icons.Outlined.ScatterPlot,
+                onOpenReconstruction
+            )
             if (selectedTrackingMode == "Motion Tracking" || selectedTrackingMode == "Planar Tracker") {
                 SectionDivider()
                 ToolEntry(
