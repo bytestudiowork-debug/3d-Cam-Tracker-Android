@@ -64,7 +64,7 @@ The app uses Android NDK 27.0.12077973, CMake 3.22.1, C++17, minSdk 26, and the 
 - Instrumentation tests cover the native global solver/JNI path with synthetic scenes, progress callbacks, cost reduction, gauge behavior, and bundle-adjustment constraints.
 - A separate Ceres smoke workflow builds the selected sparse backend on the host and cross-builds Ceres plus the smoke executable for both Android ABIs.
 
-The successful Android CI run for commit `755aae1ee1d762592d7c3258aa2acf5a7afb0bac` confirms the current branch's configured build and test workflow passed. It is not a substitute for real-device reconstruction validation or a complete source-by-source differential test against the upstream executables.
+The successful Android CI run for commit `f4729f689c8942218c686bb73454149f0e024756` (release workflow run 53011348123; API 27 workflow run 53011348165) confirms the branch's configured native numeric, Kotlin, instrumentation, and release-build checks passed at that revision. It is not a substitute for real-device reconstruction validation or a complete source-by-source differential test against the upstream executables.
 
 ## Remaining work
 
