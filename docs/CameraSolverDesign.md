@@ -1,6 +1,6 @@
 # Camera Solver: Incremental SfM and Continuous Trajectory Design
 
-Status: engineering design for the Android camera-tracking engine. This is not a claim that the current prototype already implements these stages.
+Status: engineering design for the separate, UI-independent `CameraTrackingEngine` / `IncrementalSfMSolver` path. It is not the engine currently selected by the viewer UI: `ViewerViewModel` routes CUSTOM mode to `TracketStyleCameraTrackingEngine`. The active app path and its implementation notes are documented separately in the camera-solve technical reference. This document is a design target for the separate incremental path, not a claim that every stage below is implemented there.
 
 ## Goals
 
@@ -50,7 +50,7 @@ The standalone `InitialPairSelector` ranks already-evaluated pair geometry using
 
 The selector returns no pair when all candidates fail. It does not silently choose the least-bad pair. Its temporal candidate generator is bounded and deterministic; temporal distance schedules the search only and is never treated as geometric quality. Current default thresholds are conservative starting values for mobile footage and must be tuned using synthetic and real clips, not treated as universal constants. COLMAP's desktop initialization defaults are reference points, not copied wholesale.
 
-The selector is a pure policy module with JVM tests. It is not yet wired into `CameraTrackingEngine`; integration requires a bounded feature-frame cache and a two-pass bootstrap so the chosen pair can become the actual reconstruction origin. Until that integration and a consistent-scale map exist, the existing accumulated pairwise trajectory remains provisional and must not feed final export or trusted PnP registration.
+The selector is a pure policy module with JVM tests. It is not yet wired into the separate `CameraTrackingEngine` incremental path; integration requires a bounded feature-frame cache and a two-pass bootstrap so the chosen pair can become the actual reconstruction origin. This statement does not describe the separate `TracketStyleCameraTrackingEngine` selected by the viewer UI.
 
 ## 3. Incremental camera registration
 
