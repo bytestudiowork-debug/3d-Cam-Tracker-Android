@@ -108,53 +108,25 @@ fun NewProjectScreen(
 
             TitleBar()
 
-            Row(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
+            BoxWithConstraints(
+                modifier = Modifier.weight(1f).fillMaxWidth()
             ) {
-
-                TabRail(
-                    selectedTab = selectedTab,
-                    onSelect = {
-                        selectedTab = it
-                    }
-                )
-
-                Box(
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .padding(16.dp)
-                ) {
-
-                    Column(
-                        modifier =
-                            Modifier
+                val compactPortrait = maxWidth < 600.dp
+                val settingsContent: @Composable (Modifier) -> Unit = { contentModifier ->
+                    Box(modifier = contentModifier) {
+                        Column(
+                            modifier = Modifier
                                 .fillMaxSize()
-                                .verticalScroll(
-                                    rememberScrollState()
-                                )
-                                .padding(
-                                    bottom = 8.dp
-                                )
-                    ) {
-
-                        when (selectedTab) {
-
-                            SettingsTab.FOOTAGE ->
-                                FootagePanel(
+                                .verticalScroll(rememberScrollState())
+                                .padding(bottom = 8.dp)
+                        ) {
+                            when (selectedTab) {
+                                SettingsTab.FOOTAGE -> FootagePanel(
                                     state = state,
-                                    onEvent =
-                                        viewModel::onEvent,
-                                    modifier =
-                                        Modifier.fillMaxWidth()
+                                    onEvent = viewModel::onEvent,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
-
-                            SettingsTab.PROXY ->
-                                ProxyPanel(
+                                SettingsTab.PROXY -> ProxyPanel(
                                     state = state,
                                     onEvent = viewModel::onEvent,
                                     creationPhase = state.creationPhase,
@@ -162,16 +134,37 @@ fun NewProjectScreen(
                                     proxyWarning = state.proxyWarning,
                                     modifier = Modifier.fillMaxWidth()
                                 )
-
-                            SettingsTab.PROJECT ->
-                                ProjectSettingsPanel(
+                                SettingsTab.PROJECT -> ProjectSettingsPanel(
                                     state = state,
-                                    onEvent =
-                                        viewModel::onEvent,
-                                    modifier =
-                                        Modifier.fillMaxWidth()
+                                    onEvent = viewModel::onEvent,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
+                            }
                         }
+                    }
+                }
+
+                if (compactPortrait) {
+                    Column(Modifier.fillMaxSize()) {
+                        TabRail(
+                            selectedTab = selectedTab,
+                            onSelect = { selectedTab = it },
+                            horizontal = true
+                        )
+                        settingsContent(
+                            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)
+                        )
+                    }
+                } else {
+                    Row(Modifier.fillMaxSize()) {
+                        TabRail(
+                            selectedTab = selectedTab,
+                            onSelect = { selectedTab = it },
+                            horizontal = false
+                        )
+                        settingsContent(
+                            Modifier.weight(1f).fillMaxHeight().padding(16.dp)
+                        )
                     }
                 }
             }
@@ -223,88 +216,63 @@ private fun TitleBar() {
 @Composable
 private fun TabRail(
     selectedTab: SettingsTab,
-    onSelect: (SettingsTab) -> Unit
+    onSelect: (SettingsTab) -> Unit,
+    horizontal: Boolean
 ) {
-
-    Column(
-        modifier =
-            Modifier
+    val tabs = SettingsTab.values().toList()
+    if (horizontal) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(PanelSurfaceRaised)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            tabs.forEach { tab ->
+                val selected = tab == selectedTab
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(if (selected) AccentPrimary.copy(alpha = 0.16f) else Color.Transparent)
+                        .clickable { onSelect(tab) }
+                        .padding(horizontal = 5.dp, vertical = 11.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = tab.label,
+                        color = if (selected) TextPrimary else TextSecondary,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier
                 .width(150.dp)
                 .fillMaxHeight()
-                .background(
-                    PanelSurfaceRaised
-                )
-                .padding(
-                    vertical = 12.dp
-                )
-    ) {
-
-        SettingsTab.values().forEach { tab ->
-
-            val isSelected =
-                tab == selectedTab
-
-            val interactionSource =
-                remember {
-                    androidx.compose.foundation
-                        .interaction
-                        .MutableInteractionSource()
-                }
-
-            Row(
-                modifier =
-                    Modifier
+                .background(PanelSurfaceRaised)
+                .padding(vertical = 12.dp)
+        ) {
+            tabs.forEach { tab ->
+                val selected = tab == selectedTab
+                Row(
+                    modifier = Modifier
                         .fillMaxWidth()
-                        .background(
-                            if (isSelected) {
-                                AccentPrimary.copy(
-                                    alpha = 0.14f
-                                )
-                            } else {
-                                Color.Transparent
-                            }
-                        )
+                        .background(if (selected) AccentPrimary.copy(alpha = 0.14f) else Color.Transparent)
                         .border(
-                            BorderStroke(
-                                width =
-                                    if (isSelected) {
-                                        2.dp
-                                    } else {
-                                        0.dp
-                                    },
-                                color =
-                                    if (isSelected) {
-                                        AccentPrimary
-                                    } else {
-                                        Color.Transparent
-                                    }
-                            )
+                            BorderStroke(if (selected) 2.dp else 0.dp, if (selected) AccentPrimary else Color.Transparent)
                         )
-                        .clickable(
-                            interactionSource =
-                                interactionSource,
-                            indication = null,
-                            onClick = {
-                                onSelect(tab)
-                            }
-                        )
-                        .padding(
-                            horizontal = 16.dp,
-                            vertical = 13.dp
-                        )
-            ) {
-
-                Text(
-                    text = tab.label,
-                    color =
-                        if (isSelected) {
-                            TextPrimary
-                        } else {
-                            TextSecondary
-                        },
-                    style =
-                        MaterialTheme.typography.bodyLarge
-                )
+                        .clickable { onSelect(tab) }
+                        .padding(horizontal = 16.dp, vertical = 13.dp)
+                ) {
+                    Text(
+                        text = tab.label,
+                        color = if (selected) TextPrimary else TextSecondary,
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
             }
         }
     }
