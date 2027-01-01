@@ -96,8 +96,7 @@ android {
         }
     }
 
-    // This module is landscape-only by design (matchmove/editing work needs
-    // horizontal screen real estate); enforced again per-Activity in the manifest.
+    // The app uses a portrait-first mobile workspace; wider layouts remain responsive.
     lint {
         disable += "SourceLockedOrientationActivity"
     }
@@ -115,6 +114,7 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.3.1")
 
     implementation(platform("androidx.compose:compose-bom:2024.02.00"))
+    implementation("androidx.compose.runtime:runtime-saveable")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
