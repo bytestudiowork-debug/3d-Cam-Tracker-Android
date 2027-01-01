@@ -72,7 +72,7 @@ fun RecentProjectsScreen(
         modifier =
             Modifier
                 .fillMaxSize()
-                .padding(28.dp)
+                .padding(16.dp)
     ) {
 
         Row(
