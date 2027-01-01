@@ -97,6 +97,7 @@ fun WorkspaceRightPanel(
     onOpenTrackerTools: () -> Unit,
     onOpenToolSettings: (String) -> Unit,
     onOpenReconstruction: () -> Unit,
+    isReconstructionOpen: Boolean = false,
     selectedTrackingMode: String,
     onTrackingModeSelected: (String) -> Unit,
     motionPointCount: Int,
@@ -294,6 +295,7 @@ fun WorkspaceRightPanel(
                 isAutoTracking, isTrackingBusy, isTrackingPaused, trackingProgress, trackingError, trackingSummary,
                 hasCameraSolve, trackingExportMessage, onExportCameraSolve, onAutoTrack, onCancelAutoTrack,
                 onToggleTrackingPause, selectedTrackingMode, onTrackingModeSelected,
+                isReconstructionOpen, onOpenReconstruction,
                 if (planarSelectionTool == "Manual Points") planarPointCount >= 4 else planarPointCount >= 3,
                 planarSelectionTool,
                 pointInteractionMode, onPointInteractionModeChanged,
@@ -438,6 +440,8 @@ private fun TrackingToolsCard(
     onToggleTrackingPause: () -> Unit,
     selectedTrackingMode: String,
     onTrackingModeSelected: (String) -> Unit,
+    isReconstructionOpen: Boolean,
+    onOpenReconstruction: () -> Unit,
     planarSurfaceReady: Boolean,
     planarSelectionTool: String,
     pointInteractionMode: String,
@@ -488,6 +492,16 @@ private fun TrackingToolsCard(
                         }
                     }
                 }
+            }
+            if (selectedTrackingMode == "3D Cam Track") {
+                ChromeButton(
+                    text = if (isReconstructionOpen) "Hide 3D Reconstruction" else "Open 3D Reconstruction",
+                    icon = Icons.Outlined.ScatterPlot,
+                    onClick = onOpenReconstruction,
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 40.dp,
+                    enabled = hasCameraSolve
+                )
             }
             if (selectedTrackingMode == "Motion Tracking" || selectedTrackingMode == "Planar Tracker") {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -790,18 +804,6 @@ private fun QuickActionsCard(
                 "Shared colour, size, outline, opacity and track-point appearance.",
                 Icons.Outlined.Build,
                 onOpenTrackerTools
-            )
-            ToolEntry(
-                "Test Object",
-                "Position the test cube against a planar track or the reconstructed 3D camera scene.",
-                Icons.Outlined.ViewInAr,
-                onOpen3DTest
-            )
-            ToolEntry(
-                "3D Reconstruction",
-                "Explore solved 3D landmarks, the camera path and camera positions in an interactive 3D viewport.",
-                Icons.Outlined.ScatterPlot,
-                onOpenReconstruction
             )
             if (selectedTrackingMode == "Motion Tracking" || selectedTrackingMode == "Planar Tracker") {
                 SectionDivider()

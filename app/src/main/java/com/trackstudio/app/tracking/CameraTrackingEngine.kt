@@ -77,6 +77,7 @@ enum class CameraPoseStatus {
     REFERENCE,
     RELATIVE_ESTIMATE,
     PNP_REGISTERED,
+    INTERPOLATED,
     HELD_LAST_VALID,
     UNREGISTERED
 }

@@ -134,7 +134,8 @@ internal object CameraSolveExporter {
             output.append("    {\"trackId\": ${landmark.trackId}, \"positionWorld\": ${jsonArray(doubleArrayOf(landmark.position.x, landmark.position.y, landmark.position.z))}, ")
             output.append("\"observationCount\": ${landmark.observationCount}, ")
             output.append("\"meanReprojectionErrorPx\": ${jsonNumber(landmark.meanReprojectionErrorPx)}, ")
-            output.append("\"triangulationAngleDegrees\": ${jsonNumber(landmark.triangulationAngleDegrees)}}")
+            output.append("\"triangulationAngleDegrees\": ${jsonNumber(landmark.triangulationAngleDegrees)}, ")
+            output.append("\"colorArgb\": ${landmark.colorArgb}}")
             line(if (index == landmarks.lastIndex) "" else ",")
         }
         line("  ],")

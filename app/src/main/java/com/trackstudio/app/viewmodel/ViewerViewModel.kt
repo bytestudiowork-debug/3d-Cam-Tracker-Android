@@ -1963,6 +1963,14 @@ class ViewerViewModel(
             }
             return
         }
+        // Match the reference tracker's ~30 ms ingest gate: high-frame-rate footage
+        // is sampled at roughly 33 tracking frames/second, then camera poses are
+        // interpolated back to every original source frame by the engine.
+        if (reconstructionEngine is TracketStyleCameraTrackingEngine) {
+            val frameStep = kotlin.math.ceil(initial.playback.fps.coerceAtLeast(30.0) / 33.0)
+                .toInt().coerceIn(1, 4)
+            reconstructionEngine = TracketStyleCameraTrackingEngine(frameSamplingStep = frameStep)
+        }
         trackingResumeSignal = CompletableDeferred(Unit)
         anchorProjectionContext = null
         val useOriginals = true

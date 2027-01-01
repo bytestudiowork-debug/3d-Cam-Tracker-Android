@@ -935,6 +935,7 @@ fun ViewerScreen(
                             .weight(1f)
                             .fillMaxHeight()
                     ) {
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
                         ViewerPanel(
                             bitmap = cleanupFrames[state.playback.currentFrame] ?: state.currentBitmap,
                             videoPlayer = videoPlayer,
@@ -1136,10 +1137,17 @@ planeGridRotationX = planeGridRotationX,
                             compact = compactHeight,
                             fullscreen = fullscreen,
                             onToggleFullscreen = { fullscreen = !fullscreen },
-                            modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
+                            modifier = Modifier.fillMaxSize()
                         )
+                        ReconstructionViewport(
+                            visible = showReconstructionViewport,
+                            poses = state.cameraPoses,
+                            landmarks = state.cameraLandmarks,
+                            currentFrame = state.playback.currentFrame,
+                            onDismiss = { showReconstructionViewport = false },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        }
 
                         PlaybackPanel(
                             state = state,
@@ -1309,7 +1317,8 @@ planeGridRotationX = planeGridRotationX,
                                 "Motion Tracker" -> "Motion Tracking"
                                 else -> "Planar Tracker"
                             }; activeToolPopup = tool },
-                            onOpenReconstruction = { showReconstructionViewport = true },
+                            onOpenReconstruction = { showReconstructionViewport = !showReconstructionViewport },
+                        isReconstructionOpen = showReconstructionViewport,
                             modifier = Modifier
                                 .width(panelWidth)
                                 .fillMaxHeight()
@@ -1431,7 +1440,8 @@ planeGridRotationX = planeGridRotationX,
                             "Motion Tracker" -> "Motion Tracking"
                             else -> "Planar Tracker"
                         }; activeToolPopup = tool },
-                        onOpenReconstruction = { showReconstructionViewport = true },
+                        onOpenReconstruction = { showReconstructionViewport = !showReconstructionViewport },
+                        isReconstructionOpen = showReconstructionViewport,
                         cleanupAvailable = cleanupAvailable,
                         cleanupBrushMode = cleanupBrushMode,
                         cleanupBrushColorArgb = cleanupBrushColorArgb,
@@ -1479,15 +1489,6 @@ planeGridRotationX = planeGridRotationX,
                     color = TextSecondary, fontSize = 11.sp
                 )
             }
-        }
-
-        if (showReconstructionViewport) {
-            ReconstructionViewportDialog(
-                poses = state.cameraPoses,
-                landmarks = state.cameraLandmarks,
-                currentFrame = state.playback.currentFrame,
-                onDismiss = { showReconstructionViewport = false }
-            )
         }
 
         if (activeToolPopup != null) {

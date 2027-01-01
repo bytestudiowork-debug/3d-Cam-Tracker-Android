@@ -306,6 +306,7 @@ internal object TrackingResultStore {
         var observationCount = 0
         var meanError = Double.NaN
         var angle = 0.0
+        var colorArgb = 0xFFBBD7FF.toInt()
         reader.beginObject()
         while (reader.hasNext()) {
             when (reader.nextName()) {
@@ -314,6 +315,7 @@ internal object TrackingResultStore {
                 "observationCount" -> observationCount = reader.nextInt()
                 "meanReprojectionErrorPx" -> meanError = readNullableDouble(reader)
                 "triangulationAngleDegrees" -> angle = readNullableDouble(reader)
+                "colorArgb" -> colorArgb = reader.nextInt()
                 else -> reader.skipValue()
             }
         }
@@ -321,7 +323,7 @@ internal object TrackingResultStore {
         if (trackId < 0 || position.size != 3 || position.any { !it.isFinite() } ||
             observationCount < 0 || !meanError.isFinite()
         ) return null
-        return CameraLandmark(trackId, Point3(position[0], position[1], position[2]), observationCount, meanError, angle)
+        return CameraLandmark(trackId, Point3(position[0], position[1], position[2]), observationCount, meanError, angle, colorArgb)
     }
 
     private fun readDoubleArray(reader: JsonReader): DoubleArray {

@@ -186,7 +186,9 @@ data class CameraLandmark(
     val position: Point3,
     val observationCount: Int,
     val meanReprojectionErrorPx: Double,
-    val triangulationAngleDegrees: Double = 0.0
+    val triangulationAngleDegrees: Double = 0.0,
+    /** Average source-video colour sampled along this feature's observations. */
+    val colorArgb: Int = 0xFFBBD7FF.toInt()
 )
 
 data class TriangulationStats(

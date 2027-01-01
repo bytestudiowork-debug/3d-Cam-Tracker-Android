@@ -34,6 +34,17 @@ The APK is signed with the CI debug key so it can be installed for testing. It i
 
 Do not judge reconstruction quality from a single clip. A useful test set includes a slow pan, a forward/backward camera move, and a clip with a modest orbit around a textured stationary scene.
 
+## Latest mobile tracking and viewport changes
+
+The current lightweight camera tracker now:
+- Resizes grayscale tracking frames to a bounded proxy (640 px maximum dimension on app heaps at or below 256 MiB; otherwise up to 960 px).
+- Uses a single pyramidal Lucas–Kanade pass followed by fundamental-matrix consensus, rather than running a second reverse-flow pass on every frame.
+- Samples high-frame-rate footage at approximately 33 tracking frames per second and interpolates camera poses back onto every original frame.
+- Samples source RGB values along persistent feature tracks so reconstructed landmarks render as a colour point cloud.
+- Continues to reject tracks that disagree with the dominant epipolar motion and performs a final multi-view geometry-consistency filter. This is geometric dynamic-object rejection, not semantic AI segmentation; large moving objects can still challenge the camera-motion consensus.
+
+For performance comparison, use the same source clip and device for both runs. Record the clip FPS, tracking elapsed time, number of registered cameras, point count, and whether the camera path remains smooth during playback. The viewport should show one camera frustum following the playhead, not a frustum at every frame. Orbit/pan/zoom the point cloud, switch back to footage, reopen it, and verify the view transform is retained.
+
 ## Record results
 
 For each run, record:

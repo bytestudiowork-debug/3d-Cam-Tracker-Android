@@ -33,14 +33,18 @@ import kotlin.math.min
  * The map is in arbitrary scale and poses use Xcamera = R * Xworld + t.
  */
 class TracketStyleCameraTrackingEngine(
-    private val maxFeatures: Int = 1200,
-    private val flowWindow: Int = 21,
-    private val pyramidLevels: Int = 3
+    private val maxFeatures: Int = 900,
+    private val flowWindow: Int = 19,
+    private val pyramidLevels: Int = 2,
+    private val proxyMaxDimension: Int = 960,
+    private val frameSamplingStep: Int = 1
 ) : ReconstructionEngine {
     init {
         require(maxFeatures in 300..2400)
         require(flowWindow in 15..41 && flowWindow % 2 == 1)
         require(pyramidLevels in 1..5)
+        require(proxyMaxDimension in 320..1920)
+        require(frameSamplingStep in 1..8)
     }
 
     private data class Feature(val id: Int, val point: Point)
@@ -87,10 +91,21 @@ class TracketStyleCameraTrackingEngine(
             maxHeapBytes = Runtime.getRuntime().maxMemory()
         )
         val maxRetainedTracks = CameraSolverResourcePolicy.maxRetainedTracks(featureBudget)
+        val sampleFrames = (0 until frameCount step frameSamplingStep).toMutableList().apply {
+            val last = frameCount - 1
+            if (last !in this) add(last)
+            if (size < 3) { clear(); addAll(0 until frameCount) }
+        }.sorted()
+        val sampleFrameSet = sampleFrames.toHashSet()
         val tracks = linkedMapOf<Int, MutableList<CameraFeatureObservation>>()
+        // Accumulate source-footage RGB samples for each persistent feature track.
+        val trackColorSums = hashMapOf<Int, LongArray>()
+        var colorPixelBuffer = ByteArray(0)
         val activeCounts = IntArray(frameCount)
         var active = emptyList<Feature>()
         var previous: Mat? = null
+        var sourceWidth = 0
+        var sourceHeight = 0
         var nextId = 0
 
         try {
@@ -98,12 +113,31 @@ class TracketStyleCameraTrackingEngine(
                 currentCoroutineContext().ensureActive()
                 val source = frameProvider(frame)
                     ?: error("Unable to decode frame ${frame + 1}.")
-                val gray = try { gray(source) } finally { source.release() }
+                if (frame !in sampleFrameSet) {
+                    source.release()
+                    onProgress(
+                        CameraTrackingProgress(
+                            frame + 1, frameCount, "Sampling video · optical-flow frame gate",
+                            0.42f * (frame + 1) / frameCount, frame + 1, frameCount
+                        )
+                    )
+                    continue
+                }
+                if (frame == 0) {
+                    sourceWidth = source.cols()
+                    sourceHeight = source.rows()
+                }
+                require(source.cols() == sourceWidth && source.rows() == sourceHeight) {
+                    "Tracking frame dimensions changed during reconstruction."
+                }
+                val gray = try { gray(source) } catch (failure: Throwable) { source.release(); throw failure }
+                val coordinateScaleX = sourceWidth.toDouble() / gray.cols().coerceAtLeast(1)
+                val coordinateScaleY = sourceHeight.toDouble() / gray.rows().coerceAtLeast(1)
                 try {
                     if (frame == 0) {
                         active = detect(gray, emptyList(), featureBudget).map { point ->
                             val id = nextId++
-                            tracks[id] = mutableListOf(CameraFeatureObservation(0, point.x, point.y, id))
+                            tracks[id] = mutableListOf(CameraFeatureObservation(0, point.x * coordinateScaleX, point.y * coordinateScaleY, id))
                             Feature(id, point)
                         }
                         require(active.size >= 80) {
@@ -112,14 +146,14 @@ class TracketStyleCameraTrackingEngine(
                     } else {
                         active = follow(previous!!, gray, active).onEach { feature ->
                             tracks[feature.id]?.add(
-                                CameraFeatureObservation(frame, feature.point.x, feature.point.y, feature.id)
+                                CameraFeatureObservation(frame, feature.point.x * coordinateScaleX, feature.point.y * coordinateScaleY, feature.id)
                             )
                         }
                         if (active.size < featureBudget * 0.55) {
                             val additions = detect(gray, active, featureBudget - active.size)
                             active = active + additions.map { point ->
                                 val id = nextId++
-                                tracks[id] = mutableListOf(CameraFeatureObservation(frame, point.x, point.y, id))
+                                tracks[id] = mutableListOf(CameraFeatureObservation(frame, point.x * coordinateScaleX, point.y * coordinateScaleY, id))
                                 Feature(id, point)
                             }
                         }
@@ -142,6 +176,9 @@ class TracketStyleCameraTrackingEngine(
                             .toList()
                         evictedIds.forEach(tracks::remove)
                     }
+                    val requiredColorBytes = (source.total() * source.channels()).toInt()
+                    if (colorPixelBuffer.size != requiredColorBytes) colorPixelBuffer = ByteArray(requiredColorBytes)
+                    accumulateFeatureColors(source, active, coordinateScaleX, coordinateScaleY, trackColorSums, colorPixelBuffer)
                     activeCounts[frame] = active.size
                     onProgress(
                         CameraTrackingProgress(
@@ -150,6 +187,7 @@ class TracketStyleCameraTrackingEngine(
                         )
                     )
                 } finally {
+                    source.release()
                     previous?.release()
                     previous = gray
                 }
@@ -158,7 +196,7 @@ class TracketStyleCameraTrackingEngine(
             val allTracks = tracks.mapNotNull { (id, observations) ->
                 if (observations.size >= 2) CameraFeatureTrack(id, observations.toList()) else null
             }
-            val seed = findSeed(allTracks, frameCount, k, previous!!.cols(), previous!!.rows())
+            val seed = findSeed(allTracks, frameCount, sampleFrames, k, sourceWidth, sourceHeight)
                 ?: error("Could not initialize a reliable 3D camera map. Use textured footage with sideways camera movement.")
 
             val poses = arrayOfNulls<CameraPose>(frameCount)
@@ -182,14 +220,14 @@ class TracketStyleCameraTrackingEngine(
                 }
             }
 
-            for (frame in 0 until frameCount) {
+            for ((sampleIndex, frame) in sampleFrames.withIndex()) {
                 currentCoroutineContext().ensureActive()
                 if (frame != seed.referenceFrame && frame != seed.frame) {
                     onProgress(
                         CameraTrackingProgress(
                             frame + 1, frameCount,
-                            "Registering camera ${frame + 1}/$frameCount · PnP RANSAC",
-                            0.42f + 0.36f * frame / frameCount, frame + 1, frameCount
+                            "Registering camera ${sampleIndex + 1}/${sampleFrames.size} · PnP RANSAC",
+                            0.42f + 0.36f * sampleIndex / sampleFrames.size, sampleIndex + 1, sampleFrames.size
                         )
                     )
                     poses[frame] = registerPnp(frame, pnpObservationsByFrame[frame], k, distortion)
@@ -197,7 +235,7 @@ class TracketStyleCameraTrackingEngine(
                 onProgress(
                     CameraTrackingProgress(
                         frame + 1, frameCount, "Registering cameras · PnP RANSAC",
-                        0.42f + 0.36f * (frame + 1) / frameCount, frame + 1, frameCount
+                        0.42f + 0.36f * (sampleIndex + 1) / sampleFrames.size, sampleIndex + 1, sampleFrames.size
                     )
                 )
             }
@@ -246,8 +284,8 @@ class TracketStyleCameraTrackingEngine(
             val joint = if (jointBudgetAllowsRun) {
                 runJointBundleAdjustment(
                     triangulated.inlierTracks, landmarkOnlyRefined, registered, k,
-                    grayWidth = previous?.cols() ?: 0,
-                    grayHeight = previous?.rows() ?: 0
+                    grayWidth = sourceWidth,
+                    grayHeight = sourceHeight
                 )
             } else {
                 null
@@ -308,7 +346,16 @@ class TracketStyleCameraTrackingEngine(
                 candidateObservationSupport >= minimumObservationSupport
             ) candidateFinalTracks else preFilterTracks
             val finalTrackIds = finalTracks.mapTo(hashSetOf()) { it.id }
-            val finalLandmarks = refined.filter { it.trackId in finalTrackIds }
+            val finalLandmarks = refined.filter { it.trackId in finalTrackIds }.map { landmark ->
+                val sums = trackColorSums[landmark.trackId]
+                val argb = if (sums != null && sums[3] > 0L) {
+                    val red = (sums[0] / sums[3]).toInt().coerceIn(0, 255)
+                    val green = (sums[1] / sums[3]).toInt().coerceIn(0, 255)
+                    val blue = (sums[2] / sums[3]).toInt().coerceIn(0, 255)
+                    (0xFF shl 24) or (red shl 16) or (green shl 8) or blue
+                } else 0xFFBBD7FF.toInt()
+                landmark.copy(colorArgb = argb)
+            }
             val inlierObservations = finalTracks.sumOf { it.observations.size }
             val observationCount = allTracks.sumOf { it.observations.size }
             val matches = (observationCount - allTracks.size).coerceAtLeast(0)
@@ -330,6 +377,9 @@ class TracketStyleCameraTrackingEngine(
                     if (frame in registeredIds) registeredTrackCounts[frame]++
                 }
             }
+            val outputPoses = interpolatePoseTimeline(poses, frameCount)
+            val interpolatedIds = outputPoses.filter { it.status == CameraPoseStatus.INTERPOLATED }
+                .mapTo(hashSetOf()) { it.frameIndex }
             val diagnostics = (0 until frameCount).map { frame ->
                 FrameTrackingDiagnostic(
                     frame, activeCounts[frame], visibleTrackCounts[frame],
@@ -338,6 +388,7 @@ class TracketStyleCameraTrackingEngine(
                         frame == seed.referenceFrame -> "Reference frame · initial pair"
                         frame == seed.frame -> "Initial pair · essential matrix"
                         frame in registeredIds -> "PnP registered"
+                        frame in interpolatedIds -> "Interpolated camera pose"
                         else -> "Unregistered"
                     }
                 )
@@ -345,9 +396,7 @@ class TracketStyleCameraTrackingEngine(
             onProgress(CameraTrackingProgress(frameCount, frameCount, "Camera solve complete", 1f, frameCount, frameCount))
 
             CameraTrackingResult(
-                poses = (0 until frameCount).map { index ->
-                    poses[index] ?: CameraPose(index, identity(), doubleArrayOf(0.0, 0.0, 0.0), CameraPoseStatus.UNREGISTERED)
-                },
+                poses = outputPoses,
                 diagnostics = diagnostics,
                 processedFrames = frameCount,
                 solvedFramePairs = (registered.size - 1).coerceAtLeast(0),
@@ -477,6 +526,7 @@ class TracketStyleCameraTrackingEngine(
     private fun findSeed(
         tracks: List<CameraFeatureTrack>,
         frameCount: Int,
+        sampleFrames: List<Int>,
         k: Mat,
         imageWidth: Int,
         imageHeight: Int
@@ -488,13 +538,15 @@ class TracketStyleCameraTrackingEngine(
         // Do not assume frame zero is sharp or useful. Try spatially separated
         // reference frames and longer baselines throughout the clip, keeping
         // the candidate count bounded for mobile devices.
-        val anchors = InitialPairSelector.uniformFrameSamples(frameCount, minOf(8, frameCount))
-        val offsets = listOf(3, 6, 10, 16, 24, 36, 52, 72, 96)
+        val anchorIndices = InitialPairSelector.uniformFrameSamples(sampleFrames.size, minOf(8, sampleFrames.size))
+        val offsets = listOf(1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48)
         val candidatePairs = linkedSetOf<Pair<Int, Int>>()
-        for (anchor in anchors) {
+        for (anchorIndex in anchorIndices) {
             for (offset in offsets) {
-                val target = anchor + offset
-                if (target < frameCount) candidatePairs += anchor to target
+                val targetIndex = anchorIndex + offset
+                if (targetIndex < sampleFrames.size) {
+                    candidatePairs += sampleFrames[anchorIndex] to sampleFrames[targetIndex]
+                }
                 if (candidatePairs.size >= 64) break
             }
             if (candidatePairs.size >= 64) break
@@ -746,76 +798,56 @@ class TracketStyleCameraTrackingEngine(
         val forward = MatOfPoint2f()
         val status = MatOfByte()
         val error = MatOfFloat()
-        val backward = MatOfPoint2f()
-        val backStatus = MatOfByte()
-        val backError = MatOfFloat()
         try {
             input.fromList(features.map { it.point })
-            val criteria = TermCriteria(TermCriteria.COUNT or TermCriteria.EPS, 30, 0.01)
+            // The reference tracker uses one pyramidal LK pass followed by robust
+            // epipolar consensus. Avoiding a second reverse LK pass nearly halves
+            // the per-frame optical-flow work while retaining geometric rejection.
+            val criteria = TermCriteria(TermCriteria.COUNT or TermCriteria.EPS, 20, 0.03)
             val window = Size(flowWindow.toDouble(), flowWindow.toDouble())
             Video.calcOpticalFlowPyrLK(previous, current, input, forward, status, error, window, pyramidLevels, criteria)
             val points = forward.toArray()
             val states = status.toArray()
             val errors = error.toArray()
-            val candidates = points.indices.filter { i ->
+            val valid = points.indices.filter { i ->
                 i < states.size && states[i].toInt() != 0 && i < errors.size &&
                     errors[i].isFinite() && errors[i] < 35f &&
                     points[i].x >= 2 && points[i].y >= 2 &&
                     points[i].x < current.cols() - 2 && points[i].y < current.rows() - 2
             }
-            if (candidates.isEmpty()) return emptyList()
-            val validPoints = MatOfPoint2f()
+            if (valid.size < 8) return emptyList()
+            val previousPoints = MatOfPoint2f()
+            val currentPoints = MatOfPoint2f()
+            val fundamentalMask = Mat()
+            var fundamental: Mat? = null
             try {
-                validPoints.fromList(candidates.map { points[it] })
-                Video.calcOpticalFlowPyrLK(current, previous, validPoints, backward, backStatus, backError, window, pyramidLevels, criteria)
-                val back = backward.toArray()
-                val backStates = backStatus.toArray()
-                val forwardBackwardValid = candidates.mapIndexedNotNull { j, original ->
-                    if (j !in back.indices || j !in backStates.indices || backStates[j].toInt() == 0) return@mapIndexedNotNull null
-                    val distance = hypot(back[j].x - features[original].point.x, back[j].y - features[original].point.y)
-                    if (distance > 1.5) null else original
+                previousPoints.fromList(valid.map { features[it].point })
+                currentPoints.fromList(valid.map { points[it] })
+                fundamental = Calib3d.findFundamentalMat(
+                    previousPoints, currentPoints, Calib3d.FM_RANSAC, 1.5, 0.99, fundamentalMask
+                )
+                if (fundamental.empty() || fundamentalMask.total().toInt() != valid.size) {
+                    return valid.map { index -> Feature(features[index].id, points[index]) }
                 }
-                if (forwardBackwardValid.size < 8) return emptyList()
-                // Fundamental-matrix consensus removes coherent LK drift and independently
-                // moving outliers before observations are added to the long-lived tracks.
-                val previousPoints = MatOfPoint2f()
-                val currentPoints = MatOfPoint2f()
-                val fundamentalMask = Mat()
-                var fundamental: Mat? = null
-                try {
-                    previousPoints.fromList(forwardBackwardValid.map { features[it].point })
-                    currentPoints.fromList(forwardBackwardValid.map { points[it] })
-                    fundamental = Calib3d.findFundamentalMat(
-                        previousPoints, currentPoints, Calib3d.FM_RANSAC, 1.5, 0.99, fundamentalMask
-                    )
-                    if (fundamental.empty() || fundamentalMask.total().toInt() != forwardBackwardValid.size) {
-                        return forwardBackwardValid.map { index -> Feature(features[index].id, points[index]) }
-                    }
-                    return forwardBackwardValid.mapIndexedNotNull { index, original ->
-                        val keep = if (fundamentalMask.rows() == 1) fundamentalMask.get(0, index)
-                            else fundamentalMask.get(index, 0)
-                        if (keep?.firstOrNull()?.toInt() == 0) null
-                        else Feature(features[original].id, points[original])
-                    }
-                } catch (_: Exception) {
-                    return forwardBackwardValid.map { index -> Feature(features[index].id, points[index]) }
-                } finally {
-                    previousPoints.release()
-                    currentPoints.release()
-                    fundamentalMask.release()
-                    fundamental?.release()
+                return valid.mapIndexedNotNull { index, original ->
+                    val keep = if (fundamentalMask.rows() == 1) fundamentalMask.get(0, index)
+                        else fundamentalMask.get(index, 0)
+                    if (keep?.firstOrNull()?.toInt() == 0) null
+                    else Feature(features[original].id, points[original])
                 }
+            } catch (_: Exception) {
+                return valid.map { index -> Feature(features[index].id, points[index]) }
             } finally {
-                validPoints.release()
+                previousPoints.release()
+                currentPoints.release()
+                fundamentalMask.release()
+                fundamental?.release()
             }
         } finally {
             input.release()
             forward.release()
             status.release()
             error.release()
-            backward.release()
-            backStatus.release()
-            backError.release()
         }
     }
 
@@ -877,17 +909,179 @@ class TracketStyleCameraTrackingEngine(
     }
 
     private fun gray(source: Mat): Mat {
-        val result = Mat()
+        val fullGray = Mat()
         when (source.channels()) {
-            1 -> source.copyTo(result)
-            3 -> Imgproc.cvtColor(source, result, Imgproc.COLOR_RGB2GRAY)
-            4 -> Imgproc.cvtColor(source, result, Imgproc.COLOR_RGBA2GRAY)
+            1 -> source.copyTo(fullGray)
+            3 -> Imgproc.cvtColor(source, fullGray, Imgproc.COLOR_RGB2GRAY)
+            4 -> Imgproc.cvtColor(source, fullGray, Imgproc.COLOR_RGBA2GRAY)
             else -> {
-                result.release()
+                fullGray.release()
                 error("Unsupported tracking frame channel count: ${source.channels()}")
             }
         }
-        return result
+        val largest = maxOf(fullGray.cols(), fullGray.rows())
+        // Use the reference FAST proxy on small heaps (typical API 27 phones),
+        // while allowing 960px tracking on devices with a larger app heap.
+        val targetDimension = if (Runtime.getRuntime().maxMemory() <= 256L * 1024L * 1024L) {
+            minOf(proxyMaxDimension, 640)
+        } else proxyMaxDimension
+        if (largest <= targetDimension) return fullGray
+        val scale = targetDimension.toDouble() / largest
+        val proxy = Mat()
+        try {
+            Imgproc.resize(
+                fullGray, proxy,
+                Size(
+                    (fullGray.cols() * scale).toInt().coerceAtLeast(1).toDouble(),
+                    (fullGray.rows() * scale).toInt().coerceAtLeast(1).toDouble()
+                ),
+                0.0, 0.0, Imgproc.INTER_AREA
+            )
+            return proxy
+        } finally {
+            fullGray.release()
+        }
+    }
+
+    private fun accumulateFeatureColors(
+        source: Mat,
+        features: List<Feature>,
+        scaleX: Double,
+        scaleY: Double,
+        sumsByTrack: MutableMap<Int, LongArray>,
+        pixels: ByteArray
+    ) {
+        if (features.isEmpty() || source.empty()) return
+        val channels = source.channels()
+        if (channels !in 1..4) return
+        if (pixels.size < (source.total() * channels).toInt() || source.get(0, 0, pixels) <= 0) return
+        val width = source.cols()
+        val height = source.rows()
+        for (feature in features) {
+            val x = (feature.point.x * scaleX).toInt().coerceIn(0, width - 1)
+            val y = (feature.point.y * scaleY).toInt().coerceIn(0, height - 1)
+            val offset = (y * width + x) * channels
+            val red: Int
+            val green: Int
+            val blue: Int
+            if (channels == 1) {
+                red = pixels[offset].toInt() and 0xff
+                green = red
+                blue = red
+            } else {
+                red = pixels[offset].toInt() and 0xff
+                green = pixels[offset + 1].toInt() and 0xff
+                blue = pixels[offset + 2].toInt() and 0xff
+            }
+            val sums = sumsByTrack.getOrPut(feature.id) { LongArray(4) }
+            sums[0] += red
+            sums[1] += green
+            sums[2] += blue
+            sums[3]++
+        }
+    }
+
+    private fun interpolatePoseTimeline(
+        poses: Array<CameraPose?>,
+        frameCount: Int
+    ): List<CameraPose> {
+        val valid = poses.filterNotNull().sortedBy { it.frameIndex }
+        if (valid.isEmpty()) return (0 until frameCount).map { frame ->
+            CameraPose(frame, identity(), doubleArrayOf(0.0, 0.0, 0.0), CameraPoseStatus.UNREGISTERED)
+        }
+        val byFrame = valid.associateBy { it.frameIndex }
+        return (0 until frameCount).map { frame ->
+            byFrame[frame] ?: run {
+                val before = valid.lastOrNull { it.frameIndex < frame }
+                val after = valid.firstOrNull { it.frameIndex > frame }
+                if (before == null || after == null) {
+                    val nearest = before ?: after!!
+                    nearest.copy(
+                        frameIndex = frame,
+                        rotation = nearest.rotation.copyOf(),
+                        translation = nearest.translation.copyOf(),
+                        status = CameraPoseStatus.HELD_LAST_VALID
+                    )
+                } else {
+                    val t = (frame - before.frameIndex).toDouble() /
+                        (after.frameIndex - before.frameIndex).coerceAtLeast(1)
+                    val rotation = quaternionToRotation(
+                        slerp(rotationToQuaternion(before.rotation), rotationToQuaternion(after.rotation), t)
+                    )
+                    val firstCenter = CameraPoseGeometry.cameraCenterWorld(before)
+                    val secondCenter = CameraPoseGeometry.cameraCenterWorld(after)
+                    val center = DoubleArray(3) { axis ->
+                        firstCenter[axis] * (1.0 - t) + secondCenter[axis] * t
+                    }
+                    val translation = doubleArrayOf(
+                        -(rotation[0] * center[0] + rotation[1] * center[1] + rotation[2] * center[2]),
+                        -(rotation[3] * center[0] + rotation[4] * center[1] + rotation[5] * center[2]),
+                        -(rotation[6] * center[0] + rotation[7] * center[1] + rotation[8] * center[2])
+                    )
+                    CameraPose(frame, rotation, translation, CameraPoseStatus.INTERPOLATED)
+                }
+            }
+        }
+    }
+
+    private fun rotationToQuaternion(m: DoubleArray): DoubleArray {
+        val trace = m[0] + m[4] + m[8]
+        val q = DoubleArray(4)
+        if (trace > 0.0) {
+            val s = kotlin.math.sqrt(trace + 1.0) * 2.0
+            q[0] = 0.25 * s
+            q[1] = (m[7] - m[5]) / s
+            q[2] = (m[2] - m[6]) / s
+            q[3] = (m[3] - m[1]) / s
+        } else if (m[0] > m[4] && m[0] > m[8]) {
+            val s = kotlin.math.sqrt(1.0 + m[0] - m[4] - m[8]) * 2.0
+            q[0] = (m[7] - m[5]) / s
+            q[1] = 0.25 * s
+            q[2] = (m[1] + m[3]) / s
+            q[3] = (m[2] + m[6]) / s
+        } else if (m[4] > m[8]) {
+            val s = kotlin.math.sqrt(1.0 + m[4] - m[0] - m[8]) * 2.0
+            q[0] = (m[2] - m[6]) / s
+            q[1] = (m[1] + m[3]) / s
+            q[2] = 0.25 * s
+            q[3] = (m[5] + m[7]) / s
+        } else {
+            val s = kotlin.math.sqrt(1.0 + m[8] - m[0] - m[4]) * 2.0
+            q[0] = (m[3] - m[1]) / s
+            q[1] = (m[2] + m[6]) / s
+            q[2] = (m[5] + m[7]) / s
+            q[3] = 0.25 * s
+        }
+        val norm = kotlin.math.sqrt(q.sumOf { it * it }).coerceAtLeast(1e-12)
+        return DoubleArray(4) { q[it] / norm }
+    }
+
+    private fun slerp(a: DoubleArray, bInput: DoubleArray, t: Double): DoubleArray {
+        var b = bInput.copyOf()
+        var dot = a.indices.sumOf { a[it] * b[it] }
+        if (dot < 0.0) {
+            b = DoubleArray(4) { -b[it] }
+            dot = -dot
+        }
+        if (dot > 0.9995) {
+            val result = DoubleArray(4) { a[it] + (b[it] - a[it]) * t }
+            val norm = kotlin.math.sqrt(result.sumOf { it * it }).coerceAtLeast(1e-12)
+            return DoubleArray(4) { result[it] / norm }
+        }
+        val theta = kotlin.math.acos(dot.coerceIn(-1.0, 1.0))
+        val sinTheta = kotlin.math.sin(theta)
+        val firstWeight = kotlin.math.sin((1.0 - t) * theta) / sinTheta
+        val secondWeight = kotlin.math.sin(t * theta) / sinTheta
+        return DoubleArray(4) { firstWeight * a[it] + secondWeight * b[it] }
+    }
+
+    private fun quaternionToRotation(q: DoubleArray): DoubleArray {
+        val w = q[0]; val x = q[1]; val y = q[2]; val z = q[3]
+        return doubleArrayOf(
+            1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - z * w), 2.0 * (x * z + y * w),
+            2.0 * (x * y + z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - x * w),
+            2.0 * (x * z - y * w), 2.0 * (y * z + x * w), 1.0 - 2.0 * (x * x + y * y)
+        )
     }
 
     private fun identity() = doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)

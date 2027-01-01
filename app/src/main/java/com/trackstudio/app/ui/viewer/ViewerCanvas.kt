@@ -735,7 +735,7 @@ fun ViewerCanvas(
                         }
                         drawCircle(color, 1.15.dp.toPx(), center)
                     }
-                    if ((showPlaneGrid || showTestObject) && planarBoundary.size >= 4) {
+                    if (showPlaneGrid && planarBoundary.size >= 4) {
                         val reference = planarReferenceBoundary.takeIf {
                             it.size == planarBoundary.size && it.size >= 4
                         } ?: planarBoundary
@@ -819,146 +819,13 @@ fun ViewerCanvas(
                                 }
                             }
                             }
-                            if (showTestObject) {
-                                fun objectPoint(u: Float, v: Float, depth: Float): Offset? {
-                                    val sx = (u - 0.5f) * testObjectScale.coerceIn(0.1f, 5f)
-                                    val sy = (v - 0.5f) * testObjectScale.coerceIn(0.1f, 5f)
-                                    val rx = Math.toRadians(testObjectRotationX.toDouble())
-                                    val ry = Math.toRadians(testObjectRotationY.toDouble())
-                                    val rz = Math.toRadians(testObjectRotationZ.toDouble())
-                                    val y1 = sy * kotlin.math.cos(rx).toFloat() - depth * kotlin.math.sin(rx).toFloat()
-                                    val z1 = sy * kotlin.math.sin(rx).toFloat() + depth * kotlin.math.cos(rx).toFloat()
-                                    val x2 = sx * kotlin.math.cos(ry).toFloat() + z1 * kotlin.math.sin(ry).toFloat()
-                                    val z2 = -sx * kotlin.math.sin(ry).toFloat() + z1 * kotlin.math.cos(ry).toFloat()
-                                    val x3 = x2 * kotlin.math.cos(rz).toFloat() - y1 * kotlin.math.sin(rz).toFloat()
-                                    val y3 = x2 * kotlin.math.sin(rz).toFloat() + y1 * kotlin.math.cos(rz).toFloat()
-                                    val perspective = (1f / (1f + z2 * 0.8f + testObjectTranslationZ * 0.15f).coerceAtLeast(0.2f)).coerceIn(0.25f, 4f)
-                                    return project(0.5f + (x3 + testObjectTranslationX * 0.5f) * perspective,
-                                        0.5f + (y3 + testObjectTranslationY * 0.5f) * perspective)
-                                }
-                                val a = 0.34f
-                                val b = 0.66f
-                                val d = 0.20f
-                                val cube = listOf(
-                                    objectPoint(a, a, 0f), objectPoint(b, a, 0f), objectPoint(b, b, 0f), objectPoint(a, b, 0f),
-                                    objectPoint(a + d, a - d, 0.25f), objectPoint(b + d, a - d, 0.25f),
-                                    objectPoint(b + d, b - d, 0.25f), objectPoint(a + d, b - d, 0.25f)
-                                )
-                                if (cube.all { it != null }) {
-                                    val p = cube.map { it!! }
-                                    val faces = listOf(listOf(0, 1, 2, 3), listOf(0, 1, 5, 4), listOf(1, 2, 6, 5))
-                                    val fills = listOf(Color(0x4436D9C5), Color(0x3358A6FF), Color(0x33FFFFFF))
-                                    faces.forEachIndexed { index, face ->
-                                        val path = Path().apply {
-                                            moveTo(p[face[0]].x, p[face[0]].y)
-                                            face.drop(1).forEach { pointIndex -> lineTo(p[pointIndex].x, p[pointIndex].y) }
-                                            close()
-                                        }
-                                        drawPath(path, fills[index])
-                                    }
-                                    listOf(0 to 1, 1 to 2, 2 to 3, 3 to 0, 4 to 5, 5 to 6, 6 to 7, 7 to 4, 0 to 4, 1 to 5, 2 to 6, 3 to 7)
-                                        .forEach { (from, to) -> drawLine(Color(0xFF36D9C5), p[from], p[to], strokeWidth = 2.dp.toPx()) }
-                                }
-                            }
+
                         }
                     }
                     // In 3D Cam Track, the same Test Object cube is a world-space object.
                     // Its vertices are projected through this frame's solved world-to-camera pose,
                     // so it stays fixed in the reconstructed scene as the footage moves.
-                    if (showTestObject && cameraPose != null &&
-                        cameraPose.status != com.trackstudio.app.tracking.CameraPoseStatus.UNREGISTERED &&
-                        cameraIntrinsics != null && cameraLandmarks.size >= 8 &&
-                        trackingCoordinateWidth > 0 && trackingCoordinateHeight > 0
-                    ) {
-                        val scenePoints = cameraLandmarks.asSequence()
-                            .filter {
-                                it.observationCount >= 2 &&
-                                    it.position.x.isFinite() && it.position.y.isFinite() && it.position.z.isFinite()
-                            }
-                            .take(1800)
-                            .map { it.position }
-                            .toList()
-                        if (scenePoints.size >= 8) {
-                            val centerX = scenePoints.map { it.x }.average()
-                            val centerY = scenePoints.map { it.y }.average()
-                            val centerZ = scenePoints.map { it.z }.average()
-                            val minX = scenePoints.minOf { it.x }
-                            val maxX = scenePoints.maxOf { it.x }
-                            val minY = scenePoints.minOf { it.y }
-                            val maxY = scenePoints.maxOf { it.y }
-                            val minZ = scenePoints.minOf { it.z }
-                            val maxZ = scenePoints.maxOf { it.z }
-                            val sceneScale = sqrt(
-                                (maxX - minX) * (maxX - minX) +
-                                    (maxY - minY) * (maxY - minY) +
-                                    (maxZ - minZ) * (maxZ - minZ)
-                            ).coerceAtLeast(0.25)
-                            val half = sceneScale * 0.045 * testObjectScale.coerceIn(0.1f, 5f)
-                            val objectCenterX = centerX + testObjectTranslationX * sceneScale * 0.25
-                            val objectCenterY = centerY + testObjectTranslationY * sceneScale * 0.25
-                            val objectCenterZ = centerZ + testObjectTranslationZ * sceneScale * 0.25
-                            val rx = Math.toRadians(testObjectRotationX.toDouble())
-                            val ry = Math.toRadians(testObjectRotationY.toDouble())
-                            val rz = Math.toRadians(testObjectRotationZ.toDouble())
-                            fun projectCubeCorner(sx: Double, sy: Double, sz: Double): Offset? {
-                                val y1 = sy * kotlin.math.cos(rx) - sz * kotlin.math.sin(rx)
-                                val z1 = sy * kotlin.math.sin(rx) + sz * kotlin.math.cos(rx)
-                                val x2 = sx * kotlin.math.cos(ry) + z1 * kotlin.math.sin(ry)
-                                val z2 = -sx * kotlin.math.sin(ry) + z1 * kotlin.math.cos(ry)
-                                val x3 = x2 * kotlin.math.cos(rz) - y1 * kotlin.math.sin(rz)
-                                val y3 = x2 * kotlin.math.sin(rz) + y1 * kotlin.math.cos(rz)
-                                val projected = CameraProjectionMath.projectWorldPoint(
-                                    objectCenterX + x3, objectCenterY + y3, objectCenterZ + z2,
-                                    cameraPose, cameraIntrinsics
-                                ) ?: return null
-                                val px = projected[0].toFloat()
-                                val py = projected[1].toFloat()
-                                if (px !in -bitmap.width.toFloat()..(bitmap.width * 2f) ||
-                                    py !in -bitmap.height.toFloat()..(bitmap.height * 2f)
-                                ) return null
-                                return Offset(
-                                    imageLeft + px * coordinateScaleX * fitScale,
-                                    imageTop + py * coordinateScaleY * fitScale
-                                )
-                            }
-                            val cube = listOf(
-                                projectCubeCorner(-half, -half, -half),
-                                projectCubeCorner(half, -half, -half),
-                                projectCubeCorner(half, half, -half),
-                                projectCubeCorner(-half, half, -half),
-                                projectCubeCorner(-half, -half, half),
-                                projectCubeCorner(half, -half, half),
-                                projectCubeCorner(half, half, half),
-                                projectCubeCorner(-half, half, half)
-                            )
-                            if (cube.all { it != null }) {
-                                val points = cube.map { it!! }
-                                val faces = listOf(
-                                    listOf(0, 1, 2, 3),
-                                    listOf(0, 1, 5, 4),
-                                    listOf(1, 2, 6, 5)
-                                )
-                                val fills = listOf(Color(0x4436D9C5), Color(0x3358A6FF), Color(0x33FFFFFF))
-                                faces.forEachIndexed { index, face ->
-                                    val path = Path().apply {
-                                        moveTo(points[face[0]].x, points[face[0]].y)
-                                        face.drop(1).forEach { pointIndex ->
-                                            lineTo(points[pointIndex].x, points[pointIndex].y)
-                                        }
-                                        close()
-                                    }
-                                    drawPath(path, fills[index])
-                                }
-                                listOf(
-                                    0 to 1, 1 to 2, 2 to 3, 3 to 0,
-                                    4 to 5, 5 to 6, 6 to 7, 7 to 4,
-                                    0 to 4, 1 to 5, 2 to 6, 3 to 7
-                                ).forEach { (from, to) ->
-                                    drawLine(Color(0xFF36D9C5), points[from], points[to], strokeWidth = 2.dp.toPx())
-                                }
-                            }
-                        }
-                    }
+
                     if (showTrackPointMarkers && planarBoundary.isNotEmpty() &&
                         planarBoundary != planarManualPoints
                     ) {
@@ -1191,8 +1058,10 @@ fun ViewerCanvas(
                             else drawTrackingPin(tip, angleDegrees, color)
                         }
 
+
+
                         val trackedMotion = motionObservations.filter { it.status == MotionTrackStatus.TRACKED }
-                        if (trackingMarkerStyle == "LOGO") {
+                        if (trackingMarkerStyle == "LOGO" && cameraPose == null) {
                             val objectCenter: Offset? = anchorSegments.firstOrNull()?.let { Offset(it.startX, it.startY) }
                                 ?: if (planarBoundary.isNotEmpty()) {
                                     Offset(planarBoundary.map { it.x.toFloat() }.average().toFloat(),
@@ -1218,6 +1087,99 @@ fun ViewerCanvas(
                             trackingPoints.forEach { p -> drawTrackingMarker(Offset(imageLeft + p.x.toFloat() * coordinateScaleX * fitScale, imageTop + p.y.toFloat() * coordinateScaleY * fitScale), 0f, visibleMarkerColor) }
                             if (trackedMotion.isEmpty() && planarBoundary.isEmpty() && planarManualPoints.isEmpty() && trackingPoints.isEmpty()) {
                                 anchorSegments.forEach { seg -> drawTrackingMarker(Offset(imageLeft + seg.startX * coordinateScaleX * fitScale, imageTop + seg.startY * coordinateScaleY * fitScale), 0f, Color(0xFFFFC857).copy(alpha = markerOpacity)) }
+                            }
+                        }
+                    }
+
+                    // The 3D camera-tracking logo is a world-space textured plane
+                    // with a shallow extruded backing. It is separate from the
+                    // existing 2D Motion/Planar logo renderer below.
+                    if (cameraPose != null && cameraIntrinsics != null &&
+                        cameraLandmarks.size >= 8 &&
+                        cameraPose.status != com.trackstudio.app.tracking.CameraPoseStatus.UNREGISTERED
+                    ) {
+                        val scenePoints = cameraLandmarks.asSequence()
+                            .filter { it.observationCount >= 2 &&
+                                it.position.x.isFinite() && it.position.y.isFinite() && it.position.z.isFinite() }
+                            .take(2400).map { it.position }.toList()
+                        if (scenePoints.size >= 8) {
+                            val centerX = scenePoints.map { it.x }.sorted()[scenePoints.size / 2]
+                            val centerY = scenePoints.map { it.y }.sorted()[scenePoints.size / 2]
+                            val centerZ = scenePoints.map { it.z }.sorted()[scenePoints.size / 2]
+                            val minX = scenePoints.minOf { it.x }; val maxX = scenePoints.maxOf { it.x }
+                            val minY = scenePoints.minOf { it.y }; val maxY = scenePoints.maxOf { it.y }
+                            val minZ = scenePoints.minOf { it.z }; val maxZ = scenePoints.maxOf { it.z }
+                            val sceneScale = sqrt(
+                                (maxX - minX) * (maxX - minX) +
+                                (maxY - minY) * (maxY - minY) +
+                                (maxZ - minZ) * (maxZ - minZ)
+                            ).coerceAtLeast(0.25)
+                            val logoWidth = sceneScale * 0.22
+                            val logoHeight = logoWidth * trackStudioLogoBitmap.height / trackStudioLogoBitmap.width
+                            val thickness = sceneScale * 0.006
+                            val rx = Math.toRadians(logoRotationX.toDouble())
+                            val ry = Math.toRadians(logoRotationY.toDouble())
+                            val rz = Math.toRadians(logoRotationZ.toDouble())
+                            fun worldCorner(x: Double, y: Double, z: Double): DoubleArray {
+                                val y1 = y * kotlin.math.cos(rx) - z * kotlin.math.sin(rx)
+                                val z1 = y * kotlin.math.sin(rx) + z * kotlin.math.cos(rx)
+                                val x2 = x * kotlin.math.cos(ry) + z1 * kotlin.math.sin(ry)
+                                val z2 = -x * kotlin.math.sin(ry) + z1 * kotlin.math.cos(ry)
+                                val x3 = x2 * kotlin.math.cos(rz) - y1 * kotlin.math.sin(rz)
+                                val y3 = x2 * kotlin.math.sin(rz) + y1 * kotlin.math.cos(rz)
+                                return doubleArrayOf(centerX + x3, centerY + y3, centerZ + z2)
+                            }
+                            fun projectWorld(x: Double, y: Double, z: Double): Offset? {
+                                val point = worldCorner(x, y, z)
+                                val pixel = CameraProjectionMath.projectWorldPoint(
+                                    point[0], point[1], point[2], cameraPose, cameraIntrinsics
+                                ) ?: return null
+                                return Offset(
+                                    imageLeft + pixel[0].toFloat() * coordinateScaleX * fitScale,
+                                    imageTop + pixel[1].toFloat() * coordinateScaleY * fitScale
+                                )
+                            }
+                            val halfW = logoWidth * 0.5
+                            val halfH = logoHeight * 0.5
+                            val front = listOf(
+                                projectWorld(-halfW, -halfH, 0.0),
+                                projectWorld(halfW, -halfH, 0.0),
+                                projectWorld(halfW, halfH, 0.0),
+                                projectWorld(-halfW, halfH, 0.0)
+                            )
+                            val back = listOf(
+                                projectWorld(-halfW, -halfH, -thickness),
+                                projectWorld(halfW, -halfH, -thickness),
+                                projectWorld(halfW, halfH, -thickness),
+                                projectWorld(-halfW, halfH, -thickness)
+                            )
+                            if (front.all { it != null } && back.all { it != null }) {
+                                val f = front.map { it!! }; val b = back.map { it!! }
+                                val side = Color(0xFF168F89)
+                                for (i in 0..3) {
+                                    drawLine(side, f[i], b[i], strokeWidth = 2.dp.toPx())
+                                    drawLine(side.copy(alpha = 0.75f), b[i], b[(i + 1) % 4], strokeWidth = 2.dp.toPx())
+                                }
+                                val destination = floatArrayOf(
+                                    f[0].x, f[0].y, f[1].x, f[1].y,
+                                    f[2].x, f[2].y, f[3].x, f[3].y
+                                )
+                                val source = floatArrayOf(
+                                    0f, 0f, trackStudioLogoBitmap.width.toFloat(), 0f,
+                                    trackStudioLogoBitmap.width.toFloat(), trackStudioLogoBitmap.height.toFloat(),
+                                    0f, trackStudioLogoBitmap.height.toFloat()
+                                )
+                                val matrix = android.graphics.Matrix()
+                                if (matrix.setPolyToPoly(source, 0, destination, 0, 4)) {
+                                    val nativeCanvas = drawContext.canvas.nativeCanvas
+                                    val checkpoint = nativeCanvas.save()
+                                    nativeCanvas.concat(matrix)
+                                    nativeCanvas.drawBitmap(
+                                        trackStudioLogoBitmap, 0f, 0f,
+                                        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+                                    )
+                                    nativeCanvas.restoreToCount(checkpoint)
+                                }
                             }
                         }
                     }
