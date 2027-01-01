@@ -805,6 +805,16 @@ private fun QuickActionsCard(
                 Icons.Outlined.ViewInAr
             ) { onOpenToolSettings("Planar Tracker") }
             ToolEntry(
+                "3D Camera Tracker",
+                "Camera solve and 3D reconstruction tracking controls.",
+                Icons.Outlined.GpsFixed
+            ) { onOpenToolSettings("3D Cam Tracker") }
+            ToolEntry(
+                "3D Reconstruction",
+                "Open the solved camera path and sparse 3D scene.",
+                Icons.Outlined.ScatterPlot
+            ) { onOpenReconstruction() }
+            ToolEntry(
                 "Tracker Settings",
                 "Shared colour, size, outline, opacity and track-point appearance.",
                 Icons.Outlined.Build,
@@ -845,10 +855,13 @@ private fun ToolEntry(title: String, subtitle: String, icon: ImageVector, onClic
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, contentDescription = null, tint = AccentPrimary, modifier = Modifier.size(22.dp))
-        Column(Modifier.weight(1f).padding(start = 10.dp)) {
-            Text(title, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = TextSecondary, fontSize = 10.sp)
-        }
+        Text(
+            title,
+            color = TextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f).padding(start = 10.dp)
+        )
         Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "Open $title", tint = TextSecondary)
     }
 }

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.KeyboardArrowLeft
@@ -469,6 +470,24 @@ private fun TimelineStrip(
                     color = AccentPrimary,
                     radius = 4.dp.toPx(),
                     center = Offset(playheadX, 3.dp.toPx())
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 4.dp)
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(PanelSurfaceRaised.copy(alpha = 0.96f))
+                    .border(BorderStroke(1.dp, PanelBorder), RoundedCornerShape(7.dp))
+                    .clickable { /* Gallery import will be connected in a later update. */ },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Add,
+                    contentDescription = "Add media",
+                    tint = AccentPrimary,
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }

@@ -220,7 +220,7 @@ fun ViewerScreen(
 
     var zoom by remember { mutableFloatStateOf(1f) }
     var fullscreen by remember { mutableStateOf(false) }
-    var panelOpen by remember { mutableStateOf(false) }
+    var panelOpen by remember { mutableStateOf(true) }
     var showTrackPointsOverlay by remember { mutableStateOf(false) }
     var showMotionPlanarPoints by remember { mutableStateOf(true) }
     var cleanupBrushMode by remember { mutableStateOf("OFF") }
@@ -899,7 +899,7 @@ fun ViewerScreen(
         val windowWidth = maxWidth
         val windowHeight = maxHeight
         val compactHeight = windowHeight < 460.dp
-        val inlinePanel = windowWidth >= 720.dp
+        val inlinePanel = true // Portrait workspace uses a vertically docked tools panel.
         // Keep the inspector useful without taking space away from the footage.
         val panelWidth = (windowWidth * 0.23f).coerceIn(196.dp, 320.dp)
         val playbackHeight = (windowHeight * 0.14f).coerceIn(76.dp, 128.dp)
@@ -965,19 +965,19 @@ fun ViewerScreen(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(
                             horizontal = if (fullscreen) 0.dp else gap,
                             vertical = if (fullscreen) 0.dp else gap
                         ),
-                    horizontalArrangement = Arrangement.spacedBy(gap)
+                    verticalArrangement = Arrangement.spacedBy(gap)
                 ) {
                     Column(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
+                            .weight(0.58f)
+                            .fillMaxWidth()
                     ) {
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                         ViewerPanel(
@@ -986,7 +986,7 @@ fun ViewerScreen(
                             renderVideoSurface = useHardwareVideoPlayback && isVideoPlayerPlaying,
                             trackingPoints = if (selectedTrackingMode == "3D Cam Track" && showTrackPointsOverlay) state.trackingPointsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
                             anchorSegments = if (selectedTrackingMode == "3D Cam Track" && (showAnchorOverlay || (showAnchorPin && trackingMarkerStyle == "LOGO"))) state.anchorSegmentsByFrame[state.playback.currentFrame].orEmpty() else emptyList(),
-                            showAnchorAxes = showAnchorOverlay,
+                            showAnchorAxes = false,
                             showPlaneGrid = showPlaneGrid,
                             showTestObject = showTestObject,
                             cameraPose = if (selectedTrackingMode == "3D Cam Track" && state.cameraSolveAvailable) {
@@ -1368,8 +1368,8 @@ planeGridRotationX = planeGridRotationX,
                             onOpenReconstruction = { showReconstructionViewport = !showReconstructionViewport },
                         isReconstructionOpen = showReconstructionViewport,
                             modifier = Modifier
-                                .width(panelWidth)
-                                .fillMaxHeight()
+                                .fillMaxWidth()
+                                .weight(0.42f)
                         )
                     }
                 }
