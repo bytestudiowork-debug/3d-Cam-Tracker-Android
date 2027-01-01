@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,10 +56,11 @@ internal fun ReconstructionViewport(
     // Keep this composable mounted even when hidden. Its navigation state therefore
     // survives switching back to the footage and reopening the reconstruction.
     val scene = remember(poses, landmarks) { buildScene(poses, landmarks) }
-    var yaw by remember { mutableFloatStateOf(0.62f) }
-    var pitch by remember { mutableFloatStateOf(-0.32f) }
-    var zoom by remember { mutableFloatStateOf(1f) }
-    var pan by remember { mutableStateOf(Offset.Zero) }
+    var yaw by rememberSaveable { mutableFloatStateOf(0.62f) }
+    var pitch by rememberSaveable { mutableFloatStateOf(-0.32f) }
+    var zoom by rememberSaveable { mutableFloatStateOf(1f) }
+    var panX by rememberSaveable { mutableFloatStateOf(0f) }
+    var panY by rememberSaveable { mutableFloatStateOf(0f) }
     if (!visible) return
 
     Column(
@@ -86,7 +88,8 @@ internal fun ReconstructionViewport(
                     yaw = 0.62f
                     pitch = -0.32f
                     zoom = 1f
-                    pan = Offset.Zero
+                    panX = 0f
+                    panY = 0f
                 }
             )
             ChromeButton(text = "Footage", onClick = onDismiss)
@@ -104,9 +107,10 @@ internal fun ReconstructionViewport(
                     .fillMaxSize()
                     .pointerInput(Unit) {
                         awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            var previousCentroid = down.position
+                            awaitFirstDown(requireUnconsumed = false)
+                            var previousCentroid = Offset.Zero
                             var previousSpan = 0f
+                            var previousPointerCount = 0
                             do {
                                 val event = awaitPointerEvent()
                                 val pressed = event.changes.filter { it.pressed }
@@ -115,25 +119,41 @@ internal fun ReconstructionViewport(
                                         pressed.map { it.position.x }.average().toFloat(),
                                         pressed.map { it.position.y }.average().toFloat()
                                     )
-                                    if (pressed.size == 1) {
+                                    val span = if (pressed.size > 1) pressed.map {
+                                        hypot(
+                                            (it.position.x - centroid.x).toDouble(),
+                                            (it.position.y - centroid.y).toDouble()
+                                        )
+                                    }.average().toFloat() else 0f
+
+                                    // Finger-count changes start a new gesture phase. This
+                                    // prevents a one-to-two finger transition from jumping
+                                    // the camera or resetting the saved navigation.
+                                    if (pressed.size != previousPointerCount) {
+                                        previousPointerCount = pressed.size
+                                        previousCentroid = centroid
+                                        previousSpan = span
+                                    } else if (pressed.size == 1) {
                                         val delta = centroid - previousCentroid
-                                        yaw += delta.x * 0.008f
-                                        pitch = (pitch + delta.y * 0.008f).coerceIn(-1.45f, 1.45f)
-                                        previousSpan = 0f
+                                        yaw += delta.x * 0.006f
+                                        pitch = (pitch + delta.y * 0.006f).coerceIn(-1.45f, 1.45f)
+                                        previousCentroid = centroid
                                     } else {
-                                        val span = pressed.map {
-                                            hypot(
-                                                (it.position.x - centroid.x).toDouble(),
-                                                (it.position.y - centroid.y).toDouble()
-                                            )
-                                        }.average().toFloat()
-                                        pan += centroid - previousCentroid
-                                        if (previousSpan > 0f && span > 0f) {
-                                            zoom = (zoom * span / previousSpan).coerceIn(0.25f, 12f)
+                                        val delta = centroid - previousCentroid
+                                        panX += delta.x
+                                        panY += delta.y
+                                        if (previousSpan > 1f && span > 1f) {
+                                            val nextZoom = (zoom * span / previousSpan).coerceIn(0.25f, 12f)
+                                            val factor = nextZoom / zoom
+                                            val focusX = centroid.x - size.width * 0.5f - panX
+                                            val focusY = centroid.y - size.height * 0.5f - panY
+                                            panX += focusX * (1f - factor)
+                                            panY += focusY * (1f - factor)
+                                            zoom = nextZoom
                                         }
+                                        previousCentroid = centroid
                                         previousSpan = span
                                     }
-                                    previousCentroid = centroid
                                     event.changes.forEach { change ->
                                         if (change.positionChanged()) change.consume()
                                     }
@@ -159,8 +179,8 @@ internal fun ReconstructionViewport(
                     val denominator = max(viewRadius * 0.15, cameraDistance + depth)
                     val scale = (min(size.width, size.height).toDouble() * 0.92 * zoom.toDouble() / denominator).toFloat()
                     return Offset(
-                        size.width * 0.5f + pan.x + (rotatedX * scale).toFloat(),
-                        size.height * 0.5f + pan.y - (rotatedY * scale).toFloat()
+                        size.width * 0.5f + panX + (rotatedX * scale).toFloat(),
+                        size.height * 0.5f + panY - (rotatedY * scale).toFloat()
                     )
                 }
                 fun drawWorldLine(start: Vec3, end: Vec3, color: Color, width: Float = 1.5f) {

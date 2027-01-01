@@ -790,6 +790,11 @@ private fun QuickActionsCard(
                 onManualTrackingSelected
             )
             ToolEntry(
+                "Test Object",
+                "Adjust the test object and TrackStudio logo controls used by Motion and Planar tracking.",
+                Icons.Outlined.ViewInAr
+            ) { onOpen3DTest() }
+            ToolEntry(
                 "Motion Tracker",
                 "Point and Circle Search, engine selection and motion controls.",
                 Icons.Outlined.GpsFixed

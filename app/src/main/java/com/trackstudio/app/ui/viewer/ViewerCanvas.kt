@@ -1098,22 +1098,31 @@ fun ViewerCanvas(
                         cameraLandmarks.size >= 8 &&
                         cameraPose.status != com.trackstudio.app.tracking.CameraPoseStatus.UNREGISTERED
                     ) {
-                        val scenePoints = cameraLandmarks.asSequence()
-                            .filter { it.observationCount >= 2 &&
+                        val reliableScenePoints = cameraLandmarks.asSequence()
+                            .filter { it.observationCount >= 3 &&
+                                it.meanReprojectionErrorPx.isFinite() && it.meanReprojectionErrorPx <= 4.5 &&
                                 it.position.x.isFinite() && it.position.y.isFinite() && it.position.z.isFinite() }
-                            .take(2400).map { it.position }.toList()
+                            .take(4000).map { it.position }.toList()
+                        val scenePoints = if (reliableScenePoints.size >= 8) reliableScenePoints else {
+                            cameraLandmarks.asSequence()
+                                .filter { it.observationCount >= 2 &&
+                                    it.position.x.isFinite() && it.position.y.isFinite() && it.position.z.isFinite() }
+                                .take(4000).map { it.position }.toList()
+                        }
                         if (scenePoints.size >= 8) {
                             val centerX = scenePoints.map { it.x }.sorted()[scenePoints.size / 2]
                             val centerY = scenePoints.map { it.y }.sorted()[scenePoints.size / 2]
                             val centerZ = scenePoints.map { it.z }.sorted()[scenePoints.size / 2]
-                            val minX = scenePoints.minOf { it.x }; val maxX = scenePoints.maxOf { it.x }
-                            val minY = scenePoints.minOf { it.y }; val maxY = scenePoints.maxOf { it.y }
-                            val minZ = scenePoints.minOf { it.z }; val maxZ = scenePoints.maxOf { it.z }
-                            val sceneScale = sqrt(
-                                (maxX - minX) * (maxX - minX) +
-                                (maxY - minY) * (maxY - minY) +
-                                (maxZ - minZ) * (maxZ - minZ)
-                            ).coerceAtLeast(0.25)
+                            fun robustSpan(values: List<Double>): Double {
+                                val sorted = values.sorted()
+                                val low = sorted[(sorted.lastIndex * 0.05).toInt()]
+                                val high = sorted[(sorted.lastIndex * 0.95).toInt()]
+                                return (high - low).coerceAtLeast(0.05)
+                            }
+                            val spanX = robustSpan(scenePoints.map { it.x })
+                            val spanY = robustSpan(scenePoints.map { it.y })
+                            val spanZ = robustSpan(scenePoints.map { it.z })
+                            val sceneScale = sqrt(spanX * spanX + spanY * spanY + spanZ * spanZ).coerceAtLeast(0.25)
                             val logoWidth = sceneScale * 0.22
                             val logoHeight = logoWidth * trackStudioLogoBitmap.height / trackStudioLogoBitmap.width
                             val thickness = sceneScale * 0.006

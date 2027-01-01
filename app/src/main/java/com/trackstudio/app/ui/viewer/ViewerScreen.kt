@@ -948,6 +948,10 @@ fun ViewerScreen(
                             cameraPose = if (selectedTrackingMode == "3D Cam Track" && state.cameraSolveAvailable) {
                                 state.cameraPoses.firstOrNull { it.frameIndex == state.playback.currentFrame }
                                     ?.takeIf { it.status != com.trackstudio.app.tracking.CameraPoseStatus.UNREGISTERED }
+                                    ?: state.cameraPoses.asSequence()
+                                        .filter { it.status != com.trackstudio.app.tracking.CameraPoseStatus.UNREGISTERED }
+                                        .minByOrNull { kotlin.math.abs(it.frameIndex - state.playback.currentFrame) }
+                                        ?.takeIf { kotlin.math.abs(it.frameIndex - state.playback.currentFrame) <= 1 }
                             } else null,
                             cameraIntrinsics = state.cameraIntrinsics,
                             cameraLandmarks = state.cameraLandmarks,

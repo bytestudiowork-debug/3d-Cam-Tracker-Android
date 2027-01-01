@@ -502,7 +502,7 @@ internal fun TrackingToolPopup(
                     Text("TRACKED TEST OBJECT", color = AccentPrimary, fontSize = 11.sp)
                     PopupSwitch("Show TrackStudio Logo", showPlaneGrid, onPlaneGridChanged)
                     Text(
-                        "The TrackStudio wordmark follows a planar surface in Planar Tracker. In 3D Cam Track, use the test cube below to verify world-space placement against the solved camera path.",
+                        "The TrackStudio wordmark follows the tracked surface. Test Object controls remain available for Motion and Planar workflows; the 3D camera tracker uses the matchmoved TrackStudio logo and does not draw a test cube.",
                         color = TextSecondary, fontSize = 10.sp
                     )
                     Text("LOGO TRANSLATION", color = AccentPrimary, fontSize = 11.sp)
@@ -524,9 +524,9 @@ internal fun TrackingToolPopup(
                     Text("Translation and rotation are applied in the tracked surface's local preview space. Z uses perspective scale in this 2D viewer; it is not a metric world-depth measurement.", color = TextSecondary, fontSize = 10.sp)
                     Text("Reset logo transform", color = AccentPrimary, fontSize = 12.sp,
                         modifier = Modifier.clickable(onClick = onResetPlaneGridTransform).padding(5.dp))
-                    Text("3D / PLANAR TEST OBJECT", color = AccentPrimary, fontSize = 11.sp)
-                    PopupSwitch("Show Test Cube", showTestObject, onTestObjectChanged)
-                    Text("In Planar Tracker the cube follows the tracked surface. In 3D Cam Track it is anchored to the reconstructed landmark cloud and reprojected with each frame's solved camera pose and calibrated intrinsics.", color = TextSecondary, fontSize = 10.sp)
+                    Text("MOTION / PLANAR TEST OBJECT", color = AccentPrimary, fontSize = 11.sp)
+                    PopupSwitch("Show Test Object", showTestObject, onTestObjectChanged)
+                    Text("Use the object transform controls below for Motion and Planar tracker previews. The 3D camera-tracking view has no test cube.", color = TextSecondary, fontSize = 10.sp)
                     Text("OBJECT TRANSLATION · X ${String.format(java.util.Locale.US, "%.2f", testObjectTranslationX)}", color = TextPrimary, fontSize = 12.sp)
                     PopupSlider("Object translation X", testObjectTranslationX, { onTestObjectTranslationChanged(it, testObjectTranslationY, testObjectTranslationZ) }, -2f..2f, onPopupTransparencyChanged)
                     Text("Y ${String.format(java.util.Locale.US, "%.2f", testObjectTranslationY)}", color = TextPrimary, fontSize = 12.sp)
