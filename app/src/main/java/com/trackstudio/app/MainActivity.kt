@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
         incomingVideoUri.value = extractVideoUri(intent)
 
         requestedOrientation =
-            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
