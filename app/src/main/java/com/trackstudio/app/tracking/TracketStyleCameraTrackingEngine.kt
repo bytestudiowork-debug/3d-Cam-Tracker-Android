@@ -206,16 +206,41 @@ class TracketStyleCameraTrackingEngine(
             require(registered.size >= 2) {
                 "The initial map was created, but too few camera frames could be registered."
             }
+            onProgress(
+                CameraTrackingProgress(
+                    frameCount, frameCount, "Triangulating 3D landmarks",
+                    0.79f, frameCount, frameCount
+                )
+            )
             val triangulated = SfMTriangulator.triangulate(
                 allTracks, registered, k, 4.0, 1.5, 0.65
             )
+            onProgress(
+                CameraTrackingProgress(
+                    frameCount, frameCount,
+                    "Refining ${triangulated.landmarks.size} 3D landmarks",
+                    0.86f, frameCount, frameCount
+                )
+            )
             val landmarkOnlyRefined = MobileBundleAdjuster.optimizeLandmarks(
                 triangulated.inlierTracks, triangulated.landmarks, registered, k
+            )
+            onProgress(
+                CameraTrackingProgress(
+                    frameCount, frameCount, "Joint camera and landmark refinement",
+                    0.92f, frameCount, frameCount
+                )
             )
             val joint = runJointBundleAdjustment(
                 triangulated.inlierTracks, landmarkOnlyRefined, registered, k,
                 grayWidth = previous?.cols() ?: 0,
                 grayHeight = previous?.rows() ?: 0
+            )
+            onProgress(
+                CameraTrackingProgress(
+                    frameCount, frameCount, "Finalizing reconstruction",
+                    0.985f, frameCount, frameCount
+                )
             )
             val refined = joint?.first ?: landmarkOnlyRefined
             if (joint != null) {
@@ -272,13 +297,27 @@ class TracketStyleCameraTrackingEngine(
             val observationCount = allTracks.sumOf { it.observations.size }
             val matches = (observationCount - allTracks.size).coerceAtLeast(0)
             val registeredIds = registered.mapTo(hashSetOf()) { it.frameIndex }
+            // Count track visibility in one pass. The former frame -> track -> observation
+            // scan revisited every observation for every frame and could dominate finalization
+            // on long clips after the PnP stage had already reached 78%.
+            val visibleTrackCounts = IntArray(frameCount)
+            for (track in allTracks) {
+                for (observation in track.observations) {
+                    val frame = observation.frameIndex
+                    if (frame in 0 until frameCount) visibleTrackCounts[frame]++
+                }
+            }
+            val registeredTrackCounts = IntArray(frameCount)
+            for (track in finalTracks) {
+                for (observation in track.observations) {
+                    val frame = observation.frameIndex
+                    if (frame in registeredIds) registeredTrackCounts[frame]++
+                }
+            }
             val diagnostics = (0 until frameCount).map { frame ->
-                val visible = allTracks.count { track -> track.observations.any { it.frameIndex == frame } }
                 FrameTrackingDiagnostic(
-                    frame, activeCounts[frame], visible,
-                    if (frame in registeredIds) finalTracks.count {
-                        track -> track.observations.any { it.frameIndex == frame }
-                    } else 0,
+                    frame, activeCounts[frame], visibleTrackCounts[frame],
+                    registeredTrackCounts[frame],
                     when {
                         frame == seed.referenceFrame -> "Reference frame · initial pair"
                         frame == seed.frame -> "Initial pair · essential matrix"
