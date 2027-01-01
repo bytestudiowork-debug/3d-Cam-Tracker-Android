@@ -29,6 +29,33 @@ internal object CameraProjectionMath {
         )
     }
 
+    fun projectWorldPoint(
+        worldX: Double,
+        worldY: Double,
+        worldZ: Double,
+        pose: CameraPose,
+        intrinsics: CameraIntrinsics
+    ): DoubleArray? {
+        if (pose.rotation.size != 9 || pose.translation.size != 3 ||
+            !worldX.isFinite() || !worldY.isFinite() || !worldZ.isFinite() ||
+            pose.rotation.any { !it.isFinite() } || pose.translation.any { !it.isFinite() } ||
+            !intrinsics.fx.isFinite() || intrinsics.fx <= 0.0 ||
+            !intrinsics.fy.isFinite() || intrinsics.fy <= 0.0 ||
+            !intrinsics.skew.isFinite() || !intrinsics.cx.isFinite() || !intrinsics.cy.isFinite()
+        ) return null
+        val r = pose.rotation
+        val t = pose.translation
+        val cameraX = r[0] * worldX + r[1] * worldY + r[2] * worldZ + t[0]
+        val cameraY = r[3] * worldX + r[4] * worldY + r[5] * worldZ + t[1]
+        val cameraZ = r[6] * worldX + r[7] * worldY + r[8] * worldZ + t[2]
+        if (!cameraZ.isFinite() || cameraZ <= 1e-6) return null
+        val pixel = project(
+            doubleArrayOf(cameraX, cameraY, cameraZ),
+            PinholeIntrinsics(intrinsics.fx, intrinsics.fy, intrinsics.skew, intrinsics.cx, intrinsics.cy)
+        )
+        return pixel.takeIf { it.all(Double::isFinite) }
+    }
+
     fun reprojectionError(
         cameraX: Double,
         cameraY: Double,

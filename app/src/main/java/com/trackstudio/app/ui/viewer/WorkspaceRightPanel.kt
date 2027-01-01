@@ -793,7 +793,7 @@ private fun QuickActionsCard(
             )
             ToolEntry(
                 "Test Object",
-                "Plane Grid, Push Pin and their display settings.",
+                "Position the test cube against a planar track or the reconstructed 3D camera scene.",
                 Icons.Outlined.ViewInAr,
                 onOpen3DTest
             )

@@ -42,6 +42,33 @@ class CameraProjectionMathTest {
     }
 
     @Test
+    fun worldPointProjectsThroughSolvedCameraPoseAndIntrinsics() {
+        val pose = CameraPose(
+            frameIndex = 0,
+            rotation = doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0),
+            translation = doubleArrayOf(0.0, 0.0, 0.0),
+            status = CameraPoseStatus.REFERENCE
+        )
+        val intrinsics = CameraIntrinsics(fx = 100.0, skew = 0.0, cx = 320.0, fy = 100.0, cy = 240.0)
+
+        val pixel = CameraProjectionMath.projectWorldPoint(1.0, 2.0, 5.0, pose, intrinsics)
+
+        assertArrayEquals(doubleArrayOf(340.0, 280.0), pixel, 1e-9)
+    }
+
+    @Test
+    fun worldPointProjectionRejectsPointsBehindCamera() {
+        val pose = CameraPose(
+            frameIndex = 0,
+            rotation = doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0),
+            translation = doubleArrayOf(0.0, 0.0, 0.0)
+        )
+        val intrinsics = CameraIntrinsics(fx = 100.0, skew = 0.0, cx = 320.0, fy = 100.0, cy = 240.0)
+
+        assertNull(CameraProjectionMath.projectWorldPoint(0.0, 0.0, -2.0, pose, intrinsics))
+    }
+
+    @Test
     fun reprojectionErrorRejectsNonPositiveOrNonFiniteDepth() {
         val intrinsics = PinholeIntrinsics(500.0, 500.0, 0.0, 320.0, 240.0)
 

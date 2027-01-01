@@ -12,6 +12,7 @@ import com.trackstudio.app.playback.FrameSource
 import com.trackstudio.app.playback.PlaybackController
 import com.trackstudio.app.playback.PlaybackState
 import com.trackstudio.app.tracking.CameraLandmark
+import com.trackstudio.app.tracking.CameraIntrinsics
 import com.trackstudio.app.tracking.CameraPose
 import com.trackstudio.app.tracking.CameraTrackingEngine
 import com.trackstudio.app.tracking.TracketStyleCameraTrackingEngine
@@ -126,6 +127,7 @@ data class ViewerUiState(
     val cameraSolveAvailable: Boolean = false,
     val cameraPoses: List<CameraPose> = emptyList(),
     val cameraLandmarks: List<CameraLandmark> = emptyList(),
+    val cameraIntrinsics: CameraIntrinsics? = null,
     val trackingExportMessage: String? = null,
     val anchorSegmentsByFrame: Map<Int, List<TrackingAnchorSegment>> = emptyMap(),
     val anchorPositionX: Double = 0.0,
@@ -449,6 +451,7 @@ class ViewerViewModel(
                         cameraSolveAvailable = saved.cameraSolveAvailable,
                         cameraPoses = saved.cameraPoses,
                         cameraLandmarks = saved.cameraLandmarks,
+                        cameraIntrinsics = saved.cameraIntrinsics,
                         trackingExportMessage = null,
                         anchorSegmentsByFrame = saved.anchorSegmentsByFrame,
                         anchorPositionX = saved.anchorX,
@@ -2154,6 +2157,7 @@ class ViewerViewModel(
                         cameraSolveAvailable = false,
                         cameraPoses = result.poses,
                         cameraLandmarks = result.landmarks,
+                        cameraIntrinsics = result.effectiveCameraIntrinsics,
                         trackingExportMessage = null,
                         trackingPointsByFrame = pointsByFrame,
                         anchorSegmentsByFrame = anchorSegments,

@@ -68,6 +68,9 @@ import com.trackstudio.app.ui.theme.TextPrimary
 import com.trackstudio.app.ui.theme.TextSecondary
 import com.trackstudio.app.ui.theme.ViewerBackground
 import com.trackstudio.app.tracking.TrackingAnchorSegment
+import com.trackstudio.app.tracking.CameraPose
+import com.trackstudio.app.tracking.CameraIntrinsics
+import com.trackstudio.app.tracking.CameraLandmark
 import com.trackstudio.app.tracking.CameraTrackingProgress
 import com.trackstudio.app.tracking.ReconstructionMode
 import com.trackstudio.app.tracking.PlanarPoint
@@ -941,6 +944,12 @@ fun ViewerScreen(
                             showAnchorAxes = showAnchorOverlay,
                             showPlaneGrid = showPlaneGrid,
                             showTestObject = showTestObject,
+                            cameraPose = if (selectedTrackingMode == "3D Cam Track" && state.cameraSolveAvailable) {
+                                state.cameraPoses.firstOrNull { it.frameIndex == state.playback.currentFrame }
+                                    ?.takeIf { it.status != com.trackstudio.app.tracking.CameraPoseStatus.UNREGISTERED }
+                            } else null,
+                            cameraIntrinsics = state.cameraIntrinsics,
+                            cameraLandmarks = state.cameraLandmarks,
                             testObjectTranslationX = testObjectTranslationX,
                             testObjectTranslationY = testObjectTranslationY,
                             testObjectTranslationZ = testObjectTranslationZ,
@@ -1617,6 +1626,9 @@ private fun ViewerPanel(
     showAnchorPin: Boolean,
     showPlaneGrid: Boolean,
     showTestObject: Boolean,
+    cameraPose: CameraPose?,
+    cameraIntrinsics: CameraIntrinsics?,
+    cameraLandmarks: List<CameraLandmark>,
     testObjectTranslationX: Float,
     testObjectTranslationY: Float,
     testObjectTranslationZ: Float,
@@ -1736,6 +1748,9 @@ private fun ViewerPanel(
             connectPlanarBoundary = connectPlanarBoundary,
             showPlaneGrid = showPlaneGrid,
             showTestObject = showTestObject,
+            cameraPose = cameraPose,
+            cameraIntrinsics = cameraIntrinsics,
+            cameraLandmarks = cameraLandmarks,
             testObjectTranslationX = testObjectTranslationX,
             testObjectTranslationY = testObjectTranslationY,
             testObjectTranslationZ = testObjectTranslationZ,

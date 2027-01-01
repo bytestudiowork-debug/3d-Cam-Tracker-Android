@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.JsonReader
 import android.util.JsonToken
 import com.trackstudio.app.tracking.CameraLandmark
+import com.trackstudio.app.tracking.CameraIntrinsics
 import com.trackstudio.app.tracking.CameraFeatureObservation
 import com.trackstudio.app.tracking.CameraPose
 import com.trackstudio.app.tracking.CameraPoseStatus
@@ -38,12 +39,14 @@ internal object TrackingResultStore {
         val cameraSolveResult: CameraTrackingResult? = null,
         val cameraSolveAvailable: Boolean = false,
         val cameraPoses: List<CameraPose> = emptyList(),
-        val cameraLandmarks: List<CameraLandmark> = emptyList()
+        val cameraLandmarks: List<CameraLandmark> = emptyList(),
+        val cameraIntrinsics: CameraIntrinsics? = null
     )
 
     private data class CameraGeometry(
         val poses: List<CameraPose>,
-        val landmarks: List<CameraLandmark>
+        val landmarks: List<CameraLandmark>,
+        val intrinsics: CameraIntrinsics?
     )
 
     private fun file(context: Context, projectId: String) =
@@ -168,7 +171,8 @@ internal object TrackingResultStore {
                 anchor.optDouble("axisLength", 0.1),
                 cameraSolveAvailable = cameraFile.isFile,
                 cameraPoses = cameraGeometry?.poses.orEmpty(),
-                cameraLandmarks = cameraGeometry?.landmarks.orEmpty()
+                cameraLandmarks = cameraGeometry?.landmarks.orEmpty(),
+                cameraIntrinsics = cameraGeometry?.intrinsics
             )
         }.getOrNull()
     }
@@ -221,6 +225,7 @@ internal object TrackingResultStore {
         if (!source.isFile) return null
         val poses = mutableListOf<CameraPose>()
         val landmarks = mutableListOf<CameraLandmark>()
+        var intrinsics: CameraIntrinsics? = null
         JsonReader(InputStreamReader(source.inputStream(), Charsets.UTF_8)).use { reader ->
             reader.beginObject()
             while (reader.hasNext()) {
@@ -235,12 +240,41 @@ internal object TrackingResultStore {
                         while (reader.hasNext()) readLandmark(reader)?.let(landmarks::add)
                         reader.endArray()
                     }
+                    "effectiveCameraIntrinsics" -> intrinsics = readCameraIntrinsics(reader)
                     else -> reader.skipValue()
                 }
             }
             reader.endObject()
         }
-        return CameraGeometry(poses.sortedBy { it.frameIndex }, landmarks)
+        return CameraGeometry(poses.sortedBy { it.frameIndex }, landmarks, intrinsics)
+    }
+
+    private fun readCameraIntrinsics(reader: JsonReader): CameraIntrinsics? {
+        if (reader.peek() == JsonToken.NULL) {
+            reader.nextNull()
+            return null
+        }
+        var fx = Double.NaN
+        var fy = Double.NaN
+        var skew = 0.0
+        var cx = Double.NaN
+        var cy = Double.NaN
+        reader.beginObject()
+        while (reader.hasNext()) {
+            when (reader.nextName()) {
+                "fx" -> fx = readNullableDouble(reader)
+                "fy" -> fy = readNullableDouble(reader)
+                "skew" -> skew = readNullableDouble(reader)
+                "cx" -> cx = readNullableDouble(reader)
+                "cy" -> cy = readNullableDouble(reader)
+                else -> reader.skipValue()
+            }
+        }
+        reader.endObject()
+        if (!fx.isFinite() || fx <= 0.0 || !fy.isFinite() || fy <= 0.0 ||
+            !skew.isFinite() || !cx.isFinite() || !cy.isFinite()
+        ) return null
+        return CameraIntrinsics(fx, skew, cx, fy, cy)
     }
 
     private fun readCameraPose(reader: JsonReader): CameraPose? {
