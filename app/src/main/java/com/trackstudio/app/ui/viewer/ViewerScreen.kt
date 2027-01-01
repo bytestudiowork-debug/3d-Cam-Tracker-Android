@@ -220,7 +220,7 @@ fun ViewerScreen(
 
     var zoom by remember { mutableFloatStateOf(1f) }
     var fullscreen by remember { mutableStateOf(false) }
-    var panelOpen by remember { mutableStateOf(true) }
+    var panelOpen by remember { mutableStateOf(false) }
     var showTrackPointsOverlay by remember { mutableStateOf(false) }
     var showMotionPlanarPoints by remember { mutableStateOf(true) }
     var cleanupBrushMode by remember { mutableStateOf("OFF") }
@@ -899,7 +899,7 @@ fun ViewerScreen(
         val windowWidth = maxWidth
         val windowHeight = maxHeight
         val compactHeight = windowHeight < 460.dp
-        val inlinePanel = windowWidth >= 640.dp
+        val inlinePanel = windowWidth >= 720.dp
         // Keep the inspector useful without taking space away from the footage.
         val panelWidth = (windowWidth * 0.23f).coerceIn(196.dp, 320.dp)
         val playbackHeight = (windowHeight * 0.14f).coerceIn(76.dp, 128.dp)
@@ -916,6 +916,50 @@ fun ViewerScreen(
         }
 
         Column(Modifier.fillMaxSize()) {
+            if (!fullscreen) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(PanelBackground)
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "‹",
+                        color = TextPrimary,
+                        fontSize = 27.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onBack)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = projectName.ifBlank { "Untitled Project" },
+                            color = TextPrimary,
+                            fontSize = 13.sp,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = selectedTrackingMode,
+                            color = TextSecondary,
+                            fontSize = 10.sp,
+                            maxLines = 1
+                        )
+                    }
+                    Text(
+                        text = if (panelOpen) "CLOSE TOOLS" else "TOOLS",
+                        color = AccentPrimary,
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(AccentPrimary.copy(alpha = 0.12f))
+                            .clickable { panelOpen = !panelOpen }
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .weight(1f)
