@@ -231,11 +231,27 @@ class TracketStyleCameraTrackingEngine(
                     0.92f, frameCount, frameCount
                 )
             )
-            val joint = runJointBundleAdjustment(
-                triangulated.inlierTracks, landmarkOnlyRefined, registered, k,
-                grayWidth = previous?.cols() ?: 0,
-                grayHeight = previous?.rows() ?: 0
-            )
+            // The native joint BA allocates several observation-sized buffers and solver
+            // workspaces at once. On API 27 devices with a small app heap this can cause
+            // Android to kill the whole process (which looks like a sudden return home).
+            // Keep the camera path and triangulated map, but skip this optional refinement
+            // when the heap/scene size is outside a conservative mobile budget.
+            val jointObservationCount = triangulated.inlierTracks.sumOf { it.observations.size }
+            val maxHeapBytes = Runtime.getRuntime().maxMemory()
+            val jointBudgetAllowsRun =
+                maxHeapBytes >= 320L * 1024L * 1024L &&
+                    frameCount <= 180 &&
+                    landmarkOnlyRefined.size <= 2_500 &&
+                    jointObservationCount <= 30_000
+            val joint = if (jointBudgetAllowsRun) {
+                runJointBundleAdjustment(
+                    triangulated.inlierTracks, landmarkOnlyRefined, registered, k,
+                    grayWidth = previous?.cols() ?: 0,
+                    grayHeight = previous?.rows() ?: 0
+                )
+            } else {
+                null
+            }
             onProgress(
                 CameraTrackingProgress(
                     frameCount, frameCount, "Finalizing reconstruction",
@@ -356,7 +372,11 @@ class TracketStyleCameraTrackingEngine(
                 jointBundleAdjustmentFinalCost = joint?.third?.finalCost ?: Double.NaN,
                 jointBundleAdjustmentIterations = joint?.third?.iterations ?: 0,
                 jointBundleAdjustmentStatus = joint?.let { "Joint camera/landmark refinement accepted" }
-                    ?: "Skipped: insufficient local support or native solve rejected the refinement",
+                    ?: if (!jointBudgetAllowsRun) {
+                        "Skipped to protect device memory; camera poses and triangulated landmarks retained"
+                    } else {
+                        "Skipped: insufficient local support or native solve rejected the refinement"
+                    },
                 jointBundleAdjustmentPositiveDepthRatio = joint?.third?.positiveDepthRatio ?: Double.NaN,
                 jointBundleAdjustmentPrincipalPointRefinementEnabled =
                     joint?.third?.principalPointRefinementEnabled ?: false,
