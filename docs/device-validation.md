@@ -51,6 +51,6 @@ If the app crashes or tracking stalls, capture a bug report or Android logcat ar
 
 ## What CI does and does not prove
 
-The API 27 compatibility workflow checks Android 8.1 runtime behavior using an x86_64 emulator. The regular workflow checks Android 14 and builds the release APK for the configured ARM phone ABIs.
+The API 27 compatibility workflow checks Android 8.1 runtime behavior using an x86 emulator (32-bit). The regular workflow checks Android 14 and builds the release APK for the configured ARM phone ABIs.
 
 Neither emulator run proves performance or camera/decoder behavior on a particular physical phone. Physical-device validation remains required, especially for native library loading on ARM, sustained memory use, thermal throttling, and reconstruction quality.
