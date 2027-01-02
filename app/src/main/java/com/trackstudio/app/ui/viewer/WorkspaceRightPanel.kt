@@ -143,10 +143,12 @@ fun WorkspaceRightPanel(
     onAddKeyframe: () -> Unit = {},
     onManualTrackingSelected: () -> Unit = {},
     onExitManualTracking: () -> Unit = {},
+    brushSettingsOpen: Boolean = false,
+    onCloseBrushSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember(activeSection) { mutableStateOf(if (activeSection in listOf("Motion Tracker", "Planar Tracker", "3D Camera Tracker")) "Tracking" else "Tools") }
-    var brushSettingsOpen by remember { mutableStateOf(false) }
+    var brushSettingsOpenState by remember(brushSettingsOpen) { mutableStateOf(brushSettingsOpen) }
 
     if (manualTrackingActive) {
         Column(
@@ -222,12 +224,12 @@ fun WorkspaceRightPanel(
         modifier = modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (brushSettingsOpen) {
+        if (brushSettingsOpenState) {
             PanelCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("BRUSH SETTINGS", color = AccentPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Text("BACK", color = TextSecondary, fontSize = 11.sp, modifier = Modifier.clickable { brushSettingsOpen = false }.padding(6.dp))
+                        Text("BACK", color = TextSecondary, fontSize = 11.sp, modifier = Modifier.clickable { brushSettingsOpenState = false; onCloseBrushSettings() }.padding(6.dp))
                     }
                     Text(if (cleanupAvailable) "Select a colour and paint. Strokes follow the active tracker across frames." else "Select a colour and paint on this frame. Complete Motion or Planar tracking to make strokes follow the surface across frames.", color = TextSecondary, fontSize = 11.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -288,7 +290,7 @@ fun WorkspaceRightPanel(
                 onClearMotionPoints = onClearMotionPoints,
                 selectedPlanarManualPointIndex = selectedPlanarManualPointIndex,
                 onDeleteSelectedPlanarPoint = onDeleteSelectedPlanarPoint,
-                onOpenBrushSettings = { brushSettingsOpen = true },
+                onOpenBrushSettings = { brushSettingsOpenState = true },
                 cleanupAvailable = cleanupAvailable,
                 cleanupBrushMode = cleanupBrushMode,
                 cleanupBrushColorArgb = cleanupBrushColorArgb,

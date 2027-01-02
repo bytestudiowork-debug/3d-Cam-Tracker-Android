@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
@@ -19,17 +21,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.trackstudio.app.ui.theme.AccentPrimary
 import com.trackstudio.app.ui.theme.PanelBorder
 import com.trackstudio.app.ui.theme.PanelSurface
+import com.trackstudio.app.ui.theme.PanelSurfaceRaised
 import com.trackstudio.app.ui.theme.TextPrimary
 import com.trackstudio.app.ui.theme.TextSecondary
 
 /**
- * A flat, hairline-bordered panel - the base unit of the desktop-style
- * layout. Sharp-ish corners (4dp) on purpose; this UI is explicitly not
- * going for Material's usual rounded-card look.
+ * The app's base surface: a rounded card with a small uppercase section label
+ * and a hairline border. Shared by the import flow and the project list.
  */
 @Composable
 fun Panel(
@@ -37,28 +41,39 @@ fun Panel(
     title: String? = null,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
 ) {
+    val shape = RoundedCornerShape(14.dp)
     Column(
         modifier = modifier
-            .background(PanelSurface, RoundedCornerShape(4.dp))
-            .border(BorderStroke(1.dp, PanelBorder), RoundedCornerShape(4.dp))
+            .background(PanelSurface, shape)
+            .border(BorderStroke(1.dp, PanelBorder), shape)
     ) {
         if (title != null) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF23252B), RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .padding(horizontal = 14.dp, vertical = 11.dp)
             ) {
-                Text(title.uppercase(), style = MaterialTheme.typography.labelLarge, color = TextSecondary)
+                Text(
+                    text = title.uppercase(),
+                    color = TextSecondary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(PanelBorder)
+            )
         }
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(14.dp)) {
             content()
         }
     }
 }
 
-/** Flat outlined button matching a desktop tool's toolbar buttons - no elevation, no fill by default. */
+/** Flat action button used across the import flow and the project list. */
 @Composable
 fun DesktopButton(
     text: String,
@@ -71,17 +86,31 @@ fun DesktopButton(
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier,
-        shape = RoundedCornerShape(3.dp),
+        modifier = modifier.heightIn(min = if (large) 50.dp else 42.dp),
+        shape = RoundedCornerShape(10.dp),
         colors = if (emphasized) {
-            ButtonDefaults.outlinedButtonColors(containerColor = AccentPrimary.copy(alpha = 0.15f), contentColor = TextPrimary)
+            ButtonDefaults.outlinedButtonColors(
+                containerColor = AccentPrimary,
+                contentColor = Color.White
+            )
         } else {
-            ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary)
+            ButtonDefaults.outlinedButtonColors(
+                containerColor = PanelSurfaceRaised.copy(alpha = 0.5f),
+                contentColor = TextPrimary
+            )
         },
         border = BorderStroke(1.dp, if (emphasized) AccentPrimary else PanelBorder),
-        contentPadding = if (large) PaddingValues(horizontal = 20.dp, vertical = 13.dp) else PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+        contentPadding = if (large) {
+            PaddingValues(horizontal = 18.dp, vertical = 12.dp)
+        } else {
+            PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+        }
     ) {
-        Text(text, style = if (large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge, color = TextPrimary)
+        Text(
+            text = text,
+            style = if (large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
+            color = if (emphasized) Color.White else TextPrimary
+        )
     }
 }
 
@@ -101,7 +130,7 @@ fun DesktopTextField(
         enabled = enabled,
         singleLine = singleLine,
         modifier = modifier,
-        shape = RoundedCornerShape(3.dp),
+        shape = RoundedCornerShape(10.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = AccentPrimary,
             unfocusedBorderColor = PanelBorder

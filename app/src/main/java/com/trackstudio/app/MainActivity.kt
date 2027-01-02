@@ -345,6 +345,28 @@ private fun TrackStudioApp(
 
                         screen =
                             Screen.RECENT_PROJECTS
+                    },
+
+                    onOpenProject = { project ->
+
+                        loadingProjectName =
+                            project.projectName
+
+                        loadingProgress =
+                            0 to
+                                project.footage.frameCount
+
+                        loadingFrameName =
+                            ""
+
+                        loadingError =
+                            null
+
+                        projectToLoadId =
+                            project.id
+
+                        screen =
+                            Screen.LOADING_PROJECT
                     }
                 )
             }

@@ -188,9 +188,6 @@ fun ViewerScreen(
             .replace(Regex("[^A-Za-z0-9._-]"), "_")
         cameraSolveExportLauncher.launch("${safeProjectName}_camera_solve.json")
     }
-    var timelinePoster by remember(projectName, frameUris) {
-        mutableStateOf<Bitmap?>(null)
-    }
 
     LaunchedEffect(frameUris, trackingFrameUris, fps, videoUri, videoFrameCount, sourceWidth, sourceHeight, videoRotationDegrees, projectId, videoProxyScale, videoProxyQuality) {
         viewModel.loadSequence(
@@ -200,11 +197,6 @@ fun ViewerScreen(
         )
     }
 
-    LaunchedEffect(state.currentBitmap) {
-        if (timelinePoster == null && state.currentBitmap != null) {
-            timelinePoster = state.currentBitmap
-        }
-    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -223,7 +215,9 @@ fun ViewerScreen(
     var zoom by remember { mutableFloatStateOf(1f) }
     var fullscreen by remember { mutableStateOf(false) }
     var panelOpen by remember { mutableStateOf(true) }
-    var selectedBottomTab by remember { mutableStateOf("Motion Tracker") }
+    var selectedBottomTab by remember { mutableStateOf("3D Cam") }
+    var trimMode by remember { mutableStateOf(false) }
+    var brushSettingsOpen by remember { mutableStateOf(false) }
     var headerMenuOpen by remember { mutableStateOf(false) }
     var showTrackPointsOverlay by remember { mutableStateOf(false) }
     var showMotionPlanarPoints by remember { mutableStateOf(true) }
@@ -895,6 +889,82 @@ fun ViewerScreen(
         (state.planarTrackingProgress * state.playback.frameCount).toInt(), state.playback.frameCount
     ) else state.trackingProgress
 
+    val settingsSection = when (selectedBottomTab) {
+        "3D Cam" -> "3D Camera Tracker"
+        "Motion" -> "Motion Tracker"
+        "Planar" -> "Planar Tracker"
+        "Point" -> "Manual Tracking"
+        else -> "Tools"
+    }
+    val settingsTitle = when (selectedBottomTab) {
+        "3D Cam" -> "3D Camera Track"
+        "Motion" -> "Motion Tracker"
+        "Planar" -> "Planar Tracker"
+        "Point" -> "Manual Tracking"
+        "Brush" -> "Brush"
+        "Object" -> "Test Object"
+        "Recon" -> "3D Reconstruction"
+        else -> "Tools"
+    }
+    // Real filmstrip thumbnails, decoded lazily and capped so a 2 GB device stays responsive.
+    val filmstrip = remember(context, videoUri, frameUris, videoFrameCount, fps) {
+        when {
+            videoUri != null -> FilmstripThumbnails(context, videoUri, emptyList(), videoFrameCount, fps)
+            frameUris.isNotEmpty() -> FilmstripThumbnails(context, null, frameUris, frameUris.size, fps)
+            else -> null
+        }
+    }
+    DisposableEffect(filmstrip) {
+        onDispose { filmstrip?.release() }
+    }
+
+    fun onToolSelected(tool: String) {
+        trimMode = false
+        val wasSelected = panelOpen && selectedBottomTab == tool
+        selectedBottomTab = tool
+        panelOpen = !wasSelected
+        when (tool) {
+            "3D Cam" -> {
+                selectedTrackingMode = "3D Cam Track"
+                manualTrackingActive = false
+                brushSettingsOpen = false
+            }
+            "Motion" -> {
+                selectedTrackingMode = "Motion Tracking"
+                manualTrackingActive = false
+                brushSettingsOpen = false
+            }
+            "Planar" -> {
+                selectedTrackingMode = "Planar Tracker"
+                manualTrackingActive = false
+                brushSettingsOpen = false
+            }
+            "Point" -> {
+                selectedTrackingMode = "Motion Tracking"
+                manualTrackingActive = true
+                brushSettingsOpen = false
+            }
+            "Brush" -> {
+                brushSettingsOpen = true
+                activeToolPopup = null
+            }
+            "Object" -> {
+                showTestObject = true
+                brushSettingsOpen = false
+                activeToolPopup = null
+            }
+            "Recon" -> {
+                showReconstructionViewport = !showReconstructionViewport
+                brushSettingsOpen = false
+            }
+            "Settings" -> {
+                brushSettingsOpen = false
+                activeToolPopup = null
+            }
+        }
+    }
+
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -906,13 +976,14 @@ fun ViewerScreen(
         val inlinePanel = true // Screenshot-matched portrait editor uses a docked inspector.
         // Keep the inspector useful without taking space away from the footage.
         val panelWidth = (windowWidth * 0.23f).coerceIn(196.dp, 320.dp)
-        val playbackHeight = (windowHeight * 0.22f).coerceIn(100.dp, 190.dp)
+        val playbackHeight = (windowHeight * 0.16f).coerceIn(104.dp, 126.dp)
         val drawerWidth = minOf(320.dp, windowWidth * 0.88f)
         val gap = if (compactHeight) 8.dp else 12.dp
 
         BackHandler {
             when {
                 showReconstructionViewport -> showReconstructionViewport = false
+                trimMode -> trimMode = false
                 panelOpen && !inlinePanel -> panelOpen = false
                 fullscreen -> fullscreen = false
                 else -> onBack()
@@ -921,47 +992,19 @@ fun ViewerScreen(
 
         Column(Modifier.fillMaxSize()) {
             if (!fullscreen) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().background(PanelBackground)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("⬡", color = AccentPrimary, fontSize = 29.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Track", color = TextPrimary, fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                        Text("Studio", color = AccentPrimary, fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                    }
-                    Box {
-                        Row(
-                            Modifier.clip(RoundedCornerShape(24.dp)).background(Color(0xFF151C2C))
-                                .border(BorderStroke(1.dp, PanelBorder), RoundedCornerShape(24.dp))
-                                .clickable { headerMenuOpen = true }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(projectName.ifBlank { "Untitled Project" }, color = TextPrimary, fontSize = 12.sp, maxLines = 1)
-                            Text("⌄", color = TextSecondary, modifier = Modifier.padding(start = 6.dp))
-                        }
-                        androidx.compose.material3.DropdownMenu(expanded = headerMenuOpen, onDismissRequest = { headerMenuOpen = false }) {
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text("Save project") },
-                                onClick = { headerMenuOpen = false; viewModel.saveEditorTrackingResults() }
-                            )
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text("Close editor") },
-                                onClick = { headerMenuOpen = false; onBack() }
-                            )
-                        }
-                    }
-                    Text(
-                        "▣", color = AccentPrimary, fontSize = 23.sp,
-                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF151C2C))
-                            .clickable { viewModel.saveEditorTrackingResults() }.padding(horizontal = 10.dp, vertical = 7.dp)
-                    )
-                    Text("⋮", color = TextPrimary, fontSize = 24.sp,
-                        modifier = Modifier.clickable { headerMenuOpen = true }.padding(horizontal = 3.dp))
-                }
+                EditorTopBar(
+                    projectName = projectName,
+                    subtitle = "${state.playback.frameCount} frames · ${state.playback.fps.toInt()} fps",
+                    canUndo = state.canUndo,
+                    canRedo = state.canRedo,
+                    menuOpen = headerMenuOpen,
+                    onMenuOpenChange = { headerMenuOpen = it },
+                    onBack = onBack,
+                    onUndo = viewModel::undo,
+                    onRedo = viewModel::redo,
+                    onSave = { viewModel.saveEditorTrackingResults() },
+                    onCloseEditor = onBack
+                )
             }
             Box(
                 modifier = Modifier
@@ -977,12 +1020,11 @@ fun ViewerScreen(
                         ),
                     verticalArrangement = Arrangement.spacedBy(gap)
                 ) {
-                    Column(
+                    Box(
                         modifier = Modifier
-                            .weight(if (fullscreen) 1f else 0.72f)
+                            .weight(if (panelOpen && !fullscreen) 0.62f else 1f)
                             .fillMaxWidth()
                     ) {
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
                         ViewerPanel(
                             bitmap = cleanupFrames[state.playback.currentFrame] ?: state.currentBitmap,
                             videoPlayer = videoPlayer,
@@ -1198,15 +1240,35 @@ planeGridRotationX = planeGridRotationX,
                             onDismiss = { showReconstructionViewport = false },
                             modifier = Modifier.fillMaxSize()
                         )
+                        // Fullscreen stays on the viewport itself; the resolution
+                        // readout and 3D axis gizmo are gone from this overlay.
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(8.dp)
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0x99101A2B))
+                                .border(BorderStroke(1.dp, PanelBorder), RoundedCornerShape(10.dp))
+                                .clickable { fullscreen = !fullscreen },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (fullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
+                                contentDescription = if (fullscreen) "Exit fullscreen" else "Fullscreen",
+                                tint = TextPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                         }
 
                         PlaybackPanel(
                             state = state,
-                            poster = timelinePoster ?: state.currentBitmap,
+                            thumbnails = filmstrip,
                             compact = compactHeight,
-                            isFullscreen = fullscreen,
                             panelHeight = playbackHeight,
-                            onToggleFullscreen = { fullscreen = !fullscreen },
+                            trimMode = trimMode,
+                            onTrimModeChanged = { trimMode = it },
                             onPlayPause = toggleEditorPlayback,
                             onFirstFrame = { seekEditorFrame(state.playback.trimStartFrame) },
                             onLastFrame = { seekEditorFrame(if (state.playback.trimEndFrame >= 0) state.playback.trimEndFrame else state.playback.frameCount - 1) },
@@ -1214,8 +1276,6 @@ planeGridRotationX = planeGridRotationX,
                             onNextFrame = { seekEditorFrame(state.playback.currentFrame + 1) },
                             onSeek = seekEditorFrame,
                             onSpeedChanged = { speed -> viewModel.setPlaybackSpeed(speed); videoPlayer?.setPlaybackSpeed(speed.toFloat()) },
-                            onUndo = viewModel::undo,
-                            onRedo = viewModel::redo,
                             onTrimStartChanged = viewModel::setTimelineTrimStart,
                             onTrimEndChanged = viewModel::setTimelineTrimEnd,
                             onResetTrim = viewModel::resetTimelineTrim,
@@ -1223,12 +1283,17 @@ planeGridRotationX = planeGridRotationX,
                                 .fillMaxWidth()
                                 .padding(bottom = if (fullscreen) 0.dp else gap)
                         )
-                    }
 
-                    if (inlinePanel && panelOpen && !fullscreen) {
+                    if (panelOpen && !fullscreen) {
+                        ToolSettingsPanel(
+                            title = settingsTitle,
+                            badge = if (selectedTrackingMode == "3D Cam Track") "SOLVE" else null,
+                            onClose = { panelOpen = false },
+                            modifier = Modifier.weight(0.38f)
+                        ) {
                         WorkspaceRightPanel(
                             projectName = projectName,
-                            activeSection = selectedBottomTab,
+                            activeSection = settingsSection,
                             fps = state.playback.fps,
                             frameCount = state.playback.frameCount,
                             isAutoTracking = state.isAutoTracking || state.isMotionTracking || (state.isPlanarTracking && !planarKeyframeRecoveryActive),
@@ -1370,11 +1435,12 @@ planeGridRotationX = planeGridRotationX,
                                 else -> "Planar Tracker"
                             }; activeToolPopup = tool },
                             onOpenReconstruction = { showReconstructionViewport = !showReconstructionViewport },
-                        isReconstructionOpen = showReconstructionViewport,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(0.28f)
+                            isReconstructionOpen = showReconstructionViewport,
+                            modifier = Modifier.fillMaxSize(),
+                            brushSettingsOpen = brushSettingsOpen,
+                            onCloseBrushSettings = { brushSettingsOpen = false }
                         )
+                        }
                     }
                 }
 
@@ -1527,19 +1593,7 @@ planeGridRotationX = planeGridRotationX,
             if (!fullscreen) {
                 EditorToolStrip(
                     selected = selectedBottomTab,
-                    onSelected = { tab ->
-                        selectedBottomTab = tab
-                        when (tab) {
-                            "Manual Tracking" -> { manualTrackingActive = true; selectedTrackingMode = "Motion Tracking"; activeToolPopup = null }
-                            "Test Object" -> { showTestObject = true; activeToolPopup = "Test Object" }
-                            "Motion Tracker" -> { selectedTrackingMode = "Motion Tracking"; manualTrackingActive = false; activeToolPopup = null }
-                            "Planar Tracker" -> { selectedTrackingMode = "Planar Tracker"; manualTrackingActive = false; activeToolPopup = null }
-                            "3D Camera Tracker" -> { selectedTrackingMode = "3D Cam Track"; manualTrackingActive = false; activeToolPopup = null }
-                            "3D Reconstruction" -> { showReconstructionViewport = !showReconstructionViewport; activeToolPopup = null }
-                            "Tracker Settings" -> activeToolPopup = "Tracker Settings"
-                            "Brush" -> activeToolPopup = "Brush"
-                        }
-                    }
+                    onSelected = { tool -> onToolSelected(tool) }
                 )
             }
 
