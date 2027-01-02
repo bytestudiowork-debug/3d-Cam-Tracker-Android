@@ -224,7 +224,7 @@ fun NewProjectScreen(
                     .clip(RoundedCornerShape(12.dp))
                     .background(if (state.canCreateProject) AccentPrimary else PanelSurfaceRaised)
                     .clickable(enabled = state.canCreateProject) {
-                        onEvent(NewProjectEvent.CreateProject)
+                        viewModel.onEvent(NewProjectEvent.CreateProject)
                     },
                 contentAlignment = Alignment.Center
             ) {
