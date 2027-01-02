@@ -79,7 +79,7 @@ import kotlin.math.roundToInt
 @Composable
 fun WorkspaceRightPanel(
     projectName: String,
-    activeSection: String = "Track",
+    activeSection: String = "Motion Tracker",
     fps: Double,
     frameCount: Int,
     isAutoTracking: Boolean,
@@ -145,7 +145,7 @@ fun WorkspaceRightPanel(
     onExitManualTracking: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var selectedTab by remember(activeSection) { mutableStateOf(when (activeSection) { "Tools" -> "Tools"; "Select" -> "Project"; else -> "Tracking" }) }
+    var selectedTab by remember(activeSection) { mutableStateOf(if (activeSection in listOf("Motion Tracker", "Planar Tracker", "3D Camera Tracker")) "Tracking" else "Tools") }
     var brushSettingsOpen by remember { mutableStateOf(false) }
 
     if (manualTrackingActive) {

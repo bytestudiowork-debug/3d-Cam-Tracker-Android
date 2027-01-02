@@ -13,6 +13,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -221,7 +223,7 @@ fun ViewerScreen(
     var zoom by remember { mutableFloatStateOf(1f) }
     var fullscreen by remember { mutableStateOf(false) }
     var panelOpen by remember { mutableStateOf(true) }
-    var selectedBottomTab by remember { mutableStateOf("Track") }
+    var selectedBottomTab by remember { mutableStateOf("Motion Tracker") }
     var headerMenuOpen by remember { mutableStateOf(false) }
     var showTrackPointsOverlay by remember { mutableStateOf(false) }
     var showMotionPlanarPoints by remember { mutableStateOf(true) }
@@ -977,7 +979,7 @@ fun ViewerScreen(
                 ) {
                     Column(
                         modifier = Modifier
-                            .weight(if (fullscreen) 1f else 0.66f)
+                            .weight(if (fullscreen) 1f else 0.72f)
                             .fillMaxWidth()
                     ) {
                         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -1371,7 +1373,7 @@ planeGridRotationX = planeGridRotationX,
                         isReconstructionOpen = showReconstructionViewport,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(0.34f)
+                                .weight(0.28f)
                         )
                     }
                 }
@@ -1523,16 +1525,19 @@ planeGridRotationX = planeGridRotationX,
                 }
             }
             if (!fullscreen) {
-                EditorBottomBar(
+                EditorToolStrip(
                     selected = selectedBottomTab,
                     onSelected = { tab ->
                         selectedBottomTab = tab
                         when (tab) {
-                            "Select" -> { pointInteractionMode = "SELECT"; activeToolPopup = null }
-                            "Object" -> activeToolPopup = "Test Object"
-                            "Track" -> activeToolPopup = null
-                            "3D" -> { showReconstructionViewport = true; activeToolPopup = null }
-                            "Tools" -> activeToolPopup = null
+                            "Manual Tracking" -> { manualTrackingActive = true; selectedTrackingMode = "Motion Tracking"; activeToolPopup = null }
+                            "Test Object" -> { showTestObject = true; activeToolPopup = "Test Object" }
+                            "Motion Tracker" -> { selectedTrackingMode = "Motion Tracking"; manualTrackingActive = false; activeToolPopup = null }
+                            "Planar Tracker" -> { selectedTrackingMode = "Planar Tracker"; manualTrackingActive = false; activeToolPopup = null }
+                            "3D Camera Tracker" -> { selectedTrackingMode = "3D Cam Track"; manualTrackingActive = false; activeToolPopup = null }
+                            "3D Reconstruction" -> { showReconstructionViewport = !showReconstructionViewport; activeToolPopup = null }
+                            "Tracker Settings" -> activeToolPopup = "Tracker Settings"
+                            "Brush" -> activeToolPopup = "Brush"
                         }
                     }
                 )
@@ -1934,34 +1939,3 @@ private fun AxisLabel(
 }
 
 
-@Composable
-private fun EditorBottomBar(selected: String, onSelected: (String) -> Unit) {
-    val items = listOf(
-        Triple("Select", "➤", "Select"),
-        Triple("Object", "⬡", "Object"),
-        Triple("Track", "◎", "Track"),
-        Triple("3D", "◇", "3D"),
-        Triple("Tools", "🔧", "Tools")
-    )
-    Row(
-        Modifier.fillMaxWidth().background(Color(0xFF090D17))
-            .padding(horizontal = 10.dp, vertical = 7.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        items.forEach { (key, glyph, label) ->
-            val active = selected == key
-            Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
-                    .background(if (active) Color(0xFF172B45) else Color.Transparent)
-                    .clickable { onSelected(key) }.padding(vertical = 7.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(glyph, color = if (active) AccentPrimary else Color(0xFF9AA6C5), fontSize = 22.sp)
-                Text(label, color = if (active) AccentPrimary else TextPrimary, fontSize = 10.sp,
-                    fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal)
-            }
-        }
-    }
-}

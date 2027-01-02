@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
@@ -343,7 +345,7 @@ private fun TimelineStrip(
 ) {
     if (frameCount <= 0) return
 
-    var trimMode by remember(frameCount) { mutableStateOf(false) }
+    val trimMode = true
     val lastFrame = (frameCount - 1).coerceAtLeast(0)
     val safeTrimStart = trimStartFrame.coerceIn(0, lastFrame)
     val safeTrimEnd = trimEndFrame.coerceIn(safeTrimStart, lastFrame)
@@ -369,37 +371,25 @@ private fun TimelineStrip(
             Spacer(Modifier.weight(1f))
             Text(formatTimecode(visibleEnd, fps), color = TextSecondary, fontSize = if (compact) 8.sp else 9.sp)
             Spacer(Modifier.width(8.dp))
-            Text(if (trimMode) "Done" else "Trim", color = AccentPrimary,
-                fontSize = if (compact) 9.sp else 10.sp,
-                modifier = Modifier.clickable { trimMode = !trimMode }.padding(horizontal = 3.dp, vertical = 2.dp))
-            if (isTrimmed) {
-                Text("Reset", color = TextSecondary, fontSize = if (compact) 9.sp else 10.sp,
-                    modifier = Modifier.clickable { onResetTrim(); trimMode = false }
-                        .padding(start = 4.dp, end = 2.dp, top = 2.dp, bottom = 2.dp))
-            }
-            Text("＋", color = AccentPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable(onClick = onAddMedia).padding(start = 7.dp, end = 2.dp))
+
         }
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .heightIn(min = if (compact) 28.dp else 48.dp)
+                .horizontalScroll(rememberScrollState())
+                .width(maxOf(LocalConfiguration.current.screenWidthDp.dp, (frameCount * 2.5f).dp))
+                .height(if (compact) 38.dp else 42.dp)
                 .clip(RoundedCornerShape(5.dp))
                 .background(ViewerBackground)
                 .border(BorderStroke(1.dp, PanelBorder), RoundedCornerShape(5.dp))
-                .then(
-                    if (!trimMode) {
-                        Modifier.pointerInput(frameCount, visibleStart, visibleEnd) {
-                            detectTapGestures { position ->
-                                if (size.width > 0) onSeek((visibleStart + position.x / size.width * visibleSpan).roundToInt().coerceIn(visibleStart, visibleEnd))
-                            }
-                        }
-                    } else Modifier
-                )
-                .pointerInput(frameCount, trimMode, visibleStart, visibleEnd) {
-                    if (trimMode) {
+                .then(Modifier.pointerInput(frameCount, visibleStart, visibleEnd) {
+                    detectTapGestures { position ->
+                        if (size.width > 0) onSeek((visibleStart + position.x / size.width * visibleSpan).roundToInt().coerceIn(visibleStart, visibleEnd))
+                    }
+                })
+                .pointerInput(frameCount, visibleStart, visibleEnd) {
+                    if (true) {
                         var draggingLeft = true
                         detectDragGestures(
                             onDragStart = { position ->
