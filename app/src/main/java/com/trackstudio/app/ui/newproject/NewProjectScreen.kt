@@ -14,12 +14,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,6 +45,7 @@ import com.trackstudio.app.ui.newproject.components.ProxyPanel
 import com.trackstudio.app.ui.theme.AccentPrimary
 import com.trackstudio.app.ui.theme.PanelBackground
 import com.trackstudio.app.ui.theme.PanelBorder
+import com.trackstudio.app.ui.theme.PanelSurface
 import com.trackstudio.app.ui.theme.PanelSurfaceRaised
 import com.trackstudio.app.ui.theme.TextDisabled
 import com.trackstudio.app.ui.theme.TextPrimary
@@ -51,19 +54,13 @@ import com.trackstudio.app.viewmodel.CreationPhase
 import com.trackstudio.app.viewmodel.NewProjectEvent
 import com.trackstudio.app.viewmodel.NewProjectViewModel
 
-private enum class SettingsTab(
-    val label: String,
-    val hint: String
-) {
-    FOOTAGE("Footage", "Pick the clip or image sequence"),
-    PROXY("Proxy", "Choose how frames are prepared"),
-    PROJECT("Project", "Name it and set the sensor")
+private enum class ProjectTab(val label: String, val subtitle: String) {
+    IMPORT("Import", "Choose a video or image sequence"),
+    PROXY("Proxy", "Configure optional preview proxies"),
+    PROJECT("Project", "Set the project details")
 }
 
-/**
- * Portrait import flow: three short steps over one scrolling body, with the
- * create action pinned to the bottom where a thumb can reach it.
- */
+/** New-project flow with distinct Import, Proxy and Project tabs. */
 @Composable
 fun NewProjectScreen(
     viewModel: NewProjectViewModel,
@@ -71,100 +68,86 @@ fun NewProjectScreen(
     onProjectCreated: (ProjectSettings) -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
-
-    var selectedTab by remember { mutableStateOf(SettingsTab.FOOTAGE) }
+    var selectedTab by remember { mutableStateOf(ProjectTab.IMPORT) }
 
     LaunchedEffect(state.creationPhase) {
-        if (state.creationPhase == CreationPhase.GENERATING_PROXIES) {
-            selectedTab = SettingsTab.PROXY
-        }
+        if (state.creationPhase == CreationPhase.GENERATING_PROXIES) selectedTab = ProjectTab.PROXY
     }
 
     if (state.creationPhase == CreationPhase.DONE) {
         LaunchedEffect(Unit) {
-            viewModel.getCompletedProjectSettings()?.let { settings ->
-                onProjectCreated(settings)
-            }
+            viewModel.getCompletedProjectSettings()?.let(onProjectCreated)
         }
     }
 
     val creating = state.creationPhase == CreationPhase.GENERATING_PROXIES ||
         state.creationPhase == CreationPhase.COPYING_VIDEO
+    val canCreate = state.canCreateProject && !creating
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(PanelBackground)
-    ) {
+    Column(modifier = Modifier.fillMaxSize().background(PanelBackground)) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF131A2A))
-                    .border(BorderStroke(1.dp, PanelBorder), RoundedCornerShape(10.dp))
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(PanelSurfaceRaised)
+                    .border(BorderStroke(1.dp, PanelBorder), RoundedCornerShape(13.dp))
                     .clickable(onClick = onCancel),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowLeft,
-                    contentDescription = "Back",
-                    tint = TextPrimary,
-                    modifier = Modifier.size(19.dp)
-                )
+                Icon(Icons.Outlined.ArrowBack, contentDescription = "Back", tint = TextPrimary, modifier = Modifier.size(20.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(
-                    text = "New Project",
-                    color = TextPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = selectedTab.hint,
-                    color = TextSecondary,
-                    fontSize = 9.sp
-                )
+                Text("New Project", color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text(selectedTab.subtitle, color = TextSecondary, fontSize = 10.sp)
             }
             Text(
-                text = "STEP ${SettingsTab.values().indexOf(selectedTab) + 1} / ${SettingsTab.values().size}",
-                color = TextSecondary,
-                fontSize = 9.sp
+                "${ProjectTab.values().indexOf(selectedTab) + 1} / ${ProjectTab.values().size}",
+                color = AccentPrimary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
             )
         }
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(PanelSurface)
+                .border(1.dp, PanelBorder, RoundedCornerShape(13.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            SettingsTab.values().forEach { tab ->
+            ProjectTab.values().forEach { tab ->
                 val selected = tab == selectedTab
-                Box(
+                Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(38.dp)
+                        .height(42.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (selected) AccentPrimary.copy(alpha = 0.18f) else PanelSurfaceRaised.copy(alpha = 0.35f))
-                        .border(
-                            BorderStroke(1.dp, if (selected) AccentPrimary else PanelBorder),
-                            RoundedCornerShape(10.dp)
-                        )
-                        .clickable { selectedTab = tab },
-                    contentAlignment = Alignment.Center
+                        .background(if (selected) AccentPrimary else Color.Transparent)
+                        .clickable { selectedTab = tab }
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
                 ) {
+                    val icon = when (tab) {
+                        ProjectTab.IMPORT -> Icons.Outlined.VideoFile
+                        ProjectTab.PROXY -> Icons.Outlined.FolderOpen
+                        ProjectTab.PROJECT -> Icons.Outlined.Settings
+                    }
+                    Icon(icon, contentDescription = null, tint = if (selected) Color.White else TextSecondary, modifier = Modifier.size(15.dp))
                     Text(
-                        text = tab.label,
-                        color = if (selected) TextPrimary else TextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                        tab.label,
+                        color = if (selected) Color.White else TextSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        modifier = Modifier.padding(start = 5.dp)
                     )
                 }
             }
@@ -175,15 +158,11 @@ fun NewProjectScreen(
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
             when (selectedTab) {
-                SettingsTab.FOOTAGE -> FootagePanel(
-                    state = state,
-                    onEvent = viewModel::onEvent,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                SettingsTab.PROXY -> ProxyPanel(
+                ProjectTab.IMPORT -> FootagePanel(state = state, onEvent = viewModel::onEvent, modifier = Modifier.fillMaxWidth())
+                ProjectTab.PROXY -> ProxyPanel(
                     state = state,
                     onEvent = viewModel::onEvent,
                     creationPhase = state.creationPhase,
@@ -191,11 +170,7 @@ fun NewProjectScreen(
                     proxyWarning = state.proxyWarning,
                     modifier = Modifier.fillMaxWidth()
                 )
-                SettingsTab.PROJECT -> ProjectSettingsPanel(
-                    state = state,
-                    onEvent = viewModel::onEvent,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                ProjectTab.PROJECT -> ProjectSettingsPanel(state = state, onEvent = viewModel::onEvent, modifier = Modifier.fillMaxWidth())
             }
         }
 
@@ -203,51 +178,39 @@ fun NewProjectScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(PanelBackground)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .border(BorderStroke(1.dp, PanelBorder))
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             if (creating) {
                 Text(
-                    text = if (state.creationPhase == CreationPhase.COPYING_VIDEO) {
-                        "Saving the shared video into this project…"
-                    } else {
-                        "Preparing proxies…"
-                    },
+                    if (state.creationPhase == CreationPhase.COPYING_VIDEO) "Copying the selected video into the project…" else "Generating preview proxies…",
                     color = TextSecondary,
                     fontSize = 10.sp,
-                    modifier = Modifier.padding(bottom = 8.dp)
+                    modifier = Modifier.padding(bottom = 9.dp)
                 )
             }
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (state.canCreateProject) AccentPrimary else PanelSurfaceRaised)
-                    .clickable(enabled = state.canCreateProject) {
-                        viewModel.onEvent(NewProjectEvent.CreateProject)
-                    },
-                contentAlignment = Alignment.Center
+                    .height(54.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (canCreate) AccentPrimary else PanelSurfaceRaised)
+                    .clickable(enabled = canCreate) { viewModel.onEvent(NewProjectEvent.CreateProject) },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
                 Text(
-                    text = when {
-                        creating -> "Creating…"
-                        else -> "Create Project"
-                    },
-                    color = if (state.canCreateProject) Color.White else TextDisabled,
+                    if (creating) "Creating Project…" else "Create Project",
+                    color = if (canCreate) Color.White else TextDisabled,
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.Bold
                 )
             }
-            Spacer(Modifier.height(4.dp))
             Text(
-                text = "Cancel",
+                "Cancel",
                 color = TextSecondary,
                 fontSize = 11.sp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onCancel)
-                    .padding(vertical = 10.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                modifier = Modifier.align(Alignment.CenterHorizontally).clickable(onClick = onCancel).padding(top = 11.dp, bottom = 2.dp)
             )
         }
     }
