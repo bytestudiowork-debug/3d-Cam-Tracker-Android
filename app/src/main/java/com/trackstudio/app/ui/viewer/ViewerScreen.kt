@@ -1022,7 +1022,7 @@ fun ViewerScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .weight(if (panelOpen && !fullscreen) 0.62f else 1f)
+                            .weight(if (panelOpen && !fullscreen) 0.70f else 1f)
                             .fillMaxWidth()
                     ) {
                         ViewerPanel(
@@ -1289,7 +1289,7 @@ planeGridRotationX = planeGridRotationX,
                             title = settingsTitle,
                             badge = if (selectedTrackingMode == "3D Cam Track") "SOLVE" else null,
                             onClose = { panelOpen = false },
-                            modifier = Modifier.weight(0.38f)
+                            modifier = Modifier.weight(0.30f)
                         ) {
                         WorkspaceRightPanel(
                             projectName = projectName,
